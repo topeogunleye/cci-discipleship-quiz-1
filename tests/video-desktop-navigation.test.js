@@ -150,7 +150,7 @@ test('catalog selection reveals desktop navigation or the smaller-screen recordi
 
 test('the video selection event restores navigation after rendering the new recording', () => {
   const calls = [];
-  const handler = source.slice(source.indexOf("      case 'lesson-video-select':"), source.indexOf("      case 'lesson-video-play':"));
+  const handler = source.slice(source.indexOf("      case 'lesson-video-select':"), source.indexOf("      case 'lesson-video-previous-lesson':"));
   const ctx = context({
     V: { name: 'lesson-video', id: 'chapter', videoIndex: 4, videoTime: 56 },
     lessonVideosForDeck: () => Array.from({ length: 6 }, (_, i) => ({ id: 'video-' + i })),

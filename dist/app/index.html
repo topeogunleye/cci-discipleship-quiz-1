@@ -1611,9 +1611,11 @@
       });
     }
 
-    // 3. New lesson Card (prioritizing startingTopic if unmastered)
-    var nextDeck = null;
-    if (options.startingTopic) {
+    // Prefer the exact lesson chosen in quick start; retain legacy topic plans.
+    var nextDeck = decks.find(function (d) {
+      return d.id === options.startingLessonId && (d.cards || []).some(function (c) { return !isMastered({ deckId: d.id, card: c }); });
+    }) || null;
+    if (!nextDeck && options.startingTopic) {
       var topicSlug = String(options.startingTopic).toLowerCase();
       var topicKeywords = {
         soteriology: ['soteriology', 'salvation', 'section 1', 'section 2'],
@@ -1863,7 +1865,10 @@
     return {
       completed: !!hasActivity,
       goal: 'habit',
-      dailyMinutes: 10,
+      // Keep the legacy field for older backups/plan consumers; it counts cards.
+      dailyMinutes: hasActivity ? 10 : 5,
+      sessionSize: hasActivity ? 10 : 5,
+      startingLessonId: null,
       startingTopic: 'soteriology',
       preferredTime: 'anytime',
       committed: false
@@ -1877,13 +1882,28 @@
     var validGoals = ['habit', 'exam', 'theology', 'review'];
     var validTopics = ['soteriology', 'christology', 'conduct', 'bible'];
     var validTimes = ['morning', 'midday', 'evening', 'anytime'];
+    var sessionSize = Number.isInteger(raw.sessionSize) && raw.sessionSize > 0 && raw.sessionSize <= 50
+      ? raw.sessionSize : (Number.isInteger(raw.dailyMinutes) && raw.dailyMinutes > 0 ? Math.min(raw.dailyMinutes, 50) : (hasActivity ? 10 : 5));
     return {
       completed: typeof raw.completed === 'boolean' ? raw.completed : !!hasActivity,
       goal: typeof raw.goal === 'string' && validGoals.indexOf(raw.goal) >= 0 ? raw.goal : 'habit',
-      dailyMinutes: Number.isInteger(raw.dailyMinutes) && raw.dailyMinutes > 0 ? raw.dailyMinutes : 10,
+      dailyMinutes: sessionSize,
+      sessionSize: sessionSize,
+      startingLessonId: typeof raw.startingLessonId === 'string' && /^[a-zA-Z0-9._-]{1,120}$/.test(raw.startingLessonId) ? raw.startingLessonId : null,
       startingTopic: typeof raw.startingTopic === 'string' && validTopics.indexOf(raw.startingTopic) >= 0 ? raw.startingTopic : 'soteriology',
       preferredTime: typeof raw.preferredTime === 'string' && validTimes.indexOf(raw.preferredTime) >= 0 ? raw.preferredTime : 'anytime',
       committed: !!raw.committed
+    };
+  }
+
+  function normalizeOnboardingDraft(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    return {
+      step: raw.step === 1 ? 1 : 0,
+      editing: raw.editing === true,
+      accountReturn: raw.accountReturn === true,
+      startingLessonId: typeof raw.startingLessonId === 'string' && /^[a-zA-Z0-9._-]{1,120}$/.test(raw.startingLessonId) ? raw.startingLessonId : null,
+      sessionSize: Number.isInteger(raw.sessionSize) && raw.sessionSize > 0 && raw.sessionSize <= 50 ? raw.sessionSize : 5
     };
   }
 
@@ -1942,6 +1962,7 @@
   return Object.freeze({
     defaultOnboarding: defaultOnboarding,
     normalizeOnboarding: normalizeOnboarding,
+    normalizeOnboardingDraft: normalizeOnboardingDraft,
     normalizeStreak: normalizeStreak,
     normalizeWatchHistory: normalizeWatchHistory,
     formatCompletionFeedback: formatCompletionFeedback,
@@ -2045,7 +2066,7 @@
   'use strict';
   var P = window.DeckParser, StudyLogic = window.StudyLogic, Storage = window.StudyStorage, MobileStudy = window.MobileStudy, ProgressSync = window.CCIProgressSync, Account = window.CCIAccount, TranscriptTools = window.CCITranscripts, LET = P.LETTERS, KEY = 'flashdecks.v1', DATA_VERSION = 14;
   var app = document.getElementById('app'), modal = document.getElementById('modal'), toastEl = document.getElementById('toast');
-  function defaultStudyState() { return { decks: [], progress: {}, watchHistory: {}, settings: { theme: 'auto', bibleVersion: 'APIBIBLE_NKJV', shuffle: false, showStreak: true, showDraftDevotionals: false }, onboarding: { completed: false, goal: 'habit', dailyMinutes: 10, startingTopic: 'soteriology', preferredTime: 'anytime', committed: false }, streak: { lastStreakDate: null }, devotions: { read: {}, saved: {}, carouselHiddenOn: null }, completedToday: {}, cloudSyncDeviceId: null, seeded: false, dataVersion: 0, pausedSession: null }; }
+  function defaultStudyState() { return { decks: [], progress: {}, watchHistory: {}, settings: { theme: 'auto', bibleVersion: 'APIBIBLE_NKJV', shuffle: false, showStreak: true, showDraftDevotionals: false }, onboarding: { completed: false, goal: 'habit', dailyMinutes: 5, sessionSize: 5, startingLessonId: null, startingTopic: 'soteriology', preferredTime: 'anytime', committed: false }, onboardingDraft: null, streak: { lastStreakDate: null }, devotions: { read: {}, saved: {}, carouselHiddenOn: null }, completedToday: {}, cloudSyncDeviceId: null, seeded: false, dataVersion: 0, pausedSession: null }; }
   var S = defaultStudyState();
   var STARTER_DECKS = [], DEVOTIONALS = [], LESSON_VIDEOS = [];
   var activeBiblePreview = null, biblePreviewCloseTimer = null, biblePreviewSequence = 0, biblePreviewRequestSequence = 0, biblePreviewRequest = null, suppressBiblePreviewFocus = null, suppressBiblePreviewHover = null;
@@ -3220,14 +3241,16 @@
       : 'No transcript segments match that search.';
   }
 
-  function returnToLessonVideo() {
+  function returnToLessonVideo(focusPlayer) {
     var frame = document.querySelector('.lesson-video-frame');
     var title = document.getElementById('lesson-video-title');
     var target = frame || title;
-    if (!target) return;
-    var nextTop = Math.max(0, window.scrollY + target.getBoundingClientRect().top - 12);
-    window.scrollTo(window.scrollX, nextTop);
-    if (title) title.focus({ preventScroll: true });
+    if (target) {
+      var nextTop = Math.max(0, window.scrollY + target.getBoundingClientRect().top - 12);
+      window.scrollTo(window.scrollX, nextTop);
+    }
+    var focusTarget = (focusPlayer && document.getElementById('lesson-video-player')) || title;
+    if (focusTarget && typeof focusTarget.focus === 'function') focusTarget.focus({ preventScroll: true });
   }
 
   /* ---------- storage ---------- */
@@ -3266,6 +3289,7 @@
       delete S.settings.experience;
       var hasPriorData = !!o.seeded || (Array.isArray(o.decks) && o.decks.length > 0);
       S.onboarding = MobileStudy.normalizeOnboarding(o.onboarding, hasPriorData);
+      S.onboardingDraft = MobileStudy.normalizeOnboardingDraft(o.onboardingDraft);
       S.streak = MobileStudy.normalizeStreak(o.streak);
       S.devotions = (o.devotions && typeof o.devotions === 'object' && !Array.isArray(o.devotions)) ? {
         read: (o.devotions.read && typeof o.devotions.read === 'object' && !Array.isArray(o.devotions.read)) ? o.devotions.read : {},
@@ -3416,6 +3440,12 @@
               S.pausedSession = restoredSession ? MobileStudy.snapshot(restoredSession) : null;
             }
             applyTheme();
+            // Resolve setup from the new owner's state; never keep the previous
+            // profile's in-memory lesson/answers across sign-in or sign-out.
+            if (V.name === 'onboarding') {
+              V = S.onboarding.completed ? { name: 'home' } : onboardingView(false);
+              syncHashWithView(V, true);
+            }
           });
         });
       });
@@ -4342,6 +4372,7 @@
       completedToday: S.completedToday || {},
       dailyMinutes: (S.onboarding && S.onboarding.dailyMinutes) || 10,
       startingTopic: (S.onboarding && S.onboarding.startingTopic) || 'soteriology',
+      startingLessonId: S.onboarding && S.onboarding.startingLessonId,
       todayDevotion: todayDevotion,
       isDevotionRead: function (devId) { return !!(S.devotions && S.devotions.read && S.devotions.read[devId]); }
     });
@@ -4413,7 +4444,8 @@
           '<p>' + esc(desktopHeroDescription) + '</p>' +
           (S.pausedSession ? '<p class="study-resume-position">' + (S.pausedSession.name === 'flash' ? 'Card ' : 'Question ') + Math.min((S.pausedSession.i || 0) + 1, S.pausedSession.cards.length) + ' of ' + S.pausedSession.cards.length + '</p>' : '') + '</div>' +
         '</div>' +
-        '<div class="desktop-today-actions"><button type="button" class="desktop-today-action" data-act="' + desktopHeroAction + '"' + (S.pausedSession ? ' aria-label="Resume study: ' + esc(sessionScopeLabel(S.pausedSession)) + '"' : '') + '>' + desktopHeroButtonText + '</button></div>' +
+        '<div class="desktop-today-actions"><button type="button" class="desktop-today-action" data-act="' + desktopHeroAction + '"' + (S.pausedSession ? ' aria-label="Resume study: ' + esc(sessionScopeLabel(S.pausedSession)) + '"' : '') + '>' + desktopHeroButtonText + '</button>' +
+          (S.pausedSession ? '<button type="button" class="btn home-session-end" data-act="discard-study">End session</button>' : '') + '</div>' +
         watchingButton +
       '</div>' +
     '</section>';
@@ -4525,10 +4557,10 @@
         '<aside class="desktop-home-rail" aria-label="Your daily study">' +
           desktopDevotionFeature + desktopPlan + desktopDevotionList +
         '</aside>' +
-      '</div>' + desktopLessons + '<details class="home-extra-details"><summary>Study details</summary>' + desktopStats + (S.pausedSession ? '<button type="button" class="btn" data-act="discard-study">End session</button>' : '') + '</details>' +
+      '</div>' + desktopLessons + '<details class="home-extra-details"><summary>Study details</summary>' + desktopStats + '</details>' +
     '</div>';
 
-    var mobileStudyHeader = studyPageHeader('', '<details class="home-extra-details"><summary>Study details</summary>' + desktopStats + '</details>' + (S.pausedSession ? '<button type="button" class="btn" data-act="discard-study">End session</button>' : ''));
+    var mobileStudyHeader = studyPageHeader('', '<details class="home-extra-details"><summary>Study details</summary>' + desktopStats + '</details>');
 
     var milestoneCard = S.decks.length ? '<section class="home-milestone-card">' +
       '<div class="milestone-content">' +
@@ -4780,7 +4812,6 @@
       '<section class="lesson-video-frame' + (video && canStartPlayback ? '' : ' is-unavailable') + '" aria-label="Lesson video player">' + player + '</section>' +
       '<header class="lesson-video-topbar watch-title-block"><h1 id="lesson-video-title" tabindex="-1"><span class="watch-lesson-context">' + esc(parsed.topic) + ' / </span>' + esc(title) + '</h1><h2 class="lesson-video-position" id="lesson-video-navigation-context" data-video-nav="lesson" tabindex="-1" aria-live="polite" aria-label="' + esc(contextLabel) + '">' + (video ? 'Video ' + (index + 1) + ' of ' + videos.length : 'No recordings') + '</h2></header>' +
       (video && canStartPlayback ? '<div class="lesson-video-feedback"><p role="status" aria-live="polite" aria-atomic="true"></p><button type="button" class="btn sm" hidden>Retry video</button></div>' : '') +
-      (canStartPlayback ? '<details class="watch-playback-options"><summary>Playback options</summary><section class="lesson-video-summary"><div class="lesson-video-summary-copy"><p>Positions saved on this device</p></div><button type="button" class="btn lesson-video-continue" data-act="lesson-video-play">' + (V.videoTime > 0 ? 'Resume lesson' : 'Play lesson') + '</button></section></details>' : '') +
       '<aside class="lesson-video-side" aria-label="Videos and transcript" data-watch-tool="' + watchTool + '">' + toolTabs + transcriptPanel + videoNav + '</aside>' +
       (function () {
         var videoCards = video ? cardsForVideo(d, video) : [];
@@ -5017,6 +5048,7 @@
       '<h1 id="settings-title">Settings</h1>' +
       '<p class="view-sub">Preferences, backups, and app information</p>' +
     '</header>' +
+    (V.returnToOnboarding ? '<div class="onboarding-account-return"><button type="button" class="btn" data-act="onboarding-return">' + (S.onboarding.completed ? 'Continue to Home' : 'Back to setup') + '</button><p class="meta">An account is optional for flashcards and quizzes.</p></div>' : '') +
     accountSettingsSection() +
     '<div class="settings-group"><h2 class="settings-group-title">Bible translations</h2><p class="meta">Preview changes won’t change this default. Unavailable translations use a labelled fallback.</p>' + bibleVersionPicker(true) + '</div>' +
     '<div class="settings-group">' +
@@ -5033,8 +5065,8 @@
     '<div class="settings-group">' +
       '<h2 class="settings-group-title">Study Preferences</h2>' +
       '<div class="settings-row">' +
-        '<div><strong>Personal Study Plan</strong><p class="meta">' + (S.onboarding ? S.onboarding.dailyMinutes + ' min/day · ' + esc(S.onboarding.goal) : 'Customize pace &amp; goals') + '</p></div>' +
-        '<button class="btn sm" data-act="retake-onboarding">Update Plan</button>' +
+        '<div><strong>Study preferences</strong><p class="meta">' + esc(studyPreferenceLabel()) + '</p></div>' +
+        '<button class="btn sm" data-act="retake-onboarding">Edit study preferences</button>' +
       '</div>' +
       '<div class="settings-row">' +
         '<div><strong>Daily Streak Counter</strong><p class="meta">Show flame counter in top bar</p></div>' +
@@ -5540,258 +5572,89 @@
     '</div>';
   };
 
+  // Quick start uses the same public practice cards and protected-video catalogue.
+  // Drafts live in the current profile's study state, never a shared browser key.
+  function quickStartSelection(answers) {
+    answers = answers || {};
+    var lessons = S.decks || [];
+    var chosen = lessons.find(function (d) { return d.id === answers.startingLessonId; });
+    if (!chosen && !answers.startingLessonId) {
+      var legacyTopic = (S.onboarding || {}).startingTopic || 'soteriology';
+      var keyword = { christology: 'christology', conduct: 'conduct', bible: 'bible' }[legacyTopic] || 'soteriology';
+      chosen = lessons.find(function (d) { return d.title.toLowerCase().indexOf(keyword) >= 0 && d.cards.length; });
+    }
+    if (!chosen) chosen = lessons.find(function (d) { return d.cards.length; }) || lessons[0] || null;
+    var video = chosen ? lessonVideosForDeck(chosen.id)[0] : null;
+    var scoped = video ? cardsForVideo(chosen, video) : [];
+    // If a recording has no mapped practice, explicitly offer whole-lesson cards.
+    if (!scoped.length) { video = null; scoped = chosen ? chosen.cards : []; }
+    var wanted = Number.isInteger(answers.sessionSize) && answers.sessionSize > 0 ? Math.min(answers.sessionSize, 50) : 5;
+    var count = Math.min(wanted, scoped.length);
+    var sizes = [5, 10, 20].filter(function (n) { return n <= scoped.length; });
+    if (count && sizes.indexOf(count) < 0) sizes.push(count);
+    sizes.sort(function (a, b) { return a - b; });
+    return { deck: chosen, video: video, cards: scoped.slice(0, count).map(function (c) { return { deckId: chosen.id, card: c }; }),
+      count: count, sizes: sizes, available: scoped.length,
+      topic: chosen ? MobileStudy.parseChapterTitle(chosen.title).topic : 'Study materials unavailable' };
+  }
+  function onboardingView(editing) {
+    var draft = S.onboardingDraft;
+    var useDraft = draft && draft.editing === !!editing;
+    var prefs = S.onboarding || MobileStudy.defaultOnboarding(false);
+    return { name: 'onboarding', editing: !!editing, step: editing ? 1 : (useDraft ? draft.step : 0),
+      answers: { startingLessonId: useDraft ? draft.startingLessonId : prefs.startingLessonId,
+        sessionSize: useDraft ? draft.sessionSize : (prefs.sessionSize || prefs.dailyMinutes || 5) } };
+  }
+  function saveOnboardingDraft(accountReturn) {
+    if (V.name !== 'onboarding' || requestedStorageOwnerId !== activeStorageOwnerId) return;
+    var selection = quickStartSelection(V.answers);
+    S.onboardingDraft = { step: V.step === 1 ? 1 : 0, editing: !!V.editing, accountReturn: !!accountReturn,
+      startingLessonId: selection.deck ? selection.deck.id : null, sessionSize: (V.answers || {}).sessionSize || 5 };
+    save(true);
+  }
+  function studyPreferenceLabel() {
+    var prefs = S.onboarding || MobileStudy.defaultOnboarding(false);
+    var selection = quickStartSelection(prefs);
+    return (prefs.sessionSize || prefs.dailyMinutes || 5) + ' cards per session · ' + selection.topic;
+  }
   views.onboarding = function () {
-    var step = Number.isInteger(V.step) ? V.step : 0;
-    var answers = V.answers || (V.answers = Object.assign({}, MobileStudy.defaultOnboarding(false)));
-
-    if (step === 0) {
-      return '<div class="onboarding-screen splash-screen">' +
-        '<div class="onboarding-hero-art" aria-hidden="true">' +
-          '<div class="splash-icon-wrapper">' +
-            '<svg viewBox="0 0 100 100" class="splash-svg" width="90" height="90">' +
-              '<circle cx="50" cy="50" r="46" fill="url(#splash-grad)" />' +
-              '<path d="M50 22v56M32 38h36" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>' +
-              '<defs>' +
-                '<linearGradient id="splash-grad" x1="0" y1="0" x2="100" y2="100" gradientUnits="userSpaceOnUse">' +
-                  '<stop stop-color="#3B2BB0" />' +
-                  '<stop offset="1" stop-color="#B5173A" />' +
-                '</linearGradient>' +
-              '</defs>' +
-            '</svg>' +
-          '</div>' +
-        '</div>' +
-        '<h1 class="onboarding-title">CCI Discipleship</h1>' +
-        '<p class="onboarding-lead">A steady, thoughtful rhythm for spiritual growth and doctrinal mastery.</p>' +
-        '<div class="onboarding-bottom-bar">' +
-          '<button class="btn primary full btn-continue" data-act="onboarding-next">Get Started</button>' +
-          '<button class="btn-text-skip" data-act="onboarding-skip">Skip intro</button>' +
-        '</div>' +
-      '</div>';
+    var editing = !!V.editing, optional = editing || V.step > 0;
+    var answers = V.answers || onboardingView(editing).answers;
+    var selected = quickStartSelection(answers);
+    var topic = selected.topic;
+    var title = selected.video ? recordingTitle(selected.video.title) : topic;
+    var primary = editing ? 'Save changes' : 'Start ' + plural(selected.count, 'card');
+    var unavailable = !selected.count;
+    var header = '<header class="quick-start-header">' +
+      (optional ? '<button type="button" class="quick-start-back" data-act="' + (editing ? 'onboarding-cancel' : 'onboarding-back') + '">' + studyIcon('chevron-left') + 'Back</button>' : '') +
+      '<strong>CCI Discipleship</strong>' +
+      (!optional && !accountStatus.user ? '<button type="button" class="quick-start-link" data-act="onboarding-signin">Sign in</button>' : '') + '</header>';
+    var empty = unavailable ? '<div class="quick-start-empty" role="status"><p>Study materials are not available yet. Connect to the internet and try loading them again.</p><button type="button" class="btn" data-act="onboarding-retry">Retry loading</button></div>' : '';
+    var action = '<button type="button" class="btn primary quick-start-primary" data-act="' + (editing ? 'onboarding-save' : 'onboarding-start') + '"' + (unavailable ? ' disabled' : '') + '>' + primary + '</button>';
+    if (!optional) {
+      return '<section class="onboarding-screen quick-start" aria-labelledby="onboarding-title">' + header +
+        '<div class="quick-start-intro"><h1 id="onboarding-title" tabindex="-1">Start with a little study.</h1><p>Build understanding with flashcards and quizzes.</p></div>' +
+        '<div class="quick-start-context"><p class="quick-start-eyebrow">Your first study</p><h2>' + esc(title) + '</h2><p>' + esc(topic) + ' · ' + plural(selected.count, 'card') + '</p></div>' +
+        empty + '<div class="quick-start-actions">' + action +
+        '<button type="button" class="quick-start-link" data-act="onboarding-customize">Choose lesson and session size</button>' +
+        '<button type="button" class="quick-start-link" data-act="onboarding-browse">Browse lessons</button></div>' +
+        '<aside class="quick-start-account"><strong>No account needed to practise.</strong><p>Sign in to sync progress and watch lessons.</p><p class="meta">Offline study is available after the app and study materials finish loading. Private videos and transcripts need sign-in and internet.</p></aside></section>';
     }
-
-    if (step === 1) {
-      return '<div class="onboarding-screen welcome-screen">' +
-        '<div class="onboarding-top-nav">' +
-          '<button class="btn-back-step" data-act="onboarding-back" aria-label="Go back">‹</button>' +
-          '<button class="btn-text-skip" data-act="onboarding-skip">Skip</button>' +
-        '</div>' +
-        '<h1 class="onboarding-title">Welcome to Your Journey</h1>' +
-        '<p class="onboarding-lead">We\'ll help you build a personalized study rhythm that fits into your day without overwhelming you.</p>' +
-        '<div class="onboarding-feature-list">' +
-          '<div class="onboarding-feature-card">' +
-            '<div class="feature-icon">⏱️</div>' +
-            '<div class="feature-text"><b>Bite-Sized Sessions</b><p>5–15 minutes of structured active recall designed for busy lives.</p></div>' +
-          '</div>' +
-          '<div class="onboarding-feature-card">' +
-            '<div class="feature-icon">🧠</div>' +
-            '<div class="feature-text"><b>Smart Spaced Repetition</b><p>Systematic review reinforces core theology so it sticks.</p></div>' +
-          '</div>' +
-          '<div class="onboarding-feature-card">' +
-            '<div class="feature-icon">📖</div>' +
-            '<div class="feature-text"><b>Rooted in Scripture</b><p>All questions link directly to biblical references and study notes.</p></div>' +
-          '</div>' +
-        '</div>' +
-        '<div class="onboarding-bottom-bar">' +
-          '<button class="btn primary full btn-continue" data-act="onboarding-next">Personalize My Plan</button>' +
-        '</div>' +
-      '</div>';
-    }
-
-    if (step === 2) {
-      var goals = [
-        { id: 'habit', title: 'Build a Daily Habit', desc: 'A steady, faithful rhythm of study every day', icon: '🌱' },
-        { id: 'exam', title: 'Prepare for Exam', desc: 'Master all 12 modules and ace discipleship exams', icon: '🎓' },
-        { id: 'theology', title: 'Deepen Core Theology', desc: 'Grasp salvation, Christology, and sound doctrine', icon: '🏛️' },
-        { id: 'review', title: 'Brush Up & Review', desc: 'Target weak spots and review key doctrinal concepts', icon: '🎯' }
-      ];
-      var goalCards = goals.map(function (g) {
-        var sel = answers.goal === g.id;
-        return '<button class="onboarding-choice-card' + (sel ? ' selected' : '') + '" data-act="onboarding-pick" data-key="goal" data-val="' + g.id + '" aria-pressed="' + sel + '">' +
-          '<div class="choice-icon" aria-hidden="true">' + g.icon + '</div>' +
-          '<div class="choice-body">' +
-            '<div class="choice-title">' + esc(g.title) + '</div>' +
-            '<div class="choice-desc">' + esc(g.desc) + '</div>' +
-          '</div>' +
-          '<div class="choice-indicator">' + (sel ? '✓' : '') + '</div>' +
-        '</button>';
-      }).join('');
-
-      return '<div class="onboarding-screen question-screen">' +
-        '<div class="onboarding-top-nav">' +
-          '<button class="btn-back-step" data-act="onboarding-back" aria-label="Go back">‹</button>' +
-          '<span class="onboarding-step-counter">1 of 4</span>' +
-          '<button class="btn-text-skip" data-act="onboarding-skip">Skip</button>' +
-        '</div>' +
-        '<div class="onboarding-progress-bar"><div class="onboarding-progress-fill" style="width:25%"></div></div>' +
-        '<h1 class="onboarding-title">What is your primary study goal?</h1>' +
-        '<p class="onboarding-lead">Choose the focus that matters most to you right now.</p>' +
-        '<div class="onboarding-choices-list">' + goalCards + '</div>' +
-        '<div class="onboarding-bottom-bar">' +
-          '<button class="btn primary full btn-continue" data-act="onboarding-next">Continue</button>' +
-        '</div>' +
-      '</div>';
-    }
-
-    if (step === 3) {
-      var minutesOptions = [
-        { mins: 5, title: '5 minutes / day', desc: 'Quick & focused: 5 cards per session', icon: '⚡' },
-        { mins: 10, title: '10 minutes / day (Recommended)', desc: 'Balanced & steady: 10 cards per session', icon: '⭐' },
-        { mins: 15, title: '15 minutes / day', desc: 'Deep dive: 15 cards per session', icon: '🌊' },
-        { mins: 20, title: '20 minutes / day', desc: 'Intensive study: 20 cards per session', icon: '🔥' }
-      ];
-      var minCards = minutesOptions.map(function (m) {
-        var sel = answers.dailyMinutes === m.mins;
-        return '<button class="onboarding-choice-card' + (sel ? ' selected' : '') + '" data-act="onboarding-pick" data-key="dailyMinutes" data-val="' + m.mins + '" aria-pressed="' + sel + '">' +
-          '<div class="choice-icon" aria-hidden="true">' + m.icon + '</div>' +
-          '<div class="choice-body">' +
-            '<div class="choice-title">' + esc(m.title) + '</div>' +
-            '<div class="choice-desc">' + esc(m.desc) + '</div>' +
-          '</div>' +
-          '<div class="choice-indicator">' + (sel ? '✓' : '') + '</div>' +
-        '</button>';
-      }).join('');
-
-      return '<div class="onboarding-screen question-screen">' +
-        '<div class="onboarding-top-nav">' +
-          '<button class="btn-back-step" data-act="onboarding-back" aria-label="Go back">‹</button>' +
-          '<span class="onboarding-step-counter">2 of 4</span>' +
-          '<button class="btn-text-skip" data-act="onboarding-skip">Skip</button>' +
-        '</div>' +
-        '<div class="onboarding-progress-bar"><div class="onboarding-progress-fill" style="width:50%"></div></div>' +
-        '<h1 class="onboarding-title">How much time can you commit daily?</h1>' +
-        '<p class="onboarding-lead">This sets your daily study plan length. Consistency beats intensity.</p>' +
-        '<div class="onboarding-choices-list">' + minCards + '</div>' +
-        '<div class="onboarding-bottom-bar">' +
-          '<button class="btn primary full btn-continue" data-act="onboarding-next">Continue</button>' +
-        '</div>' +
-      '</div>';
-    }
-
-    if (step === 4) {
-      var topics = [
-        { id: 'soteriology', title: 'Soteriology & Salvation', desc: 'Lessons 1 & 2 · Grace, faith, and eternal redemption', icon: '✝️' },
-        { id: 'christology', title: 'Christology & Trinity', desc: 'Lessons 3 & 4 · Deity of Christ and the Godhead', icon: '👑' },
-        { id: 'conduct', title: 'Christian Conduct & Prayer', desc: 'Lessons 5 & 6 · Daily holy living and spiritual communion', icon: '🙏' },
-        { id: 'bible', title: 'Bible Foundations & Church History', desc: 'Lessons 7, 8 & 12 · Scripture roots and heritage', icon: '📜' }
-      ];
-      var topicCards = topics.map(function (t) {
-        var sel = answers.startingTopic === t.id;
-        return '<button class="onboarding-choice-card' + (sel ? ' selected' : '') + '" data-act="onboarding-pick" data-key="startingTopic" data-val="' + t.id + '" aria-pressed="' + sel + '">' +
-          '<div class="choice-icon" aria-hidden="true">' + t.icon + '</div>' +
-          '<div class="choice-body">' +
-            '<div class="choice-title">' + esc(t.title) + '</div>' +
-            '<div class="choice-desc">' + esc(t.desc) + '</div>' +
-          '</div>' +
-          '<div class="choice-indicator">' + (sel ? '✓' : '') + '</div>' +
-        '</button>';
-      }).join('');
-
-      return '<div class="onboarding-screen question-screen">' +
-        '<div class="onboarding-top-nav">' +
-          '<button class="btn-back-step" data-act="onboarding-back" aria-label="Go back">‹</button>' +
-          '<span class="onboarding-step-counter">3 of 4</span>' +
-          '<button class="btn-text-skip" data-act="onboarding-skip">Skip</button>' +
-        '</div>' +
-        '<div class="onboarding-progress-bar"><div class="onboarding-progress-fill" style="width:75%"></div></div>' +
-        '<h1 class="onboarding-title">Which topic would you like to start with?</h1>' +
-        '<p class="onboarding-lead">You will explore all 12 modules on your journey.</p>' +
-        '<div class="onboarding-choices-list">' + topicCards + '</div>' +
-        '<div class="onboarding-bottom-bar">' +
-          '<button class="btn primary full btn-continue" data-act="onboarding-next">Continue</button>' +
-        '</div>' +
-      '</div>';
-    }
-
-    if (step === 5) {
-      var times = [
-        { id: 'morning', title: 'Morning Sunrise', desc: 'Start the day grounded in scripture', icon: '🌅' },
-        { id: 'midday', title: 'Midday Break', desc: 'A quiet pause and reflection in the afternoon', icon: '☀️' },
-        { id: 'evening', title: 'Evening Quiet', desc: 'Wind down and reflect before sleep', icon: '🌙' },
-        { id: 'anytime', title: 'Flexible / Anytime', desc: 'Whenever a quiet window opens during the day', icon: '🧭' }
-      ];
-      var timeCards = times.map(function (ti) {
-        var sel = answers.preferredTime === ti.id;
-        return '<button class="onboarding-choice-card' + (sel ? ' selected' : '') + '" data-act="onboarding-pick" data-key="preferredTime" data-val="' + ti.id + '" aria-pressed="' + sel + '">' +
-          '<div class="choice-icon" aria-hidden="true">' + ti.icon + '</div>' +
-          '<div class="choice-body">' +
-            '<div class="choice-title">' + esc(ti.title) + '</div>' +
-            '<div class="choice-desc">' + esc(ti.desc) + '</div>' +
-          '</div>' +
-          '<div class="choice-indicator">' + (sel ? '✓' : '') + '</div>' +
-        '</button>';
-      }).join('');
-
-      return '<div class="onboarding-screen question-screen">' +
-        '<div class="onboarding-top-nav">' +
-          '<button class="btn-back-step" data-act="onboarding-back" aria-label="Go back">‹</button>' +
-          '<span class="onboarding-step-counter">4 of 4</span>' +
-          '<button class="btn-text-skip" data-act="onboarding-skip">Skip</button>' +
-        '</div>' +
-        '<div class="onboarding-progress-bar"><div class="onboarding-progress-fill" style="width:100%"></div></div>' +
-        '<h1 class="onboarding-title">When do you prefer to study?</h1>' +
-        '<p class="onboarding-lead">Choose a rhythm that fits naturally into your routine.</p>' +
-        '<div class="onboarding-choices-list">' + timeCards + '</div>' +
-        '<div class="onboarding-bottom-bar">' +
-          '<button class="btn primary full btn-continue" data-act="onboarding-next">See My Plan</button>' +
-        '</div>' +
-      '</div>';
-    }
-
-    if (step === 6) {
-      var goalLabels = { habit: 'Build a Daily Habit', exam: 'Exam Preparation', theology: 'Core Theology', review: 'Weak-Spot Review' };
-      var topicLabels = { soteriology: 'Soteriology & Salvation', christology: 'Christology & Trinity', conduct: 'Conduct & Prayer', bible: 'Bible Foundations' };
-      var timeLabels = { morning: 'Morning Sunrise', midday: 'Midday Break', evening: 'Evening Quiet', anytime: 'Flexible Anytime' };
-
-      return '<div class="onboarding-screen summary-screen">' +
-        '<div class="onboarding-top-nav">' +
-          '<button class="btn-back-step" data-act="onboarding-back" aria-label="Go back">‹</button>' +
-          '<button class="btn-text-skip" data-act="onboarding-skip">Skip</button>' +
-        '</div>' +
-        '<div class="plan-summary-hero-card">' +
-          '<div class="summary-badge">Custom Plan</div>' +
-          '<h1 class="summary-hero-title">Your Study Plan</h1>' +
-          '<p class="summary-hero-sub">Tailored to help you grow steadily in grace and knowledge.</p>' +
-          '<div class="summary-pills-grid">' +
-            '<div class="summary-pill"><span class="pill-k">🎯 Goal</span><span class="pill-v">' + esc(goalLabels[answers.goal] || 'Daily Habit') + '</span></div>' +
-            '<div class="summary-pill"><span class="pill-k">⏱️ Daily Pace</span><span class="pill-v">' + answers.dailyMinutes + ' min (' + answers.dailyMinutes + ' cards)</span></div>' +
-            '<div class="summary-pill"><span class="pill-k">📖 Starting Topic</span><span class="pill-v">' + esc(topicLabels[answers.startingTopic] || 'Soteriology') + '</span></div>' +
-            '<div class="summary-pill"><span class="pill-k">☀️ Preferred Time</span><span class="pill-v">' + esc(timeLabels[answers.preferredTime] || 'Flexible') + '</span></div>' +
-          '</div>' +
-        '</div>' +
-        '<div class="summary-coaching-card">' +
-          '<div class="summary-coaching-icon">🌱</div>' +
-          '<p class="summary-coaching-text">Small, faithful daily habits bear fruit for a lifetime. Your daily review cards are ready when you are.</p>' +
-        '</div>' +
-        '<div class="onboarding-bottom-bar">' +
-          '<button class="btn primary full btn-continue" data-act="onboarding-next">Continue</button>' +
-        '</div>' +
-      '</div>';
-    }
-
-    return '<div class="onboarding-screen commit-screen">' +
-      '<div class="onboarding-top-nav">' +
-        '<button class="btn-back-step" data-act="onboarding-back" aria-label="Go back">‹</button>' +
-        '<button class="btn-text-skip" data-act="commit-finish">Skip to Home</button>' +
-      '</div>' +
-      '<h1 class="onboarding-title">Make a Promise to Yourself</h1>' +
-      '<p class="onboarding-lead">Discipleship is an act of devotion. Take a moment to commit to showing up for your spiritual growth.</p>' +
-      '<div class="commit-hold-wrapper">' +
-        '<button class="commit-hold-btn" data-act="commit-hold" aria-label="Press and hold to commit to your daily study rhythm">' +
-          '<div class="commit-hold-ring">' +
-            '<svg viewBox="0 0 120 120" class="commit-ring-svg">' +
-              '<circle cx="60" cy="60" r="52" class="ring-bg"/>' +
-              '<circle cx="60" cy="60" r="52" class="ring-fill"/>' +
-            '</svg>' +
-            '<div class="commit-center-icon"><span class="commit-emoji">🤝</span></div>' +
-          '</div>' +
-          '<span class="commit-btn-label">Press &amp; Hold to Commit</span>' +
-          '<span class="commit-btn-hint">(or tap once to commit)</span>' +
-        '</button>' +
-      '</div>' +
-      '<div class="onboarding-bottom-bar">' +
-        '<button class="btn primary full btn-continue" data-act="commit-finish">I Commit · Start Studying</button>' +
-      '</div>' +
-    '</div>';
+    var lessons = (S.decks || []).map(function (d) {
+      var parsed = MobileStudy.parseChapterTitle(d.title);
+      var label = (parsed.sectionNum ? 'Lesson ' + parsed.sectionNum + ' · ' : '') + parsed.topic;
+      return '<option value="' + esc(d.id) + '"' + (selected.deck && selected.deck.id === d.id ? ' selected' : '') + (!d.cards.length ? ' disabled' : '') + '>' + esc(label) + (!d.cards.length ? ' (no cards available)' : '') + '</option>';
+    }).join('');
+    var sizes = selected.sizes.map(function (n) {
+      return '<label class="quick-start-size"><input type="radio" name="onboarding-size" id="onboarding-size-' + n + '" data-onboarding-size value="' + n + '"' + (n === selected.count ? ' checked' : '') + '><span>' + n + '</span></label>';
+    }).join('');
+    return '<section class="onboarding-screen quick-start" aria-labelledby="onboarding-title">' + header +
+      '<div class="quick-start-intro"><h1 id="onboarding-title" tabindex="-1">' + (editing ? 'Your study preferences' : 'Make it your study') + '</h1><p>' + (editing ? 'Change your starting lesson and session size. Your progress stays saved.' : 'These choices are optional. You can change them later.') + '</p></div>' +
+      '<div class="quick-start-form"><label class="quick-start-field" for="onboarding-lesson">Starting lesson</label><select id="onboarding-lesson" aria-describedby="onboarding-recording">' + lessons + '</select>' +
+      '<p id="onboarding-recording" class="meta">' + (selected.video ? 'First recording: ' + esc(title) : 'Whole-lesson flashcards') + '</p>' +
+      '<fieldset class="quick-start-sizes" aria-describedby="onboarding-size-help"><legend>Cards in this session</legend><div class="quick-start-size-options">' + sizes + '</div><p id="onboarding-size-help" class="meta">Choose a card count, not a timed commitment.</p></fieldset>' +
+      '<p class="quick-start-selection-status sr-only" role="status" aria-live="polite" aria-atomic="true">' + esc(topic) + ' · ' + plural(selected.count, 'card') + '</p>' + empty +
+      '<div class="quick-start-actions">' + action + (editing ? '<button type="button" class="quick-start-link" data-act="onboarding-cancel">Cancel</button>' : '') + '</div></div></section>';
   };
 
   views.edit = function () {
@@ -5993,15 +5856,6 @@
       };
       ['pause', 'ended'].forEach(function (name) { renderedVideo.addEventListener(name, function () { checkpointPlayback(true); }); });
       bindLessonVideoFeedback(renderedVideo, app.querySelector('.lesson-video-feedback'));
-      var videoAction = app.querySelector('.lesson-video-continue');
-      var syncVideoAction = function () {
-        if (!videoAction) return;
-        var label = renderedVideo.ended ? 'Replay lesson' : (renderedVideo.paused ? (renderedVideo.currentTime > 0 ? 'Resume lesson' : 'Play lesson') : 'Pause lesson');
-        var accessibleLabel = label + ': ' + (renderedVideo.getAttribute('aria-label') || 'video');
-        if (videoAction.textContent !== label) videoAction.textContent = label;
-        if (videoAction.getAttribute('aria-label') !== accessibleLabel) videoAction.setAttribute('aria-label', accessibleLabel);
-      };
-      ['play', 'pause', 'ended', 'timeupdate', 'loadedmetadata'].forEach(function (eventName) { renderedVideo.addEventListener(eventName, syncVideoAction); });
       renderedVideo.addEventListener('timeupdate', function () {
         if (V.name !== 'lesson-video' || document.getElementById('lesson-video-player') !== renderedVideo) return;
         var selected = lessonVideosForDeck(V.id)[Number.isInteger(V.videoIndex) ? V.videoIndex : 0];
@@ -6024,7 +5878,6 @@
         if (renderedVideo.readyState >= 1) seekVideo();
         else renderedVideo.addEventListener('loadedmetadata', seekVideo, { once: true });
       }
-      syncVideoAction();
     }
     if (!keep) window.scrollTo(0, 0);
     if (V.name === 'flash') {
@@ -6033,6 +5886,10 @@
     } else if (V.name === 'quiz' || V.name === 'exam') {
       var q = app.querySelector('.qtext');
       if (q) q.focus({ preventScroll: true });
+    }
+    if (V.name === 'onboarding' && !keep) {
+      var onboardingTitle = document.getElementById('onboarding-title');
+      if (onboardingTitle && onboardingTitle.focus) onboardingTitle.focus({ preventScroll: true });
     }
     if (videoNavigationFocus) restoreLessonVideoSelectionFocus(videoNavigationFocus);
   }
@@ -6144,7 +6001,7 @@
       case 'import':
         return { name: 'import' };
       case 'onboarding':
-        return { name: 'onboarding', step: 0, answers: MobileStudy.defaultOnboarding(false) };
+        return S.onboarding.completed && !(S.onboardingDraft && S.onboardingDraft.editing) ? { name: 'home' } : onboardingView(!!(S.onboardingDraft && S.onboardingDraft.editing));
       case 'study': {
         var studyMode = segments[1] || 'flash';
         if (studyMode === 'quiz' || studyMode === 'flash') {
@@ -6652,14 +6509,7 @@
     V.videoStudy = null;
     closeModal();
     syncVideoStudyResume();
-    var currentVideo = document.getElementById('lesson-video-player');
-    var videoAction = app.querySelector('.lesson-video-continue');
-    if (currentVideo && videoAction) {
-      var label = currentVideo.ended ? 'Replay lesson' : (currentVideo.paused ? (currentVideo.currentTime > 0 ? 'Resume lesson' : 'Play lesson') : 'Pause lesson');
-      videoAction.textContent = label;
-      videoAction.setAttribute('aria-label', label + ': ' + (currentVideo.getAttribute('aria-label') || 'video'));
-      videoAction.focus();
-    }
+    returnToLessonVideo(true);
   }
 
   function begin(mode, cards, o, ids, returnToVideo, approved) {
@@ -6875,6 +6725,9 @@
     }
     var t = e.target.closest('[data-act]'); if (!t) return;
     var a = t.dataset.act, d;
+    if ((a.indexOf('onboarding-') === 0 || a === 'retake-onboarding') && requestedStorageOwnerId !== activeStorageOwnerId) {
+      toast('Your profile is loading. Try again shortly.'); return;
+    }
     switch (a) {
       case 'home': closeModal(); go({ name: 'home' }); break;
       case 'open-chapter': go({ name: 'chapter', id: t.dataset.id }); break;
@@ -6922,17 +6775,6 @@
       case 'watch-tool':
         selectWatchTool(t.dataset.tool, false);
         break;
-      case 'lesson-video-play':
-        var lessonVideoElement = document.getElementById('lesson-video-player');
-        if (lessonVideoElement) {
-          var playbackAttempt = !lessonVideoElement.paused && !lessonVideoElement.ended
-            ? (lessonVideoElement.pause(), null)
-            : lessonVideoElement.play();
-          if (playbackAttempt && playbackAttempt.catch) playbackAttempt.catch(function () {
-            if (document.getElementById('lesson-video-player') === lessonVideoElement) showLessonVideoFeedback(app.querySelector('.lesson-video-feedback'), 'Playback could not start. Retry the video or check your connection.', true);
-          });
-        }
-        break;
       case 'video-ticket-retry':
         if (account && typeof account.preparePlaybackTicket === 'function' && V.name === 'lesson-video' && lessonVideosForDeck(V.id)[V.videoIndex] && lessonVideosForDeck(V.id)[V.videoIndex].id === t.dataset.videoId) {
           t.disabled = true;
@@ -6952,9 +6794,7 @@
         }
         break;
       case 'lesson-video-return':
-        returnToLessonVideo();
-        var backToPlayerAction = app.querySelector('.lesson-video-continue');
-        if (backToPlayerAction) backToPlayerAction.focus({ preventScroll: true });
+        returnToLessonVideo(true);
         break;
       case 'lesson-transcript-seek':
         var transcriptVideo = document.getElementById('lesson-video-player'), seekTime = Number(t.dataset.time);
@@ -7165,39 +7005,39 @@
       case 'close-streak':
         go({ name: V.returnTo || 'home' });
         break;
-      case 'onboarding-next':
-        if (V.step < 7) {
-          V.step++;
-          render();
-        } else {
-          finishOnboarding(true, true);
-        }
+      case 'onboarding-customize':
+        V.step = 1; saveOnboardingDraft(); render();
         break;
       case 'onboarding-back':
-        if (V.step > 0) {
-          V.step--;
-          render();
-        }
+        V.step = 0; saveOnboardingDraft(); render();
         break;
-      case 'onboarding-pick':
-        var pickKey = t.dataset.key;
-        var pickVal = t.dataset.val;
-        if (pickKey === 'dailyMinutes') pickVal = parseInt(pickVal, 10);
-        if (!V.answers) V.answers = Object.assign({}, MobileStudy.defaultOnboarding(false));
-        V.answers[pickKey] = pickVal;
-        render(true);
+      case 'onboarding-start':
+        startOnboardingStudy();
         break;
-      case 'onboarding-skip':
-        finishOnboarding(false, false);
+      case 'onboarding-browse':
+        finishOnboarding('journey');
         break;
-      case 'commit-hold':
-      case 'commit-finish':
-        triggerHaptic('correct');
-        finishOnboarding(true, true);
+      case 'onboarding-save':
+        finishOnboarding('settings');
+        break;
+      case 'onboarding-cancel':
+        S.onboardingDraft = null; save(true); go({ name: 'settings' });
+        focusStudyPreferences();
+        break;
+      case 'onboarding-signin':
+        saveOnboardingDraft(true); go({ name: 'settings', returnToOnboarding: true });
+        break;
+      case 'onboarding-return':
+        go(S.onboarding.completed ? { name: 'home' } : onboardingView(false));
+        break;
+      case 'onboarding-retry':
+        window.location.reload();
         break;
       case 'retake-onboarding':
-        go({ name: 'onboarding', step: 2, answers: Object.assign({}, S.onboarding || MobileStudy.defaultOnboarding(true)) });
+        go(onboardingView(true)); saveOnboardingDraft();
         break;
+
+
       case 'close': closeModal(); break;
       case 'askok': var fn = pendingAsk; closeModal(); if (fn) fn(); break;
       case 'theme': S.settings.theme = { auto: 'light', light: 'dark', dark: 'auto' }[S.settings.theme]; applyTheme(); save(); render(true); break;
@@ -7418,48 +7258,61 @@
     }
     V.editing = null; save(); render(true); toast('Card saved');
   }
-  function finishOnboarding(committed, saveAnswers) {
-    var ans = (saveAnswers && V.answers) ? V.answers : (S.onboarding || MobileStudy.defaultOnboarding(true));
-    S.onboarding = {
-      completed: true,
-      goal: ans.goal || 'habit',
-      dailyMinutes: ans.dailyMinutes || 10,
-      startingTopic: ans.startingTopic || 'soteriology',
-      preferredTime: ans.preferredTime || 'anytime',
-      committed: !!committed
-    };
-    save();
-    go({ name: 'home' });
-    toast(committed ? 'Commitment made! Your study plan is active.' : 'Welcome to CCI Discipleship!');
+  function focusStudyPreferences() {
+    var edit = app.querySelector('[data-act="retake-onboarding"]');
+    if (edit && edit.focus) edit.focus({ preventScroll: true });
+  }
+  function commitOnboardingChoices(answers) {
+    var selection = quickStartSelection(answers);
+    S.onboarding = Object.assign({}, S.onboarding || MobileStudy.defaultOnboarding(false), {
+      completed: true, startingLessonId: selection.deck ? selection.deck.id : null,
+      sessionSize: selection.count || answers.sessionSize || 5,
+      // Older app versions and plan calculations read this as a card count.
+      dailyMinutes: selection.count || answers.sessionSize || 5
+    });
+    S.onboardingDraft = null;
+    save(true);
+  }
+  function finishOnboarding(destination) {
+    if (V.name !== 'onboarding' || requestedStorageOwnerId !== activeStorageOwnerId) return;
+    commitOnboardingChoices(V.answers || onboardingView(!!V.editing).answers);
+    go({ name: destination });
+    if (destination === 'settings') { focusStudyPreferences(); toast('Study preferences saved'); }
+  }
+  function startOnboardingStudy() {
+    if (V.name !== 'onboarding' || requestedStorageOwnerId !== activeStorageOwnerId) return;
+    var answers = Object.assign({}, V.answers || onboardingView(false).answers);
+    var selected = quickStartSelection(answers);
+    if (!selected.count) { toast('Load study materials before starting.'); return; }
+    var options = { unk: false, shuf: false, limit: selected.count,
+      videoId: selected.video ? selected.video.id : null, studySource: selected.video ? 'video' : 'chapter' };
+    var ids = [selected.deck.id];
+    options.sessionScopeKey = MobileStudy.sessionScopeKey('flash', selected.cards, options, ids);
+    // Complete setup only after any saved-session replacement has been approved.
+    confirmSessionStart({ name: 'flash', cards: selected.cards, opts: options, ids: ids }, function () {
+      commitOnboardingChoices(answers);
+      begin('flash', selected.cards, options, ids, null, true);
+    });
+  }
+  function updateOnboardingChoice(target) {
+    if (V.name !== 'onboarding' || requestedStorageOwnerId !== activeStorageOwnerId) return;
+    if (!V.answers) V.answers = onboardingView(!!V.editing).answers;
+    if (target.id === 'onboarding-lesson') V.answers.startingLessonId = target.value;
+    else V.answers.sessionSize = parseInt(target.value, 10);
+    var selected = quickStartSelection(V.answers);
+    V.answers.startingLessonId = selected.deck ? selected.deck.id : null;
+    V.answers.sessionSize = selected.count || 5;
+    saveOnboardingDraft();
+    render(true);
+    var focusId = target.id === 'onboarding-lesson' ? target.id : 'onboarding-size-' + selected.count;
+    var replacement = document.getElementById(focusId);
+    if (replacement && replacement.focus) replacement.focus({ preventScroll: true });
   }
 
-  var holdTimer = null;
-  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-    document.addEventListener('pointerdown', function (e) {
-      var btn = e.target && e.target.closest && e.target.closest('.commit-hold-btn');
-      if (!btn) return;
-      btn.classList.add('holding');
-      clearTimeout(holdTimer);
-      holdTimer = setTimeout(function () {
-        btn.classList.remove('holding');
-        triggerHaptic('correct');
-        finishOnboarding(true, true);
-      }, 1100);
-    });
-    function cancelCommitHold() {
-      if (holdTimer) {
-        clearTimeout(holdTimer);
-        holdTimer = null;
-        var btn = document.querySelector('.commit-hold-btn.holding');
-        if (btn) btn.classList.remove('holding');
-      }
-    }
-    document.addEventListener('pointerup', cancelCommitHold);
-    document.addEventListener('pointercancel', cancelCommitHold);
-  }
   document.addEventListener('change', function (e) {
     var t = e.target;
-    if (t.dataset && t.dataset.bibleVersion === 'default') {
+    if (t.id === 'onboarding-lesson' || (t.dataset && 'onboardingSize' in t.dataset)) { updateOnboardingChoice(t); }
+    else if (t.dataset && t.dataset.bibleVersion === 'default') {
       t.dataset.currentVersion = t.value;
       S.settings.bibleVersion = validBibleVersion(t.value);
       save();
@@ -7684,7 +7537,7 @@
       STARTER_DECKS = P.parseDecks(text).decks;
       var owner = accountStatus.user && accountStatus.user.id || null;
       function prepareLoadedState() {
-        var wasFirstRun = !S.seeded && (!S.onboarding || !S.onboarding.completed);
+        var wasFirstRun = !S.onboarding || !S.onboarding.completed;
         var reconcileStarters = S.seeded && S.dataVersion >= DATA_VERSION - 3;
         seed();
         if (reconcileStarters && syncStarterDecks()) save();
@@ -7715,7 +7568,8 @@
         accountBootReady = true;
         if (!activeStorageOwnerId) { requestedStorageOwnerId = null; }
         if (isFirstRun) {
-          V = { name: 'onboarding', step: 0, answers: MobileStudy.defaultOnboarding(false) };
+          var setupReturn = S.onboardingDraft && S.onboardingDraft.accountReturn && /#\/settings$/.test(window.location.hash || '');
+          V = setupReturn ? { name: 'settings', returnToOnboarding: true } : onboardingView(false);
           syncHashWithView(V, true);
         } else {
           var initialHash = (typeof window !== 'undefined' && window.location && typeof window.location.hash === 'string') ? window.location.hash : '';
