@@ -7,6 +7,30 @@ const MobileStudy = require('../js/mobile-study.js');
 const source = fs.readFileSync(require.resolve('../js/app.js'), 'utf8');
 const helpers = source.slice(source.indexOf('  var lessonVideoVisits ='), source.indexOf('  function lessonVideoGroups('));
 const plain = value => JSON.parse(JSON.stringify(value));
+
+test('returning from study or transcript focuses the mounted native player without restarting playback', () => {
+  const calls = [], frame = { getBoundingClientRect: () => ({ top: -200 }) };
+  const player = { paused: true, currentTime: 46, focus(options) { calls.push(['video', options.preventScroll]); }, play() { assert.fail('returning must not autoplay'); } };
+  const title = { focus(options) { calls.push(['title', options.preventScroll]); } };
+  const elements = { 'lesson-video-player': player, 'lesson-video-title': title };
+  const ctx = {
+    document: { querySelector: () => frame, getElementById: id => elements[id] },
+    window: { scrollX: 0, scrollY: 400, scrollTo(x, y) { calls.push(['scroll', x, y]); } }
+  };
+  vm.createContext(ctx);
+  vm.runInContext(source.slice(source.indexOf('  function returnToLessonVideo('), source.indexOf('  /* ---------- storage ---------- */')), ctx);
+  ctx.returnToLessonVideo(true);
+  assert.deepEqual(calls, [['scroll', 0, 188], ['video', true]]);
+  assert.equal(elements['lesson-video-player'], player);
+  assert.equal(player.currentTime, 46);
+  assert.equal(player.paused, true);
+  ctx.returnToLessonVideo();
+  assert.deepEqual(calls.at(-1), ['title', true], 'ordinary context navigation still focuses the lesson heading');
+  delete elements['lesson-video-player'];
+  ctx.returnToLessonVideo(true);
+  assert.deepEqual(calls.at(-1), ['title', true], 'unavailable media falls back to the lesson heading');
+});
+
 function context(history = {}) {
   const videos = [{ id: 'first', deckId: 'lesson', title: 'First' }, { id: 'second', deckId: 'lesson', title: 'Second' }];
   const ctx = { S: { watchHistory: MobileStudy.normalizeWatchHistory(history), pausedSession: { cards: ['unfinished'] } },

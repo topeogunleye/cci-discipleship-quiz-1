@@ -239,7 +239,9 @@ test('formatCompletionFeedback generates positive coaching titles and stats', ()
 test('defaultOnboarding and normalizeOnboarding handle new users and legacy backups with defaults', () => {
   const fresh = MobileStudy.defaultOnboarding(false);
   assert.equal(fresh.completed, false);
-  assert.equal(fresh.dailyMinutes, 10);
+  assert.equal(fresh.dailyMinutes, 5);
+  assert.equal(fresh.sessionSize, 5);
+  assert.equal(fresh.startingLessonId, null);
   assert.equal(fresh.goal, 'habit');
 
   const legacyActive = MobileStudy.normalizeOnboarding(null, true);

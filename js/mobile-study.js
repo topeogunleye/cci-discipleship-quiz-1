@@ -295,9 +295,11 @@
       });
     }
 
-    // 3. New lesson Card (prioritizing startingTopic if unmastered)
-    var nextDeck = null;
-    if (options.startingTopic) {
+    // Prefer the exact lesson chosen in quick start; retain legacy topic plans.
+    var nextDeck = decks.find(function (d) {
+      return d.id === options.startingLessonId && (d.cards || []).some(function (c) { return !isMastered({ deckId: d.id, card: c }); });
+    }) || null;
+    if (!nextDeck && options.startingTopic) {
       var topicSlug = String(options.startingTopic).toLowerCase();
       var topicKeywords = {
         soteriology: ['soteriology', 'salvation', 'section 1', 'section 2'],
@@ -547,7 +549,10 @@
     return {
       completed: !!hasActivity,
       goal: 'habit',
-      dailyMinutes: 10,
+      // Keep the legacy field for older backups/plan consumers; it counts cards.
+      dailyMinutes: hasActivity ? 10 : 5,
+      sessionSize: hasActivity ? 10 : 5,
+      startingLessonId: null,
       startingTopic: 'soteriology',
       preferredTime: 'anytime',
       committed: false
@@ -561,13 +566,28 @@
     var validGoals = ['habit', 'exam', 'theology', 'review'];
     var validTopics = ['soteriology', 'christology', 'conduct', 'bible'];
     var validTimes = ['morning', 'midday', 'evening', 'anytime'];
+    var sessionSize = Number.isInteger(raw.sessionSize) && raw.sessionSize > 0 && raw.sessionSize <= 50
+      ? raw.sessionSize : (Number.isInteger(raw.dailyMinutes) && raw.dailyMinutes > 0 ? Math.min(raw.dailyMinutes, 50) : (hasActivity ? 10 : 5));
     return {
       completed: typeof raw.completed === 'boolean' ? raw.completed : !!hasActivity,
       goal: typeof raw.goal === 'string' && validGoals.indexOf(raw.goal) >= 0 ? raw.goal : 'habit',
-      dailyMinutes: Number.isInteger(raw.dailyMinutes) && raw.dailyMinutes > 0 ? raw.dailyMinutes : 10,
+      dailyMinutes: sessionSize,
+      sessionSize: sessionSize,
+      startingLessonId: typeof raw.startingLessonId === 'string' && /^[a-zA-Z0-9._-]{1,120}$/.test(raw.startingLessonId) ? raw.startingLessonId : null,
       startingTopic: typeof raw.startingTopic === 'string' && validTopics.indexOf(raw.startingTopic) >= 0 ? raw.startingTopic : 'soteriology',
       preferredTime: typeof raw.preferredTime === 'string' && validTimes.indexOf(raw.preferredTime) >= 0 ? raw.preferredTime : 'anytime',
       committed: !!raw.committed
+    };
+  }
+
+  function normalizeOnboardingDraft(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    return {
+      step: raw.step === 1 ? 1 : 0,
+      editing: raw.editing === true,
+      accountReturn: raw.accountReturn === true,
+      startingLessonId: typeof raw.startingLessonId === 'string' && /^[a-zA-Z0-9._-]{1,120}$/.test(raw.startingLessonId) ? raw.startingLessonId : null,
+      sessionSize: Number.isInteger(raw.sessionSize) && raw.sessionSize > 0 && raw.sessionSize <= 50 ? raw.sessionSize : 5
     };
   }
 
@@ -626,6 +646,7 @@
   return Object.freeze({
     defaultOnboarding: defaultOnboarding,
     normalizeOnboarding: normalizeOnboarding,
+    normalizeOnboardingDraft: normalizeOnboardingDraft,
     normalizeStreak: normalizeStreak,
     normalizeWatchHistory: normalizeWatchHistory,
     formatCompletionFeedback: formatCompletionFeedback,

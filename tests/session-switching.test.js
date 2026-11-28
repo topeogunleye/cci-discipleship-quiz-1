@@ -62,8 +62,33 @@ function appHarness() {
     handlers.keydown.forEach(fn => fn(event));
     return event;
   };
-  return { app, elements, click, key, focus: () => focus, document };
+  return { app, elements, click, key, focus: () => focus, document, window };
 }
+
+test('closing video practice and returning from the transcript focus the same paused native player', () => {
+  const { app, elements, click, document, window } = appHarness();
+  let focused = 0, scrolls = 0;
+  const player = { paused: true, currentTime: 42.5, focus(options) { assert.equal(options.preventScroll, true); focused++; document.activeElement = player; }, play() { assert.fail('returning must not autoplay'); } };
+  elements['lesson-video-player'] = player;
+  document.querySelector = selector => selector === '.lesson-video-frame' ? { getBoundingClientRect: () => ({ top: 24 }) } : null;
+  window.scrollX = 0; window.scrollY = 0;
+  window.scrollTo = (x, y) => { assert.equal(x, 0); assert.equal(y, 12); scrolls++; };
+  const active = session('flash');
+  app.setView({ name: 'lesson-video', id: 'chapter', videoStudy: active });
+  const priorProgress = json(app.state().progress);
+  click('close-video-study');
+  assert.equal(app.view().videoStudy, null);
+  assert.equal(app.state().pausedSession.i, active.i);
+  assert.deepEqual(json(app.state().progress), priorProgress);
+  assert.equal(document.activeElement, player);
+  assert.equal(player.currentTime, 42.5);
+  assert.equal(player.paused, true);
+  assert.equal(focused, 1);
+  click('lesson-video-return');
+  assert.equal(focused, 2);
+  assert.equal(scrolls, 2);
+  assert.equal(elements['lesson-video-player'], player, 'both return paths retain the mounted player');
+});
 
 test('chapter Current selection follows a recording visit without claiming watched progress', () => {
   const { app } = appHarness();

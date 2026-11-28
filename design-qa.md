@@ -1,3 +1,67 @@
+# Native playback controls and landscape fitting — 28 November 2026
+
+final result: passed
+
+This is the current local implementation. It supersedes the separate playback-button approaches recorded below. The earlier Home End session placement remains in place.
+
+## Target and visual comparison
+
+- Approved direction: native controls inside the video, no duplicate row below it, complete player visible in short landscape screens, keyboard focus returned to the native player after study/transcript use.
+- Evidence root: `C:/Users/topeo/.codex/visualizations/2026/11/15/01a1dfae-20cf-7502-99f7-41a2380f76cd/`.
+- Mobile source: `playback-placement-audit-2026-11-28/02b-paused-mobile-390.jpg`; implementation: `native-playback-implementation-2026-11-28/watch-390-final.jpg`. Both use 390 × 844 CSS pixels, Auto/dark theme, Original Sin paused at 2:54, collapsed watching tools. The saved images are 390 × 844 pixels. `mobile-comparison.jpg` combines matching captures at their original size; no density normalization was needed.
+- Landscape source: `playback-placement-audit-2026-11-28/12-inline-landscape-844.jpg`; implementation: `native-playback-implementation-2026-11-28/watch-landscape-ended-844.jpg`. Both use 844 × 390 CSS pixels, the same theme and ended recording at 12:33. Both saved images are 829 × 383 pixels from the browser capture surface; the pair is compared at equal capture density rather than assuming CSS-to-raster identity. `landscape-comparison.jpg` combines those captures without rescaling.
+- Both combined images were opened and inspected. The mobile comparison shows the intended removal of the redundant row and earlier title/tools/practice positions. The landscape comparison shows the full centered player and native transport bar fitting in view. These full views are sufficient to inspect the changed component and geometry; the separate `transcript-keyboard-return-320.jpg` checks the focused player directly.
+- Fonts/typography, existing colors/tokens, lesson names, icons and real video/caption assets are preserved. Layout changes are limited to removing the extra row and restoring landscape fitting. No replacement artwork or new dependency was introduced.
+
+## Findings and resolution history
+
+- P2: duplicate native and external playback controls. Removed the external markup, state synchronization and action handler. Removed the three temporary playback SVG assets and their offline-cache entries.
+- P2: short landscape player extended below the viewport. Restored the existing `--lesson-video-fit-width` calculation through a later, appropriately specific rule; centered the fitted frame. At 844 × 390, the final frame is approximately 418 × 235 CSS pixels, starts at y=143 and ends at y=378, leaving its native controls visible.
+- P2 regression risk: return paths depended on the removed button. Closing recording practice and Back to video now scroll the player into view and focus the mounted native video without autoplay, with a heading fallback when private video is unavailable. Added an inset keyboard-focus outline so the rounded frame does not clip it.
+- The initial fitted landscape preview was left aligned. This was corrected before final comparison. No actionable P0/P1/P2 issues remain in the sampled implementation.
+
+## Validation
+
+- `node scripts/build.js` passed and generated web/native packages. Offline cache is v120. The native package still opens the study interface directly.
+- `npm test`: 374 tests, 372 passed, 0 failed, 2 existing content TODOs. New focused checks exercise both actual return handlers, unfinished-session preservation, mounted-player identity, paused position and heading fallback.
+- Browser Settings confirmed `test2@gmail.com` and private video availability before playback checks. The existing loopback-only QA transport was used; authentication policies and production services were not changed.
+- Browser layouts sampled at 320, 390, 768, 1024 and 1440 CSS pixels, plus 844 × 390 landscape. No horizontal overflow in those samples. Captures: `watch-320.jpg`, `watch-390-final.jpg`, `watch-768.jpg`, `watch-1024.jpg`, `watch-1440.jpg`, `watch-landscape-ended-844.jpg` in the implementation evidence folder.
+- Native keyboard Play/Pause, native fullscreen entry/exit, native seeking to the end and native Replay were verified. Replay restarted from zero. Fullscreen retains the browser-owned transport controls.
+- Transcript search returned two salvation matches. Seeking remained paused at 16.4 seconds. Activating Back to video with Enter focused `lesson-video-player`, preserved readiness and paused state, and displayed the blue inset outline.
+- The already-saved six-card daily session was preserved. No quiz answers, card ratings or completion records were submitted. Closing an active recording-practice session was exercised through the automated event-handler test; live QA did not replace the existing unfinished session.
+- Final preview was restored to the original route and paused at 174 seconds, readyState 4, no media error, zero duplicate playback controls and no captured browser warning/error entries. Temporary viewport overrides were reset.
+- No axe scans or physical Android/iPhone, screen-reader or real-touch checks were performed. Native control presentation varies by platform; these remain release follow-ups. This result does not claim WCAG conformance.
+- Changes remain local on `codex/visible-study-controls`; not pushed or deployed.
+
+---
+
+# Icon-only playback control — 28 November 2026
+
+final result: passed
+
+- Updated the local control below the player to use licensed Feather Play/Pause/Replay icons with no visible action text. The button has a state-specific accessible name (for example, `Pause: Original Sin`) and title. It remains 48 × 48 CSS pixels and retains visible keyboard focus.
+- A shared state updater changes only the image source and accessible labels, preserving the focused button and avoiding repeated image updates on unchanged playback events. Closing recording practice uses the same updater.
+- Authenticated QA confirmed paused Resume → Enter → playing Pause → Space → paused Resume, with focus retained. No answers or ratings were submitted. The existing loopback QA transport was restarted after account services were found unavailable; the signed-in QA account and protected-video access were then confirmed through Settings.
+- Rendered checks at 320, 390 and 1024px found no horizontal overflow and confirmed the 48px control directly below the player. Dark-theme icon visibility was inspected; light-theme styling uses the established study-icon rules. Replay state is covered by the automated state check rather than a full-duration live video run.
+- `node scripts/build.js` passed; `npm test`: 373 tests, 371 passed, 0 failed, 2 existing content TODOs. Play, Pause and Replay SVGs are packaged in web/native builds and the v118 offline cache. No new dependencies.
+- Evidence: external `release-qa-2026-11-28/playback-icon-resume-390.png` and `playback-icon-pause-390.png`. Changes remain local on `codex/visible-study-controls`; not pushed or deployed.
+
+---
+
+# Visible playback and session controls — 28 November 2026
+
+final result: passed
+
+- Local correction on `codex/visible-study-controls`, based on main `49e06a6`; not pushed or deployed.
+- Replaced the bottom-of-page Playback options disclosure with a visible Play/Resume/Pause button immediately below the video. Native video controls remain available. Authenticated QA playback and the changing action label were checked; playback was left paused.
+- Moved End session into the Home resume card beside Resume study, with secondary styling. Removed the duplicate action from the Home navigation menu and bottom Study details. The existing confirmation preserves completed progress; Cancel retained the saved session and returned focus to End session.
+- Home sampled at 320, 390, 768 and 1440px; watching at 320 and 1024px. No horizontal overflow in these samples; controls remain at least 48px tall. The 1440px screenshot capture was clipped by the browser surface, so desktop placement was checked through rendered DOM bounds rather than that image.
+- `node scripts/build.js` passed; `npm test`: 372 tests, 370 passed, 0 failed, 2 existing content TODOs. PWA cache updated to v117 with matching generated web/native assets.
+- Evidence: external `release-qa-2026-11-28/visible-controls-home-390.png`, `visible-controls-home-320.png`, `visible-controls-watch-320.png`, `visible-controls-watch-1024.png`.
+- No quiz answers or card ratings were submitted. One unanswered local QA session was opened and saved to exercise the Home controls. This sampled check does not establish WCAG conformance.
+
+---
+
 # Learner continuity release QA — 28 November 2026
 
 final result: passed
@@ -332,3 +396,48 @@ Captured browser warnings/errors: none in the final inspected session.
 
 - Optional learner testing can refine whether the daily focus should name a particular next recording instead of the existing spaced-repetition session.
 - Existing app-wide CSS can be consolidated separately; this implementation intentionally avoids an unrelated wholesale stylesheet rewrite.
+
+## Onboarding quick-start implementation — 28 November 2026
+
+final result: passed
+
+### Target and scope
+
+- Approved visual: `C:/Users/topeo/.codex/generated_images/01a1dfae-20cf-7502-99f7-41a2380f76cd/exec-f03e4bad-f856-4b1e-b384-cd7d6cea8065.png` (1466 × 1073 design board; two illustrative mobile screens, not a pixel specification).
+- Local implementation: http://localhost:8029/app/ (fresh isolated guest profile). Original QA account/tab on port 8027 was not used or changed. Production was not deployed.
+- Evidence folder: `C:/Users/topeo/.codex/visualizations/2026/11/15/01a1dfae-20cf-7502-99f7-41a2380f76cd/onboarding-implementation/`.
+- Full-view comparison: source board and `12-final-welcome-390.jpg` / `13-final-optional-390.jpg` were opened together in the same comparison input after the final build. Controls and copy were legible at those sizes; a separate focused crop was not needed. DOM inspection supplemented names, dimensions, focus and selected state.
+- CSS viewports: 320 × 740, 390 × 844, 768 × 1024, 1024 × 768, 1440 × 1000. In-app capture surface scaling/scrollbars vary: final welcome is 375 × 812 pixels, optional390 is 390 × 844, optional320 is 305 × 705, optional768 is 768 × 926, optional1024 is 1024 × 768, optional1440 is 1440 × 926. Comparisons use content regions and verified CSS geometry, not a numerical pixel-difference score. No device bezel/chrome was recreated.
+- States: fresh welcome, optional choices, interrupted/reloaded choices, first unanswered Christology flashcard, saved-session Home, guest account entry/return, Settings edit/cancel/save, light and dark themes.
+
+### Comparison history and resolved findings
+
+1. Initial review: mobile content inset was 28px and heading 27px at390. This left less useful width and weakened the reference hierarchy (P2). Initial captures: `01-quick-start-390.jpg`, `02-optional-390.jpg`. Scoped CSS changed inner padding so the combined mobile inset is20px, and heading sizing to26–32px (30.03px at390). Post-fix captures: `12-final-welcome-390.jpg`, `13-final-optional-390.jpg`, `14-final-optional-320.jpg`. No horizontal overflow; primary control52px, links/back48px high.
+2. Final responsive review: the source's narrow optional form remains a560px maximum container at768,1024 and1440. Evidence: `14-final-optional-768.jpg`, `14-final-optional-1024.jpg`, `14-final-optional-1440.jpg`. No actionable P0/P1/P2 differences remain.
+
+### Required fidelity surfaces
+
+- Fonts/typography: existing CCI system-ui stack; body16px, helper14px, mobile heading approximately30px at390 and26px at320. Natural wrapping at320; no truncation of labels. App content retains the reference's title, contextual study details and primary-action hierarchy.
+- Spacing/layout: one column; lightweight separators; no gradients, decorative art, nested cards, pledge screen or full-height bottom-pinned actions. Mobile inset20px; max560px container on larger viewports. One prominent burgundy primary action per screen.
+- Colors/tokens: existing theme tokens, navy dark background rgb(18,16,58), secondary text rgb(200,197,230), burgundy action rgb(181,23,58), white action text. Light theme checked in `08-edit-light-390.jpg`; that state preceded the final spacing-only adjustment. No new palette or forced theme preference.
+- Image quality/assets/icons: no raster assets needed by this concept. Existing `icons/ui/chevron-left.svg` is used for Back. Native radios and select replace the illustrated check/dropdown controls; this preserves keyboard behavior and avoids custom control maintenance. No placeholder imagery, device frame or fake icons.
+- Copy/content: matches the approved quick-start purpose, first recording context, optional lesson/count setup and guest benefits. Added the explicit online requirement for protected media. Lesson options include real lesson numbers/titles. Omitted the mock's implementation-oriented sentence about questions/ratings; no user action records answers until a card is actually rated/answered. No timed-study or reminder promise.
+
+### Behavior and safeguards verified
+
+- Welcome Start5cards directly launches five matching Original Sin practice cards in automated integration coverage. Browse lessons finishes onboarding and opens Journey without a pledge or study completion.
+- Live browser: Christology +10 opened Christology card1/10. No answer/review rating was submitted. Close and save returned Home with Resume study and the recording context. Reload did not repeat completed onboarding.
+- Choice-to-behavior mapping: startingLessonId selects the real lesson/first recording practice pool and prioritizes the corresponding new-lesson plan item; sessionSize controls the actual clamped card count and the existing daily card-count consumers. The old dailyMinutes field remains a compatibility alias for cards, with truthful UI labels. Legacy goal/preferredTime/committed values remain stored, but no longer gate setup or imply reminders.
+- Interrupted setup: Christology +10 was restored after browser reload. Drafts save inside the active profile's existing owner-scoped state, not a shared localStorage key.
+- Keyboard: heading focused on screen changes; changing the select and Space-selecting10 retained focus on the replacement control. Native fieldset/radio semantics and named select are present. Settings Save/Cancel restores focus to Edit study preferences.
+- Live Settings: Cancel after choosing Prayer retained10cards/Christology. Saving5 changed preferences without replacing the existing10-card unfinished session. Account entry provided Back to setup; no credentials entered.
+- Automated coverage: selected lesson/count and recording scope; small/unmapped/empty card pools; draft normalization/reload; legacy preference retention; Save/Cancel; Browse; incomplete/completed account switching; blocked writes during profile loading; unfinished-session confirmation and cross-owner invalidation. Existing session/progress/auth/media regression tests remain passing.
+- Build: npm run build passed; final node scripts/build.js refreshed web/native generated outputs. Final node --test:386tests,384passed,0failed,2pre-existing TODOs. git diff --check passed.
+- No console warnings/errors in the inspected onboarding/guest paths. Existing uncommitted playback, Home, session and PWA work was retained. New service-worker shell version isv121.
+
+### Limits and follow-up acceptance
+
+- No axe automation was available through this browser surface. Manual DOM/keyboard checks do not establish WCAG conformance.
+- Screen-reader announcements, physical-device touch, browser text-only zoom, live OS reduced-motion toggling, offline network interruption and fresh authenticated onboarding were not live-tested in this implementation run. Owner isolation, offline cache exclusions and legacy behavior have automated coverage; reduced-motion source rules are retained. No changes to auth permissions, private media APIs, cloud schema or enrollment policy.
+- P3: verify the optional form's live selection summary with VoiceOver/TalkBack and review native select/radio appearance on physical iOS/Android. Preserve native study entry and existing completed-user bypass.
+- Acceptance checklist: [x] one-action quick start; [x] meaningful optional choices; [x] truthful card counts; [x] draft recovery; [x] owner separation; [x] saved-session safeguards; [x] Settings Save/Cancel; [x] responsive layouts; [x] light/dark sampling; [x] local build/tests; [ ] physical-device/screen-reader follow-up.
