@@ -1,3 +1,50 @@
+# Home and Practice visual restoration — local review, 29 November 2026
+
+Status: locally verified and approved for commit, push, merge and deployment on 29 November 2026.
+Preview: http://localhost:8037/app/#/
+
+## Direction and comparison
+
+Historical reference: 7cde998, immediately before Quiet Study PR #65 (b9f71ca). Starting implementation: 95859ad. The checkout was clean before this task. Changes are on codex/restore-home-practice-style.
+
+The user selected restoration of the earlier visual character while retaining current navigation and functionality, then selected Journey-style neutral cards with coloured accents and a softer Home banner. The intermediate full-colour restoration is superseded by the final neutral treatment.
+
+1. Historical Home and Practice: captured in light mode from a separate read-only archive of 7cde998. Strong gradient cards, larger icons, illustrated Home hero and rounded surfaces provided personality. Historical Home listed the full lesson catalogue; that old information structure was not restored.
+2. Current baseline: captured from an unchanged archive of 95859ad. Home used a flat grey study card and short neutral recording rows; Practice used small white coverage rows. These are design preferences, not functional defects.
+3. Final Home: healthy at 320, 390, 768, 1024 and 1440 CSS px. Soft lavender study banner, original historical landscape illustration, larger session icon, burgundy primary action and neutral recording cards with chapter accent borders. Existing next-recording recommendations, header navigation, Home rocket, session context and End session controls remain. Before/final mobile Home evidence uses the same paused flashcard state, Card 1 of 5; no answers were recorded.
+4. Final Practice: healthy at all five widths. Larger mode icons, rounded neutral coverage cards, chapter accent borders, selected tint/check/border and current session summary. Current two-section setup, helper text and single/multiple selection remain. Larger tiles require more vertical scrolling than the compact baseline. At 768px, two columns avoid awkward word breaks; desktop uses four lesson columns.
+5. Keyboard and themes: a real Practice focus-loss defect was found during selection refresh. Focus is now restored to the same mode, coverage tile or multi-select control, and Tab continues to the next control. Enter/Space, single/multiple selection, All lessons, Mixed practice and summaries were manually checked. Saved Dark preference survived a reload; review preview returned to Light. Default theme and stored preferences were not migrated or rewritten.
+
+## Validation
+
+- Build passed: node scripts/build.js.
+- Full Node suite: 387 tests, 385 passed, 0 failed, 2 pre-existing content-lint TODOs (answer distribution and longest-option bias).
+- Targeted PWA/accessibility/session-switching suite: 54 passed after the focus fix; final build and PWA tests checked separately.
+- Final responsive DOM checks: no horizontal overflow on either page at 320, 390, 768, 1024 and 1440 CSS px. Practice controls sampled at narrow widths met 44px minimum dimensions.
+- Practice title, stats and mode-description text: minimum sampled solid-surface contrast 5.14:1 Light and 6.73:1 Dark. This is a component check, not a conformance claim.
+- No browser console errors or warnings in the final preview.
+- New landscape asset reused the original SVG from 7cde998; included in the PWA v124 precache. Generated web/native assets updated.
+
+## Scope and limits
+
+No authenticated account, private media or server settings were touched. Browser QA used isolated loopback origins and guest state; an unanswered flashcard session was opened and paused to match comparison screenshots. Existing user-origin sessions were not reset. Study storage, account separation, quiz scoring, playback, onboarding and public landing source were not changed. No dependencies installed.
+
+Browser screenshots and DOM/keyboard checks were used. No axe extension scan, screen-reader session, physical-device/native runtime or full WCAG conformance assessment was performed. The browser could not capture full-page images; accepted evidence uses viewport captures, including a separate scrolled session-summary state. Scrollbars and browser capture density can make raster dimensions differ from requested CSS widths.
+
+## Files
+
+- js/app.js:2388 — decorative historical hero asset.
+- js/app.js:2435 — chapter identity on current recording links.
+- js/app.js:3767,3838 — Practice focus retention across rendering.
+- style.css:10915 — scoped visual restoration and responsive rules.
+- icons/home-study-landscape.svg — reused historical illustration.
+- service-worker.js and tests/pwa.test.js — v124 and offline asset coverage.
+- dist/ — corresponding generated assets.
+
+Evidence and comparison gallery: review.html in this folder. Requested-width DOM records: responsive-checks.json.
+
+---
+
 # Native playback controls and landscape fitting — 28 November 2026
 
 final result: passed
