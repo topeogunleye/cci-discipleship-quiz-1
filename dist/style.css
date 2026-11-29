@@ -5213,24 +5213,35 @@ button.opt.wrong .opt-badge {
 }
 
 @media (max-width: 767px) {
-  /* The bottom Practice tab exposes the same study modes at compact sizes. */
-  .rocket-container,
-  .rocket-backdrop {
-    display: none;
+  /* Home uses header navigation; keep its study shortcut above the safe area. */
+  .desktop-shell-home .rocket-container {
+    right: calc(16px + env(safe-area-inset-right, 0px));
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+
+  .desktop-shell-home .home-view {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .rocket-pills {
+    max-height: calc(100vh - 110px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 110px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-width: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .rocket-pill-btn:focus-visible {
+    /* Keep the ring visible inside the scrollable menu. */
+    outline-offset: -4px;
   }
 }
 
-@media (min-width: 641px) {
+@media (min-width: 768px) {
   .rocket-container {
     right: 28px;
     bottom: 28px;
-  }
-}
-
-@media (max-width: 640px) {
-  .rocket-container,
-  .rocket-backdrop {
-    display: none;
   }
 }
 
