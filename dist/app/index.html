@@ -4439,6 +4439,7 @@
     var desktopHeroButtonText = S.pausedSession ? 'Resume study' : (dailyAction === 'exam' ? 'Take Comprehensive Exam' : (dueCount ? 'Review Today’s Focus' : 'Study ' + dailyFocusCount + ' Cards'));
     var desktopHero = '<section class="desktop-today-card" aria-label="Today’s study">' +
       '<div class="desktop-today-copy">' +
+        '<p class="desktop-today-eyebrow">Today’s study</p>' +
         '<div class="home-resume-heading">' + (S.pausedSession ? studyIcon(S.pausedSession.name === 'flash' ? 'copy' : S.pausedSession.name === 'exam' ? 'clock' : 'check-square', 'home-session-icon') : '') +
           '<div class="home-resume-text"><h2>' + esc(desktopHeroTitle) + '</h2>' +
           '<p>' + esc(desktopHeroDescription) + '</p>' +
@@ -4448,6 +4449,7 @@
           (S.pausedSession ? '<button type="button" class="btn home-session-end" data-act="discard-study">End session</button>' : '') + '</div>' +
         watchingButton +
       '</div>' +
+      '<img class="home-study-landscape" src="icons/home-study-landscape.svg" width="440" height="170" alt="" aria-hidden="true">' +
     '</section>';
 
     var desktopStats = '<section class="desktop-home-stats" aria-label="Study statistics">' +
@@ -4494,7 +4496,8 @@
     if (nextRecordings.length) {
       desktopLessons = '<section class="desktop-lessons next-recordings" aria-label="Next lessons"><h2>Next lessons</h2><div class="next-recording-list">' + nextRecordings.map(function (item) {
         var topic = MobileStudy.parseChapterTitle(item.deck.title).topic;
-        return '<button type="button" class="next-recording-row" data-act="open-lesson-video" data-id="' + esc(item.deck.id) + '" data-index="' + item.index + '" aria-label="Watch ' + esc(topic + ': ' + recordingTitle(item.video.title)) + '">' + studyIcon('play-circle') + '<span><strong>' + esc(topic) + '</strong><small>' + esc(recordingTitle(item.video.title)) + '</small></span>' + studyIcon('chevron-right') + '</button>';
+        var recordingColor = 'deck-grad-' + ((S.decks.indexOf(item.deck) % 12) + 1);
+        return '<button type="button" class="next-recording-row ' + recordingColor + '" data-act="open-lesson-video" data-id="' + esc(item.deck.id) + '" data-index="' + item.index + '" aria-label="Watch ' + esc(topic + ': ' + recordingTitle(item.video.title)) + '">' + studyIcon('play-circle') + '<span><strong>' + esc(topic) + '</strong><small>' + esc(recordingTitle(item.video.title)) + '</small></span>' + studyIcon('chevron-right') + '</button>';
       }).join('') + '</div></section>';
     }
     var desktopPlanCards = [];
@@ -5824,6 +5827,9 @@
 
   /* ---------- render ---------- */
   function render(keep) {
+    var practiceTrigger = keep && V.name === 'practice' && document.activeElement;
+    var practiceFocus = practiceTrigger && practiceTrigger.getAttribute && /^practice-(mode|multi|cover)$/.test(practiceTrigger.getAttribute('data-act'))
+      ? { action: practiceTrigger.getAttribute('data-act'), id: practiceTrigger.getAttribute('data-id'), mode: practiceTrigger.getAttribute('data-mode') } : null;
     var videoNavigationFocus = keep && V.name === 'lesson-video' && document.activeElement && document.activeElement.getAttribute
       ? document.activeElement.getAttribute('data-video-nav') : '';
     closeBiblePreview(false);
@@ -5893,6 +5899,12 @@
       if (onboardingTitle && onboardingTitle.focus) onboardingTitle.focus({ preventScroll: true });
     }
     if (videoNavigationFocus) restoreLessonVideoSelectionFocus(videoNavigationFocus);
+    if (practiceFocus) {
+      var practiceReplacement = Array.from(app.querySelectorAll('.practice-selection-view button[data-act]')).find(function (button) {
+        return button.getAttribute('data-act') === practiceFocus.action && button.getAttribute('data-id') === practiceFocus.id && button.getAttribute('data-mode') === practiceFocus.mode;
+      });
+      if (practiceReplacement) practiceReplacement.focus({ preventScroll: true });
+    }
   }
 
   function viewToHash(v) {

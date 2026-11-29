@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'cci-study-pwa-';
-const CACHE_NAME = CACHE_PREFIX + 'v123';
+const CACHE_NAME = CACHE_PREFIX + 'v124';
 const CORE_FILES = [
   './',
   'app/',
@@ -13,6 +13,7 @@ const CORE_FILES = [
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
   'icons/onboarding-welcome.svg',
+  'icons/home-study-landscape.svg',
   'icons/ui/copy.svg',
   'icons/ui/play-circle.svg',
   'icons/ui/file-text.svg',
