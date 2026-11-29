@@ -2,7 +2,7 @@
   'use strict';
   var P = window.DeckParser, StudyLogic = window.StudyLogic, Storage = window.StudyStorage, MobileStudy = window.MobileStudy, ProgressSync = window.CCIProgressSync, Account = window.CCIAccount, TranscriptTools = window.CCITranscripts, LET = P.LETTERS, KEY = 'flashdecks.v1', DATA_VERSION = 14;
   var app = document.getElementById('app'), modal = document.getElementById('modal'), toastEl = document.getElementById('toast');
-  function defaultStudyState() { return { decks: [], progress: {}, watchHistory: {}, settings: { theme: 'auto', bibleVersion: 'APIBIBLE_NKJV', shuffle: false, showStreak: true, showDraftDevotionals: false }, onboarding: { completed: false, goal: 'habit', dailyMinutes: 5, sessionSize: 5, startingLessonId: null, startingTopic: 'soteriology', preferredTime: 'anytime', committed: false }, onboardingDraft: null, streak: { lastStreakDate: null }, devotions: { read: {}, saved: {}, carouselHiddenOn: null }, completedToday: {}, cloudSyncDeviceId: null, seeded: false, dataVersion: 0, pausedSession: null }; }
+  function defaultStudyState() { return { decks: [], progress: {}, watchHistory: {}, settings: { theme: 'light', bibleVersion: 'APIBIBLE_NKJV', shuffle: false, showStreak: true, showDraftDevotionals: false }, onboarding: { completed: false, goal: 'habit', dailyMinutes: 5, sessionSize: 5, startingLessonId: null, startingTopic: 'soteriology', preferredTime: 'anytime', committed: false }, onboardingDraft: null, streak: { lastStreakDate: null }, devotions: { read: {}, saved: {}, carouselHiddenOn: null }, completedToday: {}, cloudSyncDeviceId: null, seeded: false, dataVersion: 0, pausedSession: null }; }
   var S = defaultStudyState();
   var STARTER_DECKS = [], DEVOTIONALS = [], LESSON_VIDEOS = [];
   var activeBiblePreview = null, biblePreviewCloseTimer = null, biblePreviewSequence = 0, biblePreviewRequestSequence = 0, biblePreviewRequest = null, suppressBiblePreviewFocus = null, suppressBiblePreviewHover = null;
@@ -3568,13 +3568,13 @@
     var empty = unavailable ? '<div class="quick-start-empty" role="status"><p>Study materials are not available yet. Connect to the internet and try loading them again.</p><button type="button" class="btn" data-act="onboarding-retry">Retry loading</button></div>' : '';
     var action = '<button type="button" class="btn primary quick-start-primary" data-act="' + (editing ? 'onboarding-save' : 'onboarding-start') + '"' + (unavailable ? ' disabled' : '') + '>' + primary + '</button>';
     if (!optional) {
-      return '<section class="onboarding-screen quick-start" aria-labelledby="onboarding-title">' + header +
-        '<div class="quick-start-intro"><h1 id="onboarding-title" tabindex="-1">Start with a little study.</h1><p>Build understanding with flashcards and quizzes.</p></div>' +
-        '<div class="quick-start-context"><p class="quick-start-eyebrow">Your first study</p><h2>' + esc(title) + '</h2><p>' + esc(topic) + ' · ' + plural(selected.count, 'card') + '</p></div>' +
+      return '<section class="onboarding-screen quick-start restored-onboarding" aria-labelledby="onboarding-title">' + header +
+        '<div class="quick-start-intro welcome-intro"><span class="splash-icon-wrapper onboarding-welcome-art-wrap"><img class="onboarding-welcome-art" src="icons/onboarding-welcome.svg" width="90" height="90" alt="" aria-hidden="true"></span><h1 id="onboarding-title" tabindex="-1">Welcome to Your Journey</h1><p>A little study. A deeper foundation.<br>Begin with flashcards and quizzes.</p></div>' +
+        '<div class="quick-start-context"><span class="onboarding-feature-symbol" aria-hidden="true">' + studyIcon('copy') + '</span><div><p class="quick-start-eyebrow">Your first study</p><h2>' + esc(title) + '</h2><p>' + esc(topic) + ' · ' + plural(selected.count, 'card') + '</p></div></div>' +
         empty + '<div class="quick-start-actions">' + action +
-        '<button type="button" class="quick-start-link" data-act="onboarding-customize">Choose lesson and session size</button>' +
+        '<button type="button" class="quick-start-link quick-start-customize" data-act="onboarding-customize">' + studyIcon('target') + '<span>Choose lesson and session size</span></button>' +
         '<button type="button" class="quick-start-link" data-act="onboarding-browse">Browse lessons</button></div>' +
-        '<aside class="quick-start-account"><strong>No account needed to practise.</strong><p>Sign in to sync progress and watch lessons.</p><p class="meta">Offline study is available after the app and study materials finish loading. Private videos and transcripts need sign-in and internet.</p></aside></section>';
+        '<aside class="quick-start-account"><div class="quick-start-account-heading">' + studyIcon('file-text') + '<strong>No account needed to practise.</strong></div><p>Sign in to sync progress and watch lessons.</p><p class="meta">Offline study is available after the app and study materials finish loading. Private videos and transcripts need sign-in and internet.</p></aside></section>';
     }
     var lessons = (S.decks || []).map(function (d) {
       var parsed = MobileStudy.parseChapterTitle(d.title);
@@ -3582,12 +3582,13 @@
       return '<option value="' + esc(d.id) + '"' + (selected.deck && selected.deck.id === d.id ? ' selected' : '') + (!d.cards.length ? ' disabled' : '') + '>' + esc(label) + (!d.cards.length ? ' (no cards available)' : '') + '</option>';
     }).join('');
     var sizes = selected.sizes.map(function (n) {
-      return '<label class="quick-start-size"><input type="radio" name="onboarding-size" id="onboarding-size-' + n + '" data-onboarding-size value="' + n + '"' + (n === selected.count ? ' checked' : '') + '><span>' + n + '</span></label>';
+      var caption = n <= 5 ? 'A little study' : n <= 10 ? 'A focused session' : 'More practice';
+      return '<label class="quick-start-size"><input type="radio" name="onboarding-size" id="onboarding-size-' + n + '" data-onboarding-size value="' + n + '" aria-label="' + plural(n, 'card') + '"' + (n === selected.count ? ' checked' : '') + '><span><strong>' + plural(n, 'card') + '</strong><small>' + caption + '</small></span></label>';
     }).join('');
-    return '<section class="onboarding-screen quick-start" aria-labelledby="onboarding-title">' + header +
-      '<div class="quick-start-intro"><h1 id="onboarding-title" tabindex="-1">' + (editing ? 'Your study preferences' : 'Make it your study') + '</h1><p>' + (editing ? 'Change your starting lesson and session size. Your progress stays saved.' : 'These choices are optional. You can change them later.') + '</p></div>' +
-      '<div class="quick-start-form"><label class="quick-start-field" for="onboarding-lesson">Starting lesson</label><select id="onboarding-lesson" aria-describedby="onboarding-recording">' + lessons + '</select>' +
-      '<p id="onboarding-recording" class="meta">' + (selected.video ? 'First recording: ' + esc(title) : 'Whole-lesson flashcards') + '</p>' +
+    return '<section class="onboarding-screen quick-start restored-onboarding" aria-labelledby="onboarding-title">' + header +
+      '<div class="quick-start-intro setup-intro"><span class="onboarding-setup-symbol" aria-hidden="true">' + studyIcon('target') + '</span><h1 id="onboarding-title" tabindex="-1">' + (editing ? 'Your study preferences' : 'Make it your study') + '</h1><p>' + (editing ? 'Change your starting lesson and session size. Your progress stays saved.' : 'These choices are optional. You can change them later.') + '</p></div>' +
+      '<div class="quick-start-form"><div class="quick-start-lesson-card"><label class="quick-start-field" for="onboarding-lesson">Starting lesson</label><select id="onboarding-lesson" aria-describedby="onboarding-recording">' + lessons + '</select>' +
+      '<p id="onboarding-recording" class="meta">' + (selected.video ? 'First recording: ' + esc(title) : 'Whole-lesson flashcards') + '</p></div>' +
       '<fieldset class="quick-start-sizes" aria-describedby="onboarding-size-help"><legend>Cards in this session</legend><div class="quick-start-size-options">' + sizes + '</div><p id="onboarding-size-help" class="meta">Choose a card count, not a timed commitment.</p></fieldset>' +
       '<p class="quick-start-selection-status sr-only" role="status" aria-live="polite" aria-atomic="true">' + esc(topic) + ' · ' + plural(selected.count, 'card') + '</p>' + empty +
       '<div class="quick-start-actions">' + action + (editing ? '<button type="button" class="quick-start-link" data-act="onboarding-cancel">Cancel</button>' : '') + '</div></div></section>';

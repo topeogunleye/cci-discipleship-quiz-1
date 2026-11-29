@@ -441,3 +441,44 @@ final result: passed
 - Screen-reader announcements, physical-device touch, browser text-only zoom, live OS reduced-motion toggling, offline network interruption and fresh authenticated onboarding were not live-tested in this implementation run. Owner isolation, offline cache exclusions and legacy behavior have automated coverage; reduced-motion source rules are retained. No changes to auth permissions, private media APIs, cloud schema or enrollment policy.
 - P3: verify the optional form's live selection summary with VoiceOver/TalkBack and review native select/radio appearance on physical iOS/Android. Preserve native study entry and existing completed-user bypass.
 - Acceptance checklist: [x] one-action quick start; [x] meaningful optional choices; [x] truthful card counts; [x] draft recovery; [x] owner separation; [x] saved-session safeguards; [x] Settings Save/Cancel; [x] responsive layouts; [x] light/dark sampling; [x] local build/tests; [ ] physical-device/screen-reader follow-up.
+
+## Onboarding visual restoration — 29 November 2026
+
+final result: passed
+
+### Direction, reference and evidence
+
+- Approved direction: restore the visual style before PR #68 while retaining quick start. Local changes only; release awaits user approval.
+- Reference source: commit 49e06a6. Its onboarding renderer and styles were captured in an external light-mode viewer. Current baseline bdae637 was captured from an immutable built-app copy in a separate guest origin. No existing learner profile was reset.
+- Preview: http://localhost:8033/app/. This isolated guest preview leaves account services unconfigured; existing backend-enabled previews and QA accounts were not changed.
+- Evidence directory: `C:/Users/topeo/.codex/visualizations/2026/11/15/01a1dfae-20cf-7502-99f7-41a2380f76cd/onboarding-restore-2026-11-29/`.
+- Source truth: `03-reference-splash-390.jpg`, `04-reference-welcome-390.jpg`, `05-reference-choices-390.jpg` (374 × 940px each, 390px CSS viewport).
+- Baseline: `01-before-welcome-390.jpg` (374 × 912px), `02-before-choices-390.jpg` (390 × 844px). Implementation: `10-final-welcome-390.jpg` (374 × 948px), `11-final-choices-390.jpg` (374 × 875px).
+- Full-view comparison: `reference-vs-restored.jpg` places the pre-68 reference and restored quick start in the same image. `before-after-welcome.jpg` and `before-after-choices.jpg` show baseline versus implementation. All were opened and inspected before passing QA.
+- Density normalization: paired screenshots preserve aspect ratio at 390px display width; originals remain intact. In-app capture surface scaling and scrollbars explain differing pixel dimensions. No pixel-difference score or exact-match claim applies across these intentionally different flows.
+
+### Fidelity and deliberate differences
+
+- Typography: existing CCI system-ui stack, headings 26–30px, body 16px, card counts 16px, helper 13px, secondary captions 12px. Natural wrapping was inspected at 320px.
+- Spacing/layout: centred welcome copy, original 96px illustration surround, rounded white feature surfaces, clearer choice cards, soft elevation and burgundy pill actions. Maximum column remains 560px on tablet/desktop. Actions remain beside their content rather than pinned to the bottom.
+- Color: existing light background, surface, ink, burgundy and rose tokens. Saved Dark mode was sampled; selection uses native radio state and borders as well as color. No global palette was replaced.
+- Focused asset review: the original splash SVG was extracted with unchanged paths, circle and gradient; only a namespace was added for external-image use. `icons/onboarding-welcome.svg` is packaged and precached. Existing Feather icons replace platform-dependent emoji; no replacement logo, generated imagery or placeholder art was introduced.
+- Copy/content: the earlier welcome heading returns. General feature-description cards become actual first-session context and truthful guest/offline guidance. The optional lesson/count setup remains. The previous goal/time questionnaire, time promises and pledge were intentionally excluded, as selected by the user.
+- All important labels and controls were readable in the paired captures, so no additional region crop was needed. No actionable P0/P1/P2 visual differences remain.
+
+### Iteration and responsive verification
+
+1. Initial restoration: `06-after-welcome-390.jpg`, `07-after-choices-390.jpg`. At 320 × 740 the optional Start action reached 741px, just beyond the viewport (P2).
+2. Fix: reduced narrow-screen intro/form gaps and card padding without shrinking type or controls. Final `12-final-choices-320.jpg`: action bottom 717px. Welcome action bottom 546px at 320. No horizontal overflow.
+3. Tablet/desktop: `13-final-choices-768.jpg`, `13-final-choices-1024.jpg`, `13-final-choices-1440.jpg` and corresponding `14-final-welcome-*` captures. Tested CSS sizes: 768 × 1024, 1024 × 768, 1440 × 1000. Column 560px; no horizontal overflow; short landscape screens scroll normally.
+4. Final pixel sizes: choices 320: 304 × 869; 768: 768 × 1024; 1024: 1008 × 799; 1440: 1440 × 1000. Welcome 320: 304 × 1040; 768: 768 × 1024; 1024: 1008 × 886; 1440: 1440 × 1000. Full-page images include content beyond viewport height.
+
+### Functional checks and limits
+
+- New profiles start in Light. Existing saved Light/Dark/Auto preferences remain authoritative, and legacy profiles without a theme retain the previous Auto fallback. A regression test verifies these cases without losing saved progress.
+- Browser: Christology plus 10 cards survives reload; keyboard Space retains focus on the selected radio; Start opens Christology card 1/10; Close and save returns Home with Resume study and recording context. No answer, rating or completion was submitted.
+- Settings Cancel preserves the lesson/count and unfinished study. Saved Dark survives reload and editing (`09-saved-dark-preference-390.jpg`). Source comparisons confirm unchanged selection, draft saving, saved-state loading, owner switching, session confirmation/start, onboarding completion and native-player focus logic.
+- Existing styles outside onboarding are unchanged. Source/built assets and necessary PWA cache v122 are prepared locally. No dependency was installed or upgraded.
+- Build passed (`npm run build`). Full suite: 387 tests, 385 passed, zero failures, two existing TODOs. Final guest preview reported no console errors/warnings.
+- No axe scan, screen-reader session, physical-device touch test or fresh authenticated test was performed. Manual keyboard/DOM and visual checks do not establish WCAG conformance. Artwork is static; existing reduced-motion rules remain intact.
+- Acceptance: visual reference comparison, responsive layouts, light first run, saved-theme retention, quick-start behavior, owner/session safeguards and asset packaging passed. User release approval remains pending.

@@ -43,6 +43,23 @@ function harness() {
   return { app, click, saves, document, elements };
 }
 
+test('first-time onboarding starts in light mode without replacing saved theme preferences', () => {
+  const {app} = harness();
+  assert.equal(app.state().settings.theme, 'light');
+  for (const theme of ['light', 'dark', 'auto']) {
+    const data = plain(app.state());
+    data.settings.theme = theme;
+    data.progress = { soteriology: { cards: { s0: 'known' }, best: null } };
+    app.loadSavedState(JSON.stringify(data));
+    assert.equal(app.state().settings.theme, theme);
+    assert.equal(app.state().progress.soteriology.cards.s0, 'known');
+  }
+  const legacy = plain(app.state());
+  delete legacy.settings.theme;
+  app.loadSavedState(JSON.stringify(legacy));
+  assert.equal(app.state().settings.theme, 'auto', 'legacy profiles without a theme retain their previous system default');
+});
+
 test('quick start opens exactly five matching recording cards and records no answers or mastery', () => {
   const {app} = harness();
   const progress = plain(app.state().progress);
