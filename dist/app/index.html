@@ -2072,6 +2072,7 @@
   var activeBiblePreview = null, biblePreviewCloseTimer = null, biblePreviewSequence = 0, biblePreviewRequestSequence = 0, biblePreviewRequest = null, suppressBiblePreviewFocus = null, suppressBiblePreviewHover = null;
   var storageOk = true, storageMessage = '', storageBackend = 'loading', preserveStorage = false, saveQueue = Promise.resolve(), activeStorageOwnerId = null, requestedStorageOwnerId = null, guestProgressForImport = null, account = Account ? Account.create() : null, accountStatus = { configured: false, user: null, videoReady: false, videoSessionVersion: 0 }, accountBootReady = false, accountMessage = '', accountEmailDraft = '', accountBusy = false, accountSwitchQueue = Promise.resolve(), cloudSyncQueue = Promise.resolve(), cloudSyncTimer = null, lessonTranscriptCache = Object.create(null), lessonTranscriptRequests = Object.create(null), lastVideoSessionVersion = 0, V = { name: 'home' }, SEL = new Set(), pendingAsk = null, returnFocus = null, homeFilter = '', examTimer = null, waitingWorker = null, updateAvailable = false, updateDeferred = false, updateApplying = false, reloadForUpdate = false, rocketMenuOpen = false, IMP = { decks: [], errors: [], warnings: [], text: '', parsed: false, backup: null };
   var browserLocalStorage = null, browserIndexedDB = null, animateRouteChange = false;
+  var rocketScrollLock = null, rocketTriggerSelector = '#rocket-fab-btn';
   var lessonTranscriptGeneration = 0;
   try { browserLocalStorage = window.localStorage; } catch (e) {}
   if (!browserLocalStorage) { try { if (typeof localStorage !== 'undefined') browserLocalStorage = localStorage; } catch (e) {} }
@@ -5731,24 +5732,77 @@
   function progressBar(n, t) { var pct = t ? Math.max(0, Math.min(100, Math.round(100 * n / t))) : 0; return '<div class="pbar study-progress" role="progressbar" aria-label="Study session progress" aria-valuemin="0" aria-valuemax="' + t + '" aria-valuenow="' + n + '" aria-valuetext="' + n + ' of ' + t + '"><i style="width:' + pct + '%"></i></div>'; }
   function formatClock(milliseconds) { var seconds = Math.max(0, Math.ceil(milliseconds / 1000)); return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'); }
 
-  function openRocketMenu() {
+  function syncRocketScrollLock(locked) {
+    var root = document.documentElement, body = document.body;
+    if (!root || !body || !root.style || !body.style) return;
+    function remember(style, properties) {
+      return properties.map(function (property) { return [property, style.getPropertyValue(property), style.getPropertyPriority(property)]; });
+    }
+    function restore(style, properties) {
+      properties.forEach(function (property) {
+        if (property[1]) style.setProperty(property[0], property[1], property[2]);
+        else style.removeProperty(property[0]);
+      });
+    }
+    if (locked && !rocketScrollLock) {
+      var padding = parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+      var previousWidth = root.clientWidth;
+      rocketScrollLock = {
+        x: window.scrollX || 0, y: window.scrollY || 0,
+        root: remember(root.style, ['overflow', 'scroll-behavior']),
+        body: remember(body.style, ['position', 'top', 'left', 'width', 'overflow', 'padding-right'])
+      };
+      root.style.setProperty('overflow', 'hidden');
+      root.style.setProperty('scroll-behavior', 'auto', 'important');
+      // A fixed body also stops background touch scrolling on mobile Safari.
+      // Preserve its viewport position and compensate only for a removed gutter.
+      var gutter = Math.max(0, root.clientWidth - previousWidth);
+      body.style.setProperty('position', 'fixed');
+      body.style.setProperty('top', -rocketScrollLock.y + 'px');
+      body.style.setProperty('left', -rocketScrollLock.x + 'px');
+      body.style.setProperty('width', '100%');
+      body.style.setProperty('overflow', 'hidden');
+      body.style.setProperty('padding-right', padding + gutter + 'px');
+    } else if (!locked && rocketScrollLock) {
+      var saved = rocketScrollLock;
+      rocketScrollLock = null;
+      restore(body.style, saved.body);
+      var savedOverflow = saved.root.filter(function (property) { return property[0] === 'overflow'; });
+      restore(root.style, savedOverflow);
+      // Restore immediately even when the page normally uses smooth scrolling.
+      window.scrollTo(saved.x, saved.y);
+      restore(root.style, saved.root);
+    }
+  }
+
+  function rocketFocusableControls() {
+    return Array.from(app.querySelectorAll('.rocket-pills button, #rocket-fab-btn')).filter(function (button) { return button.getClientRects().length; });
+  }
+
+  function openRocketMenu(trigger) {
+    if (rocketMenuOpen) return;
+    trigger = trigger || document.activeElement;
+    rocketTriggerSelector = trigger && trigger.id === 'rocket-fab-btn' ? '#rocket-fab-btn' : '.start-practising-btn';
     rocketMenuOpen = true;
     render(true);
     var firstPill = app.querySelector('.rocket-pills button');
-    if (firstPill) firstPill.focus();
+    if (firstPill) firstPill.focus({ preventScroll: true });
   }
 
   function closeRocketMenu() {
     if (!rocketMenuOpen) return;
     rocketMenuOpen = false;
     render(true);
-    var fab = app.querySelector('#rocket-fab-btn');
-    if (fab) fab.focus();
+    var trigger = app.querySelector(rocketTriggerSelector);
+    if (!trigger || !trigger.getClientRects().length) {
+      trigger = Array.from(app.querySelectorAll('[data-act="toggle-rocket"]')).find(function (button) { return button.getClientRects().length; });
+    }
+    if (trigger) trigger.focus({ preventScroll: true });
   }
 
-  function toggleRocketMenu() {
+  function toggleRocketMenu(trigger) {
     if (rocketMenuOpen) closeRocketMenu();
-    else openRocketMenu();
+    else openRocketMenu(trigger);
   }
 
   function renderRocketFab() {
@@ -5840,6 +5894,7 @@
     if (typeof view !== 'function') view = views.home;
     var tabBarHtml = isMainTab ? renderTabBar(V.name) : '';
     var showRocket = (V.name === 'home');
+    if (!showRocket) rocketMenuOpen = false;
     var rocketHtml = showRocket ? renderRocketFab() : '';
     app.innerHTML = banner() +
       '<div class="desktop-shell' + (hasDesktopSidebar ? '' : ' desktop-shell-full') + (V.name === 'home' ? ' desktop-shell-home' : '') + (V.name === 'lesson-video' ? ' desktop-shell-watching' : '') + (animateRouteChange ? ' app-screen-enter' : '') + '">' +
@@ -5847,6 +5902,7 @@
         '<div class="desktop-main">' + view() + tabBarHtml + rocketHtml + '</div>' +
       '</div>';
     animateRouteChange = false;
+    syncRocketScrollLock(rocketMenuOpen);
     syncLessonVideoLayout();
     syncHomePlanActions();
     var renderedVideo = document.getElementById('lesson-video-player');
@@ -7054,7 +7110,7 @@
       case 'close': closeModal(); break;
       case 'askok': var fn = pendingAsk; closeModal(); if (fn) fn(); break;
       case 'theme': S.settings.theme = { auto: 'light', light: 'dark', dark: 'auto' }[S.settings.theme]; applyTheme(); save(); render(true); break;
-      case 'toggle-rocket': toggleRocketMenu(); break;
+      case 'toggle-rocket': toggleRocketMenu(t); break;
       case 'close-rocket': closeRocketMenu(); break;
       case 'rocket-flash': closeRocketMenu(); SEL.clear(); go({ name: 'picker', mode: 'flash', from: V.name, pickerMulti: false, pickerMixed: false }); break;
       case 'rocket-quiz': closeRocketMenu(); SEL.clear(); go({ name: 'picker', mode: 'quiz', from: V.name, pickerMulti: false, pickerMixed: false }); break;
@@ -7421,16 +7477,31 @@
         return;
       }
       if (e.key === 'Tab') {
-        var focusables = Array.from(app.querySelectorAll('.rocket-pills button, #rocket-fab-btn'));
+        var focusables = rocketFocusableControls();
         if (focusables.length) {
           var firstEl = focusables[0], lastEl = focusables[focusables.length - 1];
-          if (e.shiftKey && document.activeElement === firstEl) {
+          if (focusables.indexOf(document.activeElement) < 0) {
+            e.preventDefault();
+            (e.shiftKey ? lastEl : firstEl).focus();
+          } else if (e.shiftKey && document.activeElement === firstEl) {
             e.preventDefault();
             lastEl.focus();
           } else if (!e.shiftKey && document.activeElement === lastEl) {
             e.preventDefault();
             firstEl.focus();
           }
+        }
+        return;
+      }
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(e.key) >= 0) {
+        var menuItems = rocketFocusableControls().filter(function (button) { return button.id !== 'rocket-fab-btn'; });
+        if (menuItems.length) {
+          e.preventDefault();
+          var currentItem = menuItems.indexOf(document.activeElement);
+          var nextItem = e.key === 'Home' ? 0 : e.key === 'End' ? menuItems.length - 1
+            : currentItem < 0 ? (e.key === 'ArrowUp' ? menuItems.length - 1 : 0)
+            : (currentItem + (e.key === 'ArrowUp' ? -1 : 1) + menuItems.length) % menuItems.length;
+          menuItems[nextItem].focus();
         }
         return;
       }

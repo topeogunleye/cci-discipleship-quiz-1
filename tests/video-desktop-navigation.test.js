@@ -176,7 +176,8 @@ test('a background video-page render preserves existing navigation focus', () =>
   Object.defineProperty(app, 'innerHTML', { set() { document.activeElement = document.body; } });
   const ctx = context({
     app, document, window: { scrollTo: () => {} }, MAIN_TABS: [], views: { 'lesson-video': () => '<section></section>' },
-    closeBiblePreview: () => {}, banner: () => '', animateRouteChange: false, syncHomePlanActions: () => {}, renderDesktopSidebar: () => ''
+    closeBiblePreview: () => {}, banner: () => '', animateRouteChange: false, syncHomePlanActions: () => {}, renderDesktopSidebar: () => '',
+    syncRocketScrollLock: locked => assert.equal(locked, false, 'video rendering must release the Home menu scroll lock')
   });
   const renderSource = source.slice(source.indexOf('  function render(keep)'), source.indexOf('  function viewToHash('));
   vm.runInContext(renderSource, ctx);
