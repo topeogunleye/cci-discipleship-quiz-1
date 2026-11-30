@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'cci-study-pwa-';
-const CACHE_NAME = CACHE_PREFIX + 'v126';
+const CACHE_NAME = CACHE_PREFIX + 'v127';
 const CORE_FILES = [
   './',
   'app/',
