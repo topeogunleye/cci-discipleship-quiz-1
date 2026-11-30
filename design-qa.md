@@ -1,3 +1,39 @@
+# Rocket menu scroll and focus — local QA, 30 November 2026
+
+Status: locally verified and approved for commit, push, merge and deployment on 30 November 2026.
+Preview: http://localhost:8037/app/#/
+Branch: codex/rocket-menu-scroll-lock. Starting commit: 49a6e70.
+
+## Behavior
+
+- While the rocket menu is open, fix the body at the saved horizontal/vertical scroll position and hide root overflow. Compensate for the removed scrollbar gutter. Restore the previous inline styles, priorities and position immediately when the menu closes; normal smooth scrolling resumes afterward.
+- The menu retains its own bounded vertical scrolling at all widths, including short landscape windows. Its backdrop covers the complete viewport; desktop reading-width rules now exclude the fixed rocket overlays.
+- X/rocket, outside click and Escape close the menu. Focus returns without scrolling to the original visible opener, or the visible equivalent after a breakpoint change. Desktop uses Study options, since its rocket button is hidden.
+- Tab and Shift+Tab cycle through visible menu controls. Arrow keys, Home and End navigate menu options. Hidden desktop controls are excluded; Tab recovers focus into the menu after a background rerender.
+- Navigation/history releases the scroll lock, allowing the new route to set its own scroll position. Study state and session safeguards are unchanged.
+- Touch-action rules block backdrop panning and permit vertical menu panning and pinch zoom. These are implementation rules, not a claim of physical-device testing.
+
+## Verification
+
+- Build passed: node scripts/build.js. PWA cache prepared as v125.
+- Full Node suite: 391 tests; 389 passed, 0 failed, 2 existing content-lint TODOs. Four new regression tests cover restoration of scroll/styles/study state, menu keyboard containment, desktop focus return, and route/history cleanup. The extracted video-render test fixture also verifies that non-Home rendering releases the lock.
+- Browser checks: 320x640, 390x844, 568x320 landscape, 768x1024 tablet, and 1440x540 desktop. No authenticated account or study answers used.
+- At 390px, Home was scrolled to y=147.333328px. Opening retained the hero's visual position (within 0.02 CSS px), PageDown did not move the background, and Escape, outside click and X each restored exactly y=147.333328px and rocket focus. Original root/body inline properties were removed again.
+- In 568x320 landscape, the menu viewport was 210px with 228px content. End moved focus to Flashcards and independently scrolled the menu by 18px; the focused option remained visible. Closing restored the original background position.
+- Desktop Tab wrapping excluded the hidden rocket. Escape returned to Study options, including when the viewport changed from mobile while the menu was open. Backdrop bounds were exactly 0,0,1440,540; tablet bounds were 0,0,768,1024.
+- The Flashcards shortcut opened its existing lesson picker with body scrolling unlocked. The picker was closed without starting/replacing a study session.
+- Browser console: no warnings or errors in the final checks.
+
+## Evidence and limits
+
+Evidence folder: C:/Users/topeo/.codex/visualizations/2026/11/15/01a1dfae-20cf-7502-99f7-41a2380f76cd/rocket-scroll-2026-11-30/
+Screenshots: before-open-390.jpg, menu-open-390-final.jpg, menu-open-320.jpg, menu-landscape-568.jpg, menu-open-tablet-768.jpg, menu-open-desktop.jpg.
+DOM measurements: scroll-observations.json. Test output: node-tests.log.
+
+Checks used the in-app browser with the existing local guest profile, preserving its paused study. Physical iOS/Android swipe/pinch gestures, VoiceOver/TalkBack and axe were not tested. Fixed-body locking is designed to support mobile Safari, but native-device behavior still needs a device check. No dependencies installed and no deployment performed.
+
+---
+
 # Home and Practice visual restoration — local review, 29 November 2026
 
 Status: locally verified and approved for commit, push, merge and deployment on 29 November 2026.
