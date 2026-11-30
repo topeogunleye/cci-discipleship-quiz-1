@@ -491,9 +491,17 @@ test('Home curates three unmastered lessons while Journey keeps the full catalog
   const mobile = html.split('mobile-home-content')[1].split('desktop-home-content')[0];
   assert.equal((mobile.match(/class="desktop-lesson-card /g) || []).length, 3);
   assert.match(mobile, /data-tab="journey">View all lessons/);
+  assert.doesNotMatch(mobile, /study-page-navigation/);
+  assert.match(mobile, /class="concept-header home-mobile-header"><h1>CCI Discipleship<\/h1>/);
+  assert.match(mobile, /<details class="home-extra-details"><summary>Study details<\/summary>[\s\S]*<\/details><\/div><div class="$/);
   assert.doesNotMatch(mobile, /data-id="lesson-0"/);
   assert.match(mobile, /data-id="lesson-1"/);
   assert.equal(app.state().decks.length, 5, 'curation must not remove catalogue data');
+
+  app.setView({ name: 'chapter', id: 'lesson-1' });
+  const chapterHtml = app.chapter();
+  assert.match(chapterHtml, /class="study-page-navigation"/, 'Lesson detail retains header navigation and lesson actions');
+  assert.match(chapterHtml, /data-act="chapter-info"/);
 });
 
 test('exam results offer the same Home destination before and after answer review', () => {

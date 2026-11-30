@@ -2489,6 +2489,7 @@
         '</section>'
       : '';
 
+    var homeStudyDetails = '<details class="home-extra-details"><summary>Study details</summary>' + desktopStats + '</details>';
     var desktopHome = '<div class="desktop-home-content">' +
       desktopTopBar +
       desktopBackupReminder +
@@ -2497,10 +2498,10 @@
         '<aside class="desktop-home-rail" aria-label="Your daily study">' +
           desktopDevotionFeature + desktopPlan + desktopDevotionList +
         '</aside>' +
-      '</div>' + desktopLessons + '<details class="home-extra-details"><summary>Study details</summary>' + desktopStats + '</details>' +
+      '</div>' + desktopLessons + homeStudyDetails +
     '</div>';
 
-    var mobileStudyHeader = studyPageHeader('', '<details class="home-extra-details"><summary>Study details</summary>' + desktopStats + '</details>');
+    var mobileStudyHeader = '<header class="concept-header home-mobile-header"><h1>CCI Discipleship</h1></header>';
 
     var milestoneCard = S.decks.length ? '<section class="home-milestone-card">' +
       '<div class="milestone-content">' +
@@ -2515,7 +2516,7 @@
     '</section>' : '';
 
     return '<div class="home-view">' +
-      '<div class="mobile-home-content">' + mobileStudyHeader + backupReminder + desktopHero + desktopLessons + devotionSection + '</div>' +
+      '<div class="mobile-home-content">' + mobileStudyHeader + backupReminder + desktopHero + desktopLessons + devotionSection + homeStudyDetails + '</div>' +
       desktopHome +
     '</div>';
   };
@@ -2657,7 +2658,7 @@
     var nextTitle = nextLesson ? MobileStudy.parseChapterTitle(nextLesson.title).topic : '';
     var overview = journey.entries.length ? '<section class="journey-overview" aria-label="Your journey progress"><div class="journey-overview-icon" aria-hidden="true">' + studyIcon(nextLesson ? 'play-circle' : 'check-circle') + '</div><div class="journey-overview-copy"><p>' + journey.masteredLessons + ' of ' + S.decks.length + ' lessons mastered</p>' +
       '<h2>' + (nextLesson ? (journey.current ? 'Continue: ' : 'Start: ') + esc(nextTitle) : totalCards ? 'Every study card mastered' : 'Your lessons are ready to explore') + '</h2><span>Based on study cards.</span></div>' +
-      (nextLesson ? '<button type="button" class="btn primary" data-act="open-chapter" data-id="' + esc(nextLesson.id) + '">' + (journey.current ? 'Continue lesson' : 'Explore') + studyIcon('chevron-right') + '</button>' : '') + '</section>' : '';
+      (nextLesson ? '<button type="button" class="btn primary" data-act="open-chapter" data-id="' + esc(nextLesson.id) + '">' + (journey.current ? 'Continue' : 'Explore') + studyIcon('chevron-right') + '</button>' : '') + '</section>' : '';
 
     return '<header class="view-header journey-header">' +
       '<div class="row spread">' +

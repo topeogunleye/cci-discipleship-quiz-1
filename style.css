@@ -5213,11 +5213,16 @@ button.opt.wrong .opt-badge {
 }
 
 @media (max-width: 767px) {
-  /* Home uses header navigation; keep its study shortcut above the safe area. */
+  /* Keep mobile Home's study shortcut above the bottom tab bar and safe area. */
   .desktop-shell-home .rocket-container {
     right: calc(16px + env(safe-area-inset-right, 0px));
-    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+
+  .desktop-shell-home .rocket-pills {
+    max-height: calc(100vh - 170px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 170px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 
   .desktop-shell-home .home-view {
@@ -10601,7 +10606,7 @@ html[data-theme="dark"] .study-icon { filter: invert(1); opacity: .8; }
 .study-page-navigation-panel .desktop-home-stats { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 12px 0; }
 .study-page-navigation-panel .desktop-stat-card { display: flex; justify-content: space-between; gap: 12px; padding: 4px; border: 0; }
 .concept-header :focus-visible, .next-recording-row:focus-visible, .chapter-practice-summary :focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
-.desktop-main:has(.concept-header) > .bottom-tab-bar { display: none; }
+.desktop-main:has(.study-page-navigation) > .bottom-tab-bar { display: none; }
 .home-view .desktop-today-card { padding: 24px 20px; border: 1px solid var(--line-subtle); border-radius: 16px; background: var(--surface-dim); box-shadow: none; }
 .home-view .home-resume-heading { align-items: center; gap: 16px; }
 .home-view .home-resume-heading .home-session-icon { width: 44px; height: 44px; }
@@ -10749,7 +10754,7 @@ html[data-theme="dark"] .study-icon { filter: invert(1); opacity: .8; }
 }
 @media (max-width: 767px) {
   .home-view .mobile-home-content { padding: 16px 6px 32px; }
-  .desktop-main:has(.concept-header) { padding-bottom: 24px; }
+  .desktop-main:has(.study-page-navigation) { padding-bottom: 24px; }
   .home-view .desktop-today-card { margin: 0; padding: 24px 16px 16px; }
   .home-view .desktop-today-copy { padding: 0; }
   .home-view .next-recordings { margin-top: 28px; }

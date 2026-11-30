@@ -530,6 +530,12 @@ test('main tabs and Devotion keep desktop navigation while study sessions use th
     assert.match(elements.app.innerHTML, /<aside class="desktop-sidebar">/, `${tab} should render desktop navigation`);
     assert.match(elements.app.innerHTML, /<nav class="bottom-tab-bar"/, `${tab} should retain mobile navigation markup`);
     assert.match(elements.app.innerHTML, new RegExp(`data-tab="${tab}" aria-current="page"`), `${tab} should be current`);
+    if (tab === 'home') {
+      assert.doesNotMatch(elements.app.innerHTML, /class="study-page-navigation"/, 'Home uses the bottom tab bar instead of a header hamburger menu');
+      const mobileHome = elements.app.innerHTML.split('mobile-home-content')[1].split('desktop-home-content')[0];
+      assert.match(mobileHome, /class="concept-header home-mobile-header"><h1>CCI Discipleship<\/h1>/);
+      assert.match(mobileHome, /desktop-lessons[\s\S]*<details class="home-extra-details"><summary>Study details<\/summary>[\s\S]*<\/details><\/div><div class="$/);
+    }
     if (tab === 'practice') {
       assert.match(elements.app.innerHTML, /Build a study session\./);
       assert.match(elements.app.innerHTML, /id="practice-coverage-title"/);
@@ -544,6 +550,11 @@ test('main tabs and Devotion keep desktop navigation while study sessions use th
   window.shellTestApi.render();
   assert.match(elements.app.innerHTML, /data-tab="journey"/);
   assert.doesNotMatch(elements.app.innerHTML, /experience-switch|sermon-|Sermon Reminders/);
+
+  const cssSource = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+  assert.match(cssSource, /\.desktop-main:has\(\.study-page-navigation\)\s*>\s*\.bottom-tab-bar\s*\{\s*display:\s*none;\s*\}/);
+  assert.doesNotMatch(cssSource, /\.desktop-main:has\(\.concept-header\)\s*>\s*\.bottom-tab-bar/);
+  assert.match(cssSource, /\.desktop-shell-home\s+\.rocket-container\s*\{[^}]*bottom:\s*calc\(84px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/);
 
   window.shellTestApi.setView({
     name: 'quiz',
