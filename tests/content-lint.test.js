@@ -514,7 +514,7 @@ test('main tabs and Devotion keep desktop navigation while study sessions use th
   };
   const testAppSource = appSource.replace(
     '  boot();',
-    '  window.shellTestApi = { render: render, setView: function (view) { V = view; } }; window.testAppReady = boot();'
+    '  window.shellTestApi = { render: render, setView: function (view) { V = view; }, state: function () { return S; } }; window.testAppReady = boot();'
   );
   vm.runInNewContext(testAppSource, {
     window,
@@ -555,6 +555,26 @@ test('main tabs and Devotion keep desktop navigation while study sessions use th
   assert.match(cssSource, /\.desktop-main:has\(\.study-page-navigation\)\s*>\s*\.bottom-tab-bar\s*\{\s*display:\s*none;\s*\}/);
   assert.doesNotMatch(cssSource, /\.desktop-main:has\(\.concept-header\)\s*>\s*\.bottom-tab-bar/);
   assert.match(cssSource, /\.desktop-shell-home\s+\.rocket-container\s*\{[^}]*bottom:\s*calc\(84px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/);
+  const tabletMedia = (cssSource.match(/@media \(min-width: 768px\) \{\s*\.desktop-shell:not\(\.desktop-shell-full\)[\s\S]*/) || [''])[0];
+  assert.match(tabletMedia, /\.desktop-shell:not\(\.desktop-shell-full\)\s+\.bottom-tab-bar\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(tabletMedia, /\.desktop-shell:not\(\.desktop-shell-watching\)\s+\.study-page-navigation/);
+  assert.match(tabletMedia, /\.lesson-video-page\s*>\s*\.concept-header\s*\{\s*display:\s*none;\s*\}/);
+
+  const firstDeck = window.shellTestApi.state().decks[0];
+  window.shellTestApi.setView({ name: 'journey' });
+  window.shellTestApi.render();
+  assert.match(elements.app.innerHTML, /<div class="desktop-sidebar-resume"><\/div>/);
+  window.shellTestApi.state().pausedSession = {
+    name: 'quiz',
+    cards: [{ deckId: firstDeck.id, card: firstDeck.cards[0], optionOrder: [0, 1, 2, 3] }],
+    i: 0, picked: null, score: 0, answers: [], marks: {}, opts: {}, ids: [firstDeck.id]
+  };
+  window.shellTestApi.render();
+  assert.match(elements.app.innerHTML, /<div class="desktop-sidebar-resume"><button[^>]*data-act="resume-paused-study"[^>]*>Resume study<\/button><\/div>/);
+  window.shellTestApi.setView({ name: 'chapter', id: firstDeck.id });
+  window.shellTestApi.render();
+  assert.match(elements.app.innerHTML, /class="chapter-desktop-actions">[\s\S]*data-act="chapter-info"[\s\S]*data-act="chapter-menu"/);
+  window.shellTestApi.state().pausedSession = null;
 
   window.shellTestApi.setView({
     name: 'quiz',

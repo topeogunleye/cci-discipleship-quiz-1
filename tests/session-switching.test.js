@@ -501,7 +501,9 @@ test('Home curates three unmastered lessons while Journey keeps the full catalog
   app.setView({ name: 'chapter', id: 'lesson-1' });
   const chapterHtml = app.chapter();
   assert.match(chapterHtml, /class="study-page-navigation"/, 'Lesson detail retains header navigation and lesson actions');
+  assert.match(chapterHtml, /class="chapter-desktop-actions"/);
   assert.match(chapterHtml, /data-act="chapter-info"/);
+  assert.match(chapterHtml, /data-act="chapter-menu"/);
 });
 
 test('exam results offer the same Home destination before and after answer review', () => {
@@ -565,4 +567,26 @@ test('refreshing Resume retains focus or returns it to navigation when saved wor
   app.state().pausedSession = null;
   app.syncVideoStudyResume();
   assert.equal(document.activeElement, practice);
+});
+
+test('syncVideoStudyResume refreshes sidebar Resume study button and restores sidebar focus when cleared', () => {
+  const { app, elements, document } = appHarness();
+  const navItem = { focus() { document.activeElement = navItem; } };
+  const makeResume = () => ({ remove() { sidebarBtn = null; document.activeElement = null; }, focus() { document.activeElement = sidebarBtn; } });
+  let sidebarBtn = makeResume(), sidebarMarkup = '';
+  document.activeElement = sidebarBtn;
+  const sidebarResume = {
+    querySelector(selector) { return selector === '.resume-study-btn' ? sidebarBtn : null; },
+    insertAdjacentHTML(where, html) { assert.equal(where, 'afterbegin'); sidebarMarkup = html; sidebarBtn = html ? makeResume() : null; }
+  };
+  elements.app.querySelector = selector => selector === '.desktop-sidebar .desktop-nav-item' ? navItem : null;
+  elements.app.querySelectorAll = selector => selector === '.desktop-sidebar-resume' ? [sidebarResume] : [];
+  app.state().pausedSession = MobileStudy.snapshot(session('flash'));
+  app.syncVideoStudyResume();
+  assert.match(sidebarMarkup, /data-act="resume-paused-study"/);
+  assert.equal(document.activeElement, sidebarBtn);
+  app.state().pausedSession = null;
+  app.syncVideoStudyResume();
+  assert.equal(sidebarMarkup, '');
+  assert.equal(document.activeElement, navItem);
 });

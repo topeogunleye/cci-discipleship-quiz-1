@@ -2819,9 +2819,11 @@
     return '<button type="button" class="lesson-video-segment recording-row' + (selected ? ' is-active' : '') + '" data-act="' + (chapter ? 'open-lesson-video' : 'lesson-video-select') + '" data-id="' + esc(deckId) + '" data-index="' + index + '"' + (selected ? ' aria-current="' + (chapter ? 'step' : 'true') + '"' : '') + ' aria-label="' + esc(recordingTitle(video.title) + ', ' + status + (selected && chapter ? ' selection' : '')) + '">' +
       '<span class="recording-row-number" aria-hidden="true">' + studyIcon('play-circle') + '</span><span class="recording-row-copy"><strong>' + esc(recordingTitle(video.title)) + '</strong><small>' + esc(duration) + '</small></span><span class="recording-row-status">' + esc(status) + '</span></button>';
   }
-  function studyPageHeader(backDeckId, extra) {
-    return '<header class="concept-header">' + (backDeckId ? '<button type="button" class="concept-back" data-act="' + (V.name === 'lesson-video' ? 'lesson-video-back' : 'nav-tab') + '" data-tab="journey" data-id="' + esc(backDeckId) + '" aria-label="' + (V.name === 'lesson-video' ? 'Back to lesson' : 'Back to Journey') + '">' + studyIcon('chevron-left') + '</button>' : '') +
-      (backDeckId ? '<strong>CCI Discipleship</strong>' : '<h1>CCI Discipleship</h1>') +
+  function studyPageHeader(backDeckId, extra, desktopActions) {
+    var backLabel = V.name === 'lesson-video' ? 'Back to lesson' : 'Back to Journey';
+    return '<header class="concept-header">' + (backDeckId ? '<button type="button" class="concept-back" data-act="' + (V.name === 'lesson-video' ? 'lesson-video-back' : 'nav-tab') + '" data-tab="journey" data-id="' + esc(backDeckId) + '" aria-label="' + backLabel + '">' + studyIcon('chevron-left') + '<span class="concept-back-label" aria-hidden="true">' + backLabel + '</span></button>' : '') +
+      (backDeckId ? '<strong class="concept-header-brand">CCI Discipleship</strong>' : '<h1 class="concept-header-brand">CCI Discipleship</h1>') +
+      (desktopActions || '') +
       '<details class="study-page-navigation"><summary aria-label="Open navigation">' + studyIcon('menu') + '</summary><div class="study-page-navigation-panel"><nav aria-label="Study navigation">' +
       ['home', 'journey', 'practice', 'progress', 'settings'].map(function (tab) {
         var active = V.name === tab || (tab === 'journey' && (V.name === 'chapter' || V.name === 'lesson-video'));
@@ -3683,14 +3685,27 @@
       : '';
   }
   function syncVideoStudyResume() {
+    var sidebarResume = typeof app.querySelectorAll === 'function'
+      ? Array.from(app.querySelectorAll('.desktop-sidebar-resume')).find(function (node) { return node && typeof node.insertAdjacentHTML === 'function'; })
+      : null;
+    var targets = [];
     var actions = app.querySelector('.watch-saved-session');
-    if (!actions || typeof actions.insertAdjacentHTML !== 'function') return;
-    var previous = actions.querySelector('.resume-study-btn');
-    var restoreFocus = previous && document.activeElement === previous;
-    if (previous) previous.remove();
-    actions.insertAdjacentHTML('afterbegin', savedSessionResumeButton());
-    var replacement = restoreFocus && (actions.querySelector('.resume-study-btn') || app.querySelector('.study-page-navigation > summary'));
-    if (replacement) replacement.focus({ preventScroll: true });
+    if (actions && typeof actions.insertAdjacentHTML === 'function') targets.push(actions);
+    if (sidebarResume) targets.push(sidebarResume);
+    if (!targets.length) return;
+    var restoreTarget = null;
+    targets.forEach(function (container) {
+      var previous = typeof container.querySelector === 'function' ? container.querySelector('.resume-study-btn') : null;
+      var hadFocus = previous && document.activeElement === previous;
+      if (previous) previous.remove();
+      container.insertAdjacentHTML('afterbegin', savedSessionResumeButton());
+      if (hadFocus) restoreTarget = container;
+    });
+    if (restoreTarget) {
+      var replacement = (typeof restoreTarget.querySelector === 'function' && restoreTarget.querySelector('.resume-study-btn')) ||
+        (restoreTarget === sidebarResume ? app.querySelector('.desktop-sidebar .desktop-nav-item') : app.querySelector('.study-page-navigation > summary'));
+      if (replacement) replacement.focus({ preventScroll: true });
+    }
   }
   function saveActiveSession() {
     if (V.videoStudy) {
@@ -4245,6 +4260,7 @@
           '</button>';
         }).join('') +
       '</nav>' +
+      '<div class="desktop-sidebar-resume">' + savedSessionResumeButton() + '</div>' +
     '</aside>';
   }
 
@@ -4789,7 +4805,11 @@
     var weakStep = steps.find(function (step) { return step.id === 'weak'; });
     var compactPractice = '<section class="chapter-practice-summary" aria-label="Lesson practice"><button type="button" class="chapter-practice-entry" data-act="setup" data-mode="flash" data-id="' + esc(d.id) + '">' + studyIcon('copy') + '<span><strong>Flashcards</strong><small>' + esc(flashStep ? flashStep.meta : '') + '</small></span>' + studyIcon('chevron-right') + '</button>' +
       '<button type="button" class="review-weak-spots" data-act="chapter-weak" data-id="' + esc(d.id) + '"' + (weakStep && weakStep.state === 'empty' ? ' disabled aria-describedby="chapter-weak-empty"' : '') + '>Review weak spots</button>' + (weakStep && weakStep.state === 'empty' ? '<p id="chapter-weak-empty" class="sr-only">No weak spots yet. Attempt a quiz to identify questions to review.</p>' : '') + '</section>';
-    var chapterHeader = studyPageHeader(d.id, '<button type="button" class="btn" data-act="chapter-info" data-id="' + esc(d.id) + '">Lesson information</button><button type="button" class="btn" data-act="chapter-menu" data-id="' + esc(d.id) + '">Manage lesson</button><p>' + total + ' questions · ' + mastered + ' mastered (' + pct + '%)</p>');
+    var chapterHeader = studyPageHeader(
+      d.id,
+      '<button type="button" class="btn" data-act="chapter-info" data-id="' + esc(d.id) + '">Lesson information</button><button type="button" class="btn" data-act="chapter-menu" data-id="' + esc(d.id) + '">Manage lesson</button><p>' + total + ' questions · ' + mastered + ' mastered (' + pct + '%)</p>',
+      '<div class="chapter-desktop-actions"><button type="button" class="btn sm ghost" data-act="chapter-info" data-id="' + esc(d.id) + '">Lesson information</button><button type="button" class="btn sm ghost" data-act="chapter-menu" data-id="' + esc(d.id) + '">Manage lesson</button></div>'
+    );
     return chapterHeader + '<header class="chapter-view-header ' + gradClass + '">' +
       '<div class="chapter-view-hero">' +
         '<h1 class="chapter-view-title">' + esc(parsed.topic) + '</h1>' +
