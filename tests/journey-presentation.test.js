@@ -42,6 +42,7 @@ test('Journey distinguishes mastery, an attempted quiz, available lessons and em
   assert.match(html, />In progress<|>In progress<\/span>/);
   assert.match(html, /No study cards/);
   assert.match(html, /My &lt;custom&gt; deck/);
+  assert.match(html, /<button[^>]*class="btn primary"[^>]*>Explore<img/);
   assert.doesNotMatch(html, /\bdisabled\b|Locked/);
 });
 
@@ -53,6 +54,8 @@ test('Journey follows the saved session current card instead of catalogue order 
   assert.equal(f.snapshot().current.deck.id, 'three');
   assert.equal(f.snapshot().next.deck.id, 'three');
   assert.match(f.html(), /Current lesson/);
+  assert.match(f.html(), /<button[^>]*class="btn primary"[^>]*>Continue<img/);
+  assert.doesNotMatch(f.html(), /Continue lesson/);
   assert.equal(JSON.stringify(f.S.pausedSession), saved);
 });
 
