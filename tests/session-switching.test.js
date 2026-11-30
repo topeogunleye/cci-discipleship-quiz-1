@@ -40,6 +40,7 @@ function appHarness() {
     applyDataMigrations = function () { return Promise.resolve(); };
     window.testApp = {
       state: () => S, view: () => V, setView: v => { V = v; },
+      setPractice: mode => { V = { name: 'practice', practiceMode: mode }; SEL = new Set(['chapter']); },
       begin, startVideoStudyModal, resumeStudySession, closeModal, confirmSessionStart, saveActiveSession,
       step, pick, stepVideoStudy, pickVideoStudy, sessionScopeLabel, startDailyStudy, startDue, startWeakSpots, startChallenge,
       pending: () => ({ start: pendingSessionStart, resume: pendingSessionResume }),
@@ -64,6 +65,26 @@ function appHarness() {
   };
   return { app, elements, click, key, focus: () => focus, document, window };
 }
+
+test('every shared-builder mode protects unfinished work and respects profile loading', () => {
+  for (const mode of ['quiz', 'flash', 'exam', 'challenge']) {
+    const { app, click, elements } = appHarness();
+    app.state().pausedSession = MobileStudy.snapshot(session('quiz'));
+    const saved = json(app.state().pausedSession);
+    app.setPractice(mode);
+    click('practice-start');
+    assert.match(elements.modal.innerHTML, /You have an unfinished session/, mode);
+    assert.equal(typeof app.pending().start, 'function', mode);
+    click('close');
+    assert.deepEqual(json(app.state().pausedSession), saved, mode);
+    assert.equal(app.view().name, 'practice');
+    assert.equal(app.saved().length, 0);
+    app.setOwner('other-user', null);
+    click('practice-start');
+    assert.equal(app.pending().start, null, mode + ' waits for the correct profile');
+    assert.deepEqual(json(app.state().pausedSession), saved);
+  }
+});
 
 test('closing video practice and returning from the transcript focus the same paused native player', () => {
   const { app, elements, click, document, window } = appHarness();
