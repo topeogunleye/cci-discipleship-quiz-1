@@ -565,3 +565,36 @@ final result: passed
 - Build passed (`npm run build`). Full suite: 387 tests, 385 passed, zero failures, two existing TODOs. Final guest preview reported no console errors/warnings.
 - No axe scan, screen-reader session, physical-device touch test or fresh authenticated test was performed. Manual keyboard/DOM and visual checks do not establish WCAG conformance. Artwork is static; existing reduced-motion rules remain intact.
 - Acceptance: visual reference comparison, responsive layouts, light first run, saved-theme retention, quick-start behavior, owner/session safeguards and asset packaging passed. User release approval remains pending.
+
+## Rocket Flashcards / Quiz pickers and setup — 30 November 2026
+
+final result: passed for the scoped local implementation and manual checks below
+
+- Reference: the approved Home, Practice and Journey neutral surfaces with chapter accents. Baseline is main `15c6a3b` (PR #72, PWA v125); implementation is local branch `codex/refine-rocket-pickers`, PWA v126. No dependency was installed; no commit, push, merge or deployment was performed.
+- User choices: compact readable cards, two phone columns where titles fit; sticky summary/action; essential setup first with less-used options under More options. Scope excludes active flashcards, questions, feedback and results.
+- Evidence: `C:/Users/topeo/.codex/visualizations/2026/11/15/01a1dfae-20cf-7502-99f7-41a2380f76cd/picker-setup-2026-11-30/`. `review.html` contains baseline/final screenshots for both pickers and dialogs, desktop samples, dark samples and responsive evidence. Captures were opened and inspected. In-app screenshots use JPEG and may be scaled/cropped by the host capture surface; CSS viewport geometry was checked independently. No pixel-match claim applies.
+- Preview: http://localhost:8038/app/. Baseline archive is served on 8039. These are isolated guest origins with account services unconfigured. The original 8037 tab and its active study session were left untouched.
+
+### Design and deliberate interaction changes
+
+- Removed whole-card gradients in these pickers; retained chapter-colour rails, shared SVG icons, neutral surfaces, clear counts and labelled mastery. Selected cards use a border, tinted surface, check icon and `aria-pressed`, not colour alone.
+- All lessons and Mixed review are separated from individual lessons. Empty decks are disabled; an empty library provides an explicit Journey action. Quiz counts now say questions rather than cards.
+- A single choice now selects a card first; Continue opens setup. This adds one confirmation tap compared with the former immediate setup. Single/multiple selection, All lessons and custom deck titles are retained. Mixed review remains the existing fixed mixed round; its count and explicit Start mixed review action appear before launch.
+- The sticky footer remains in document flow; the final lesson clears it by 16 CSS pixels at the bottom of every tested viewport. Long selection names truncate in the compact summary but remain complete in its title/accessibility text and wrap in setup.
+- Setup shows the selected lesson(s) and count. Flashcards retains the saved Shuffle default; Quiz retains its existing question-count choices/default. Skip mastered is disclosed under More options. Back to lessons preserves selection. Non-picker setup flows retain their previous renderer.
+- Initial picker focus lands on its heading, selection/toggle focus survives rerenders, dialog focus starts on a real form control, Tab/Shift+Tab stay inside setup, Escape/Back restore Continue, and closing the picker returns focus to the visible rocket/Study options control.
+
+### Verification
+
+- Both flows: 320×740, 390×844, 768×1024, 1024×768 and 1440×900 CSS viewports. Columns: 1 / 2 / 3 / 4 / 4. One column at 320 deliberately protects long lesson names. No horizontal overflow; setup remained within the viewport, centred above 600px and bottom-aligned on phones. Expanded More options was checked at 320.
+- Sticky footer and final-row geometry are saved in `responsive-checks.json` and `quiz-responsive-checks.json`. Buttons measured at least 44×44 CSS px; primary actions at least 48px high. Keyboard checks near the footer kept focused lesson cards visible.
+- Light and Dark were sampled for both pickers and setup dialogs in the isolated guest profile. Source changes do not rewrite theme preferences. Sample computed text contrast: light helper text 8.58:1 on white; dark helper text 9.45:1 on its surface; white primary text 6.67:1 (picker) and 5.11:1 (dark setup). Off-toggle thumb/track 5.14:1. These are sampled colours, not an exhaustive automated audit.
+- Browser: single and multiple selection, 185-question summary, switching back to single, All lessons count, Mixed fixed count, More options, disabled Continue, Back/Escape/focus return, and final-row clearance. No Start action or study answer was submitted. No saved session was replaced.
+- Five regression tests exercise real selection/setup handlers: single selection and All replacement; multiple selection/custom titles; Mixed explicit launch and existing modes; empty decks/library; setup IDs/defaults and renderer scoping. Full suite: 396 tests, 394 passed, zero failures, two existing content-lint TODOs. `node scripts/build.js` and `git diff --check` passed. No browser console warnings/errors were captured in the final review.
+- Existing progress/account/offline/saved-session regression tests passed; the underlying persistence, owner switching, session guard, rocket locking and active-study logic were not changed. Source/built app, CSS and PWA cache assets match the local implementation.
+
+### Limits
+
+- No axe scan was available in the in-app browser; no tools were installed. Manual DOM/keyboard/colour checks do not establish WCAG conformance.
+- Screen-reader announcements, physical touch, native builds and authenticated account switching were not tested in this pass. Empty/unavailable/custom states were tested through the real handlers in a fixture, not by editing a learner's library in the browser.
+- Actual session launch/replacement was intentionally omitted from live browser QA. Existing session safeguards and launch arguments are covered by automated tests. User approval of the local result is required before release.

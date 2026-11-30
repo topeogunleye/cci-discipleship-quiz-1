@@ -5442,6 +5442,32 @@
     '</article>';
   };
 
+  function closeLessonPicker() {
+    var destination = V.from || 'home';
+    go({ name: destination });
+    if (destination === 'home') {
+      var opener = Array.from(app.querySelectorAll('[data-act="toggle-rocket"]')).find(function (button) { return button.getClientRects().length; });
+      if (opener) opener.focus({ preventScroll: true });
+    }
+  }
+
+  function pickerSelection() {
+    var available = S.decks.filter(function (d) { return d.cards.length > 0; });
+    var selected = available.filter(function (d) { return SEL.has(d.id); });
+    var all = allCardItems();
+    var mixed = V.pickerMixed === true;
+    var mixedItems = mixed ? MobileStudy.selectChallengeItems(dueReviewItems(all, Date.now()), StudyLogic.weakSpots(all, 10), all, function (item) { return isMastered(item.deckId, item.card.id); }, 10) : [];
+    var count = mixed ? mixedItems.length : selected.reduce(function (sum, d) { return sum + d.cards.length; }, 0);
+    var allSelected = available.length > 0 && available.every(function (d) { return SEL.has(d.id); });
+    var labels = selected.map(function (d) {
+      var parsed = MobileStudy.parseChapterTitle(d.title);
+      var topic = parsed.sectionNum === 11 && parsed.topic === "Believers' Authority/Charisma" ? 'Authority & Charisma' : parsed.topic;
+      return parsed.sectionNum ? 'Lesson ' + parsed.sectionNum + ' · ' + topic : d.title;
+    });
+    return { available: available, selected: selected, count: count, allSelected: allSelected, ready: count > 0,
+      label: mixed ? 'Mixed review' : allSelected ? 'All lessons' : labels.length ? labels.join(', ') : 'No lessons selected' };
+  }
+
   views.picker = function () {
     var mode = V.mode === 'quiz' ? 'quiz' : 'flash';
     var isQuiz = mode === 'quiz';
@@ -5453,36 +5479,27 @@
     });
 
     var totalCards = formattedDecks.reduce(function (sum, d) { return sum + d.totalCards; }, 0);
-    var totalMastered = formattedDecks.reduce(function (sum, d) { return sum + d.masteredCount; }, 0);
-    var overallPct = totalCards ? Math.round(100 * totalMastered / totalCards) : 0;
+    var selection = pickerSelection();
+    var unit = isQuiz ? 'questions' : 'cards';
 
     var tilesHtml = formattedDecks.map(function (d) {
       var selected = SEL.has(d.id);
-      return '<button class="picker-tile picker-selectable ' + d.gradientClass + (selected ? ' is-selected' : '') + '" data-act="picker-cover" data-id="' + d.id + '" aria-pressed="' + selected + '" aria-label="Lesson ' + d.sectionNum + ', ' + esc(d.topic) + ', ' + d.totalCards + ' cards, ' + d.pct + '% mastered">' +
-        '<div class="picker-tile-top">' +
-          '<span class="picker-tile-badge">' + d.sectionNum + '/12</span>' +
-        '</div>' +
-        '<h3 class="picker-tile-title">Lesson ' + d.sectionNum + ' · ' + esc(d.topic) + '</h3>' +
-        '<div class="picker-tile-bottom">' +
-          '<span class="picker-tile-count">' + d.totalCards + ' cards</span>' +
-          '<span class="picker-tile-pct">' + d.pct + '%</span>' +
-        '</div>' +
-        '<div class="picker-tile-bar" aria-hidden="true"><i style="width:' + d.pct + '%"></i></div>' +
+      var parsed = MobileStudy.parseChapterTitle(d.title);
+      var topic = parsed.sectionNum === 11 && d.topic === "Believers' Authority/Charisma" ? 'Authority & Charisma' : parsed.sectionNum ? d.topic : d.title;
+      var label = parsed.sectionNum ? 'Lesson ' + d.sectionNum + ', ' + topic : 'Custom deck, ' + topic;
+      return '<button type="button" class="picker-tile picker-selectable ' + d.gradientClass + (selected ? ' is-selected' : '') + '" data-act="picker-cover" data-id="' + esc(d.id) + '" aria-pressed="' + selected + '" aria-label="' + esc(label) + ', ' + d.totalCards + ' ' + unit + ', ' + d.pct + '% mastered"' + (d.totalCards ? '' : ' disabled') + '>' +
+        '<span class="picker-tile-top"><span class="picker-card-icon">' + studyIcon('file-text') + '</span><span class="picker-lesson-number">' + (parsed.sectionNum ? 'Lesson ' + d.sectionNum : 'Custom deck') + '</span></span>' +
+        '<h2 class="picker-tile-title">' + esc(topic) + '</h2>' +
+        '<span class="picker-tile-bottom"><span class="picker-tile-count">' + (d.totalCards ? plural(d.totalCards, isQuiz ? 'question' : 'card') : 'No cards yet') + '</span><span class="picker-tile-pct">' + d.pct + '% mastered</span></span>' +
+        (selected ? '<span class="picker-selected-mark" aria-hidden="true">' + studyIcon('check-circle') + '</span>' : '') +
       '</button>';
     }).join('');
 
-    var allSelected = S.decks.length > 0 && S.decks.every(function (d) { return SEL.has(d.id); });
-    var allTile = '<button class="picker-tile picker-tile-all hero-gradient-sunrise picker-selectable' + (allSelected ? ' is-selected' : '') + '" data-act="picker-cover" data-id="__all__" aria-pressed="' + allSelected + '" aria-label="All Lessons, ' + totalCards + ' cards, ' + overallPct + '% mastered">' +
-      '<div class="picker-tile-top">' +
-        '<span class="picker-tile-badge">All 12</span>' +
-      '</div>' +
-      '<h3 class="picker-tile-title">All Lessons</h3>' +
-      '<div class="picker-tile-bottom">' +
-        '<span class="picker-tile-count">' + totalCards + ' cards</span>' +
-        '<span class="picker-tile-pct">' + overallPct + '%</span>' +
-      '</div>' +
-      '<div class="picker-tile-bar" aria-hidden="true"><i style="width:' + overallPct + '%"></i></div>' +
-    '</button>';
+    var allSelected = selection.allSelected;
+    var allTile = '<button type="button" class="picker-tile picker-tile-all picker-selectable' + (allSelected ? ' is-selected' : '') + '" data-act="picker-cover" data-id="__all__" aria-pressed="' + allSelected + '" aria-label="All lessons, ' + totalCards + ' ' + unit + '"' + (totalCards ? '' : ' disabled') + '>' +
+      '<span class="picker-tile-top"><span class="picker-card-icon">' + studyIcon('list') + '</span></span><h2 class="picker-tile-title">All lessons</h2><span class="picker-tile-count">' + plural(totalCards, isQuiz ? 'question' : 'card') + '</span>' +
+      (allSelected ? '<span class="picker-selected-mark" aria-hidden="true">' + studyIcon('check-circle') + '</span>' : '') + '</button>';
+    var summary = mixed ? 'Fixed mixed round · ' + plural(selection.count, isQuiz ? 'question' : 'card') : selection.ready ? plural(selection.selected.length, 'lesson') + ' selected · ' + plural(selection.count, isQuiz ? 'question' : 'card') : 'Choose a lesson to continue';
 
     return '<div class="picker-view-shell" role="region" aria-label="' + esc(modeTitle) + '">' +
       '<header class="picker-header">' +
@@ -5490,19 +5507,20 @@
           '<svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
         '</button>' +
         '<div class="picker-title-wrap">' +
-          '<h1>' + esc(modeTitle) + '</h1>' +
+          '<h1 id="picker-title" tabindex="-1">' + esc(modeTitle) + '</h1><p class="picker-subtitle">Choose what to cover, then set up your session.</p>' +
         '</div>' +
       '</header>' +
+      '<div class="picker-choice-heading"><h2>Choose lessons</h2><button type="button" class="picker-multi-toggle' + (multi ? ' is-on' : '') + '" data-act="picker-multi" aria-label="Select several lessons" aria-pressed="' + multi + '" aria-describedby="picker-selection-help"><span>Select several</span><i aria-hidden="true"></i></button></div>' +
+      '<p id="picker-selection-help" class="picker-selection-help">' + (multi ? 'Choose any number of lessons. All lessons and Mixed review are also available.' : 'Choose one lesson, All lessons or Mixed review.') + '</p>' +
       '<div class="picker-body">' +
-        '<div class="picker-grid">' +
+        '<div class="picker-specials" role="group" aria-label="Whole-library choices">' +
           allTile +
-          '<button class="picker-tile picker-tile-mixed picker-selectable' + (mixed ? ' is-selected' : '') + '" data-act="picker-cover" data-id="__mixed__" aria-pressed="' + mixed + '"><span class="picker-tile-top"><span class="picker-tile-badge">REVIEW</span></span><h3 class="picker-tile-title">Mixed review</h3><div class="picker-tile-bottom"><span class="picker-tile-count">Due + weak spots</span></div></button>' +
-          tilesHtml +
-        '</div>' +
+          '<button type="button" class="picker-tile picker-tile-mixed picker-selectable' + (mixed ? ' is-selected' : '') + '" data-act="picker-cover" data-id="__mixed__" aria-pressed="' + mixed + '"' + (totalCards ? '' : ' disabled') + '><span class="picker-tile-top"><span class="picker-card-icon">' + studyIcon('target') + '</span></span><h2 class="picker-tile-title">Mixed review</h2><span class="picker-tile-count">Due, weak and new ' + unit + '</span>' + (mixed ? '<span class="picker-selected-mark" aria-hidden="true">' + studyIcon('check-circle') + '</span>' : '') + '</button>' +
+        '</div><div class="picker-grid" role="group" aria-label="Lessons to cover">' + tilesHtml + '</div>' +
+        (!formattedDecks.length ? '<div class="picker-empty"><h2>No study cards yet</h2><p>Add or import a deck in Journey to get started.</p><button type="button" class="btn" data-act="nav-tab" data-tab="journey">Open Journey</button></div>' : '') +
       '</div>' +
-      '<footer class="picker-selection-footer' + (multi ? ' is-visible' : '') + '">' +
-        '<div class="picker-footer-controls"><button type="button" class="picker-multi-toggle' + (multi ? ' is-on' : '') + '" data-act="picker-multi" aria-pressed="' + multi + '"><span>Select several</span><i aria-hidden="true"></i></button></div>' +
-        (multi ? '<button type="button" class="btn primary picker-start-button" data-act="picker-start" data-mode="' + mode + '"' + (SEL.size || mixed ? '' : ' disabled aria-disabled="true"') + '>' + (mixed ? 'Start mixed review' : 'Start' + (SEL.size ? ' · ' + SEL.size + ' ' + (SEL.size === 1 ? 'lesson' : 'lessons') : '')) + '</button>' : '') +
+      '<footer class="picker-selection-footer"><div class="picker-summary" role="status" aria-live="polite" aria-atomic="true"><strong title="' + esc(selection.label) + '">' + esc(selection.label) + '</strong><span>' + esc(summary) + '</span></div>' +
+        '<button type="button" class="btn primary picker-start-button" data-act="picker-start" data-mode="' + mode + '"' + (selection.ready ? '' : ' disabled') + '>' + (mixed ? 'Start mixed review' : 'Continue') + '</button>' +
       '</footer>' +
     '</div>';
   };
@@ -5881,6 +5899,9 @@
 
   /* ---------- render ---------- */
   function render(keep) {
+    var pickerTrigger = keep && V.name === 'picker' && document.activeElement;
+    var pickerFocus = pickerTrigger && pickerTrigger.getAttribute && /^picker-(multi|cover)$/.test(pickerTrigger.getAttribute('data-act'))
+      ? { action: pickerTrigger.getAttribute('data-act'), id: pickerTrigger.getAttribute('data-id') } : null;
     var practiceTrigger = keep && V.name === 'practice' && document.activeElement;
     var practiceFocus = practiceTrigger && practiceTrigger.getAttribute && /^practice-(mode|multi|cover)$/.test(practiceTrigger.getAttribute('data-act'))
       ? { action: practiceTrigger.getAttribute('data-act'), id: practiceTrigger.getAttribute('data-id'), mode: practiceTrigger.getAttribute('data-mode') } : null;
@@ -5955,6 +5976,16 @@
       if (onboardingTitle && onboardingTitle.focus) onboardingTitle.focus({ preventScroll: true });
     }
     if (videoNavigationFocus) restoreLessonVideoSelectionFocus(videoNavigationFocus);
+    if (V.name === 'picker' && !keep) {
+      var pickerTitle = document.getElementById('picker-title');
+      if (pickerTitle) pickerTitle.focus({ preventScroll: true });
+    }
+    if (pickerFocus) {
+      var pickerReplacement = Array.from(app.querySelectorAll('.picker-view-shell button[data-act]')).find(function (button) {
+        return button.getAttribute('data-act') === pickerFocus.action && button.getAttribute('data-id') === pickerFocus.id;
+      });
+      if (pickerReplacement && !pickerReplacement.disabled) pickerReplacement.focus({ preventScroll: true });
+    }
     if (practiceFocus) {
       var practiceReplacement = Array.from(app.querySelectorAll('.practice-selection-view button[data-act]')).find(function (button) {
         return button.getAttribute('data-act') === practiceFocus.action && button.getAttribute('data-id') === practiceFocus.id && button.getAttribute('data-mode') === practiceFocus.mode;
@@ -6273,6 +6304,17 @@
       });
       return opts.join('');
     })();
+    if (V.name === 'picker') {
+      var pickerScope = pickerSelection();
+      openModal('<div class="scrim" data-act="close"></div><section class="sheet picker-setup" role="dialog" aria-modal="true" aria-labelledby="setup-title" aria-describedby="picker-setup-scope">' +
+        '<header class="picker-setup-header"><span class="picker-setup-icon" aria-hidden="true">' + studyIcon(q ? 'check-square' : 'copy') + '</span><div><p>Session setup</p><h2 id="setup-title" tabindex="-1">Set up ' + (q ? 'quiz' : 'flashcards') + '</h2></div></header>' +
+        '<div class="picker-setup-scope" id="picker-setup-scope"><strong>' + esc(pickerScope.label) + '</strong><span>' + plural(totalCards, q ? 'question' : 'card') + ' in this selection</span></div>' +
+        '<div class="picker-setup-options">' +
+          (q ? '<label class="field"><span>Questions</span><select id="s-len">' + questionCountOptions + '</select></label>' : '<label class="check"><input type="checkbox" id="s-shuf"' + (S.settings.shuffle ? ' checked' : '') + '> Shuffle cards</label>') +
+          '<details class="picker-more-options"><summary>More options</summary><label class="check"><input type="checkbox" id="s-unk"> Skip mastered ' + (q ? 'questions' : 'cards') + '</label><p>Skipping mastered ' + (q ? 'questions' : 'cards') + ' can shorten this session.</p></details></div>' +
+        '<footer class="picker-setup-actions"><button type="button" class="btn" data-act="close">Back to lessons</button><button type="button" class="btn primary" data-act="start">Start ' + (q ? 'quiz' : 'flashcards') + '</button></footer></section>', { focusSelector: q ? '#s-len' : '#s-shuf' });
+      return;
+    }
     openModal('<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="setup-title"><h2 id="setup-title">' + (targetVideo && videoCards.length ? (q ? 'Start video quiz' : 'Start video flashcards') : (q ? 'Start quiz' : 'Start flashcards')) + '</h2>' +
       scopeNote +
       (q ? '<label class="field"><span>Questions</span><select id="s-len">' + questionCountOptions + '</select></label>'
@@ -7116,7 +7158,7 @@
       case 'rocket-quiz': closeRocketMenu(); SEL.clear(); go({ name: 'picker', mode: 'quiz', from: V.name, pickerMulti: false, pickerMixed: false }); break;
       case 'rocket-challenge': closeRocketMenu(); startChallenge(); break;
       case 'rocket-exam': closeRocketMenu(); setupExam(); break;
-      case 'close-picker': go({ name: V.from || 'home' }); break;
+      case 'close-picker': closeLessonPicker(); break;
       case 'setup': setup(t.dataset.mode, t.dataset.id, t.dataset.videoId); break;
       case 'picker-multi':
         V.pickerMulti = !V.pickerMulti;
@@ -7125,27 +7167,28 @@
         break;
       case 'picker-cover':
         var pickerId = t.dataset.id;
-        if (!V.pickerMulti) {
-          if (pickerId === '__mixed__') startChallenge(null, V.mode === 'quiz' ? 'quiz' : 'flash');
-          else setup(V.mode === 'quiz' ? 'quiz' : 'flash', pickerId === '__all__' ? '*' : pickerId);
-        } else if (pickerId === '__mixed__') {
+        if (pickerId === '__mixed__') {
           V.pickerMixed = !V.pickerMixed;
           if (V.pickerMixed) SEL.clear();
-          render(true);
         } else if (pickerId === '__all__') {
           V.pickerMixed = false;
-          var pickerAllSelected = S.decks.length > 0 && S.decks.every(function (item) { return SEL.has(item.id); });
-          SEL = pickerAllSelected ? new Set() : new Set(S.decks.map(function (item) { return item.id; }));
-          render(true);
+          var pickerAllSelected = pickerSelection().allSelected;
+          SEL = pickerAllSelected ? new Set() : new Set(S.decks.filter(function (item) { return item.cards.length; }).map(function (item) { return item.id; }));
         } else {
+          var pickerDeck = deck(pickerId);
+          if (!pickerDeck || !pickerDeck.cards.length) break;
           V.pickerMixed = false;
-          if (SEL.has(pickerId)) SEL.delete(pickerId); else SEL.add(pickerId);
-          render(true);
+          if (!V.pickerMulti) {
+            var wasOnlySelection = SEL.size === 1 && SEL.has(pickerId);
+            SEL.clear();
+            if (!wasOnlySelection) SEL.add(pickerId);
+          } else if (SEL.has(pickerId)) SEL.delete(pickerId); else SEL.add(pickerId);
         }
+        render(true);
         break;
       case 'picker-start':
-        if (V.pickerMixed) startChallenge(null, V.mode === 'quiz' ? 'quiz' : 'flash');
-        else if (!SEL.size) toast('Choose one or more lessons to cover.');
+        if (!pickerSelection().ready) toast('Choose a lesson with available cards before continuing.');
+        else if (V.pickerMixed) startChallenge(null, V.mode === 'quiz' ? 'quiz' : 'flash');
         else setup(V.mode === 'quiz' ? 'quiz' : 'flash', '*');
         break;
       case 'practice-mode':
@@ -7508,7 +7551,7 @@
     }
     if (V.name === 'picker' && !modal.innerHTML && e.key === 'Escape') {
       e.preventDefault();
-      go({ name: V.from || 'home' });
+      closeLessonPicker();
       return;
     }
     if (modal.innerHTML && e.key === 'Escape') {
