@@ -11152,3 +11152,69 @@ html[data-theme="dark"] { --neutral-study-icon-filter: invert(1); }
   .picker-view-shell .picker-selectable { min-height: 120px; }
   .picker-specials { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Journey's approved middle ground: neutral cards, chapter accents and a small
+   tinted version of the original landscape illustration in the lower corner. */
+.chapter-card.journey-card {
+  background: var(--surface) !important; color: var(--ink) !important;
+  border: 1px solid var(--line); border-inline-start: 5px solid var(--chapter-accent); box-shadow: var(--shadow-card);
+  min-height: 224px; padding: 20px; gap: 14px;
+}
+.journey-card:hover { transform: none; box-shadow: var(--shadow-lg); }
+.journey-card.journey-position { background: color-mix(in srgb, var(--surface) 96%, var(--chapter-accent)) !important; box-shadow: 0 0 0 2px var(--accent-text), var(--shadow-card); }
+.journey-card .chapter-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.journey-card .chapter-badges { flex: 1 1 70px; gap: 6px; }
+.journey-card .chapter-pct-desktop { display: none; }
+.journey-card :is(.chapter-sec-pill, .chapter-best-badge) { color: var(--ink-secondary); background: color-mix(in srgb, var(--chapter-accent) 10%, var(--surface)); border: 1px solid var(--line); font-size: var(--text-xs); letter-spacing: 0; text-transform: none; backdrop-filter: none; }
+.journey-card .chapter-icon-btn { color: var(--ink-secondary); background: var(--surface-dim); border: 1px solid var(--line); width: 44px; height: 44px; }
+.journey-card .chapter-icon-btn:hover { background: var(--bg); }
+.journey-card .chapter-card-main-hit { flex: 1; margin: 0; gap: 12px; }
+.journey-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; width: 100%; }
+.journey-card .chapter-title { color: var(--ink); font-size: clamp(1.2rem, 2vw, 1.5rem); line-height: 1.3; overflow-wrap: anywhere; margin: 0; }
+.journey-title-row > .study-icon { flex: 0 0 20px; width: 20px; height: 24px; }
+.journey-card .study-icon { filter: none; opacity: .72; }
+html[data-theme="dark"] .journey-card .study-icon { filter: invert(1); }
+.journey-state { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--ink-secondary); font-size: var(--text-xs); line-height: 1.5; }
+.journey-state strong { color: var(--accent-text); }
+.journey-state .study-icon { width: 18px; height: 18px; }
+.journey-card .chapter-card-bottom { width: 100%; margin-top: auto; padding-top: 2px; }
+.journey-card .chapter-progress-info { color: var(--ink-secondary); font-size: var(--text-xs); gap: 12px; margin-bottom: 8px; }
+.journey-card .chapter-progress-info .chapter-pct { display: inline; font-size: var(--text-sm); }
+.journey-card .chapter-progress-bar { height: 10px; background: color-mix(in srgb, var(--chapter-accent) 12%, var(--surface)); border: 1px solid var(--chapter-accent); }
+.journey-card .chapter-progress-bar i { background: var(--chapter-accent); }
+.journey-card .chapter-ill { display: block; width: 120px; height: 70px; right: 8px; bottom: 22px; color: var(--chapter-accent); opacity: .16; }
+.journey-card .chapter-ill [fill] { fill: currentColor; }
+.journey-card :is(button, a):focus-visible { outline: 3px solid var(--link); outline-offset: 4px; border-radius: 10px; }
+.journey-card .chapter-card-main-hit:focus-visible { outline-offset: 4px; }
+.journey-card .chapter-card-actions :focus-visible { outline-offset: 3px; }
+.journey-header #journey-title:focus { outline: none; }
+.journey-header .btn { min-height: 44px; }
+.journey-header ~ .decks-section-bar #deck-search { min-height: 48px; }
+.journey-overview { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 16px; margin: 0 0 24px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--accent-soft); }
+.journey-overview-icon { display: grid; place-items: center; flex: 0 0 48px; width: 48px; height: 48px; border-radius: 16px; background: var(--surface); }
+.journey-overview-icon .study-icon { width: 28px; height: 28px; }
+.journey-overview-copy { flex: 1 1 240px; min-width: 0; }
+.journey-overview-copy p { margin: 0 0 4px; color: var(--accent-text); font-size: var(--text-sm); font-weight: 700; }
+.journey-overview-copy h2 { margin: 0 0 6px; color: var(--ink); font-size: var(--text-lg); line-height: 1.35; overflow-wrap: anywhere; }
+.journey-overview-copy > span { color: var(--ink-secondary); font-size: var(--text-xs); line-height: 1.5; }
+.journey-overview .btn { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-height: 48px; white-space: normal; }
+.journey-overview .btn .study-icon { filter: brightness(0) invert(1); opacity: 1; width: 18px; height: 18px; }
+.journey-overview :focus-visible { outline: 3px solid var(--link); outline-offset: 4px; }
+@media (min-width: 601px) and (max-width: 1000px) {
+  .journey-overview { grid-template-columns: minmax(0, 1fr) auto; }
+  .journey-overview-icon { display: none; }
+}
+@media (max-width: 600px) {
+  .journey-header .row { align-items: flex-start; flex-wrap: wrap; gap: 12px; }
+  .journey-header .row > div { flex: 1 1 180px; }
+  .journey-header .btn { min-height: 44px; }
+  .journey-overview { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 14px; gap: 12px; }
+  .journey-overview-icon { display: none; }
+  .journey-overview-copy p { font-size: var(--text-xs); }
+  .journey-overview-copy h2 { font-size: var(--text-base); }
+  .journey-overview .btn { max-width: 104px; padding-inline: 12px; font-size: var(--text-sm); }
+  .chapter-card.journey-card { min-height: 218px; padding: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journey-card, .journey-card .chapter-progress-bar i { transition: none; }
+}

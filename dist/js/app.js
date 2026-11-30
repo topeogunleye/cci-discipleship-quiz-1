@@ -2561,12 +2561,46 @@
     }
   }
 
+  var journeyReturnDeckId = null;
+  function journeyProgress() {
+    var entries = S.decks.map(function (d) {
+      var p = S.progress[d.id] || {}, records = p.cards || {}, lastSeen = 0;
+      var mastered = 0, studied = !!p.best;
+      d.cards.forEach(function (c) {
+        var raw = records[c.id], r = StudyLogic.normalizeRecord(raw);
+        if (r.box >= 2) mastered++;
+        if (r.attempts > 0 || r.box >= 2 || raw === 'unknown') studied = true;
+        if (Number.isFinite(r.lastSeen)) lastSeen = Math.max(lastSeen, r.lastSeen);
+      });
+      return { deck: d, mastered: mastered, total: d.cards.length, lastSeen: lastSeen,
+        state: d.cards.length && mastered === d.cards.length ? 'mastered' : studied ? 'started' : d.cards.length ? 'ready' : 'empty' };
+    });
+    var savedIds = S.pausedSession && Array.isArray(S.pausedSession.cards)
+      ? S.pausedSession.cards.map(function (item) { return item.deckId; }) : [];
+    if (S.pausedSession && S.pausedSession.returnToVideo) savedIds.unshift(S.pausedSession.returnToVideo.deckId);
+    var savedCard = S.pausedSession && Array.isArray(S.pausedSession.cards) && S.pausedSession.cards[S.pausedSession.i || 0];
+    if (savedCard) savedIds.unshift(savedCard.deckId);
+    var current = savedIds.map(function (id) { return entries.find(function (entry) { return entry.deck.id === id; }); }).find(function (entry) { return !!entry; });
+    var watching = recentWatching();
+    if (!current) {
+      var latest = entries.reduce(function (chosen, entry) { return entry.lastSeen > (chosen ? chosen.lastSeen : 0) ? entry : chosen; }, null);
+      if (watching && watching.time > 0 && (!latest || watching.record.updatedAt > latest.lastSeen)) {
+        current = entries.find(function (entry) { return entry.deck.id === watching.deck.id; });
+      } else if (latest && latest.state !== 'mastered') current = latest;
+    }
+    var next = current || entries.find(function (entry) { return entry.deck.id === S.onboarding.startingLessonId && entry.state !== 'mastered' && entry.total; })
+      || entries.find(function (entry) { return entry.total && entry.state !== 'mastered'; });
+    return { entries: entries, current: current, next: next,
+      masteredLessons: entries.filter(function (entry) { return entry.state === 'mastered'; }).length };
+  }
+
   views.journey = function () {
     var totalCards = S.decks.reduce(function (n, d) { return n + d.cards.length; }, 0);
-    var now = Date.now();
+    var journey = journeyProgress(), visibleCount = 0;
     var rows = S.decks.map(function (d, index) {
       var p = prog(d.id);
-      var mastered = d.cards.filter(function (c) { return isMastered(d.id, c.id); }).length;
+      var entry = journey.entries[index];
+      var mastered = entry.mastered;
       var total = d.cards.length;
       var pct = total ? Math.round(100 * mastered / total) : 0;
       var parsed = MobileStudy.parseChapterTitle(d.title);
@@ -2575,15 +2609,21 @@
       var hidden = homeFilter && (
         parsed.topic.toLowerCase().indexOf(homeFilter.toLowerCase()) < 0 &&
         d.title.toLowerCase().indexOf(homeFilter.toLowerCase()) < 0 &&
-        ('section ' + secNum).indexOf(homeFilter.toLowerCase()) < 0
+        ('section ' + (parsed.sectionNum || '')).indexOf(homeFilter.toLowerCase()) < 0 &&
+        ('lesson ' + (parsed.sectionNum || '')).indexOf(homeFilter.toLowerCase()) < 0
       );
 
-      var bestBadge = p.best ? '<span class="chapter-best-badge">Best ' + p.best.pct + '%</span>' : '';
+      if (!hidden) visibleCount++;
+      var bestBadge = p.best ? '<span class="chapter-best-badge">Quiz best ' + p.best.pct + '%</span>' : '';
+      var isCurrent = journey.current === entry, isNext = !journey.current && journey.next === entry;
+      var stateLabel = entry.state === 'mastered' ? 'Mastered' : entry.state === 'started' ? 'In progress' : entry.state === 'empty' ? 'No study cards' : 'Ready to start';
+      var positionLabel = isCurrent ? 'Current lesson' : isNext ? 'Start here' : '';
+      var stateIcon = entry.state === 'mastered' ? 'check-circle' : isCurrent || isNext ? 'play-circle' : entry.state === 'started' ? 'clock' : 'file-text';
 
-      return '<article class="chapter-card ' + gradClass + '" data-deck-name="' + esc(parsed.topic.toLowerCase()) + '" data-id="' + d.id + '"' + (hidden ? ' hidden' : '') + '>' +
+      return '<article class="chapter-card journey-card ' + gradClass + (isCurrent || isNext ? ' journey-position' : '') + '" data-state="' + entry.state + '" data-deck-name="' + esc(parsed.topic.toLowerCase()) + '" data-id="' + esc(d.id) + '"' + (hidden ? ' hidden' : '') + '>' +
         '<div class="chapter-card-top">' +
           '<div class="chapter-badges">' +
-            '<span class="chapter-sec-pill">' + secNum + '/12</span>' +
+            '<span class="chapter-sec-pill">' + (parsed.sectionNum ? 'Lesson ' + secNum : 'Custom deck') + '</span>' +
             bestBadge +
           '</div>' +
           '<span class="chapter-pct-desktop">' + pct + '%</span>' +
@@ -2596,15 +2636,15 @@
             '</button>' +
           '</div>' +
         '</div>' +
-        '<button class="chapter-card-main-hit" data-act="open-chapter" data-id="' + d.id + '" aria-label="Open lesson ' + esc(parsed.topic) + '">' +
-          '<h2 class="chapter-title">' + esc(parsed.topic) + '</h2>' +
-          '<p class="chapter-sub"><span class="chapter-sub-mobile">CCI Discipleship Experience</span><span class="chapter-sub-desktop">Lesson ' + secNum + '</span></p>' +
+        '<button class="chapter-card-main-hit" data-act="open-chapter" data-id="' + esc(d.id) + '" aria-label="Open lesson ' + esc(parsed.topic) + '" aria-describedby="journey-state-' + index + ' journey-count-' + index + '"' + (isCurrent ? ' aria-current="step"' : '') + '>' +
+          '<span class="journey-title-row"><h2 class="chapter-title">' + esc(parsed.topic) + '</h2>' + studyIcon('chevron-right') + '</span>' +
+          '<span class="journey-state" id="journey-state-' + index + '">' + studyIcon(stateIcon) + (positionLabel ? '<strong>' + positionLabel + '</strong><span aria-hidden="true"> · </span>' : '') + '<span>' + stateLabel + '</span></span>' +
           '<div class="chapter-card-bottom">' +
             '<div class="chapter-progress-info">' +
-              '<span class="chapter-count">' + mastered + ' / ' + total + ' mastered</span>' +
+              '<span class="chapter-count" id="journey-count-' + index + '">' + mastered + ' / ' + total + ' cards mastered</span>' +
               '<span class="chapter-pct">' + pct + '%</span>' +
             '</div>' +
-            '<div class="deck-progress chapter-progress-bar" role="progressbar" aria-label="' + esc(parsed.topic) + ' mastery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div>' +
+            '<div class="deck-progress chapter-progress-bar" role="progressbar" aria-label="' + esc(parsed.topic) + ' mastery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" aria-valuetext="' + mastered + ' of ' + total + ' study cards mastered"><i style="width:' + pct + '%"></i></div>' +
           '</div>' +
         '</button>' +
         chapterSvgIllustration(secNum) +
@@ -2613,21 +2653,27 @@
 
     var empty = '<div class="empty"><h2>Welcome to CCI Study Decks</h2><p>Begin your discipleship journey. Add a deck from a text file or paste its content to start studying.</p><button class="btn primary sm" data-act="import" style="margin-top:14px">Add your first deck</button></div>';
 
-    return '<header class="view-header">' +
+    var nextLesson = journey.next && journey.next.deck;
+    var nextTitle = nextLesson ? MobileStudy.parseChapterTitle(nextLesson.title).topic : '';
+    var overview = journey.entries.length ? '<section class="journey-overview" aria-label="Your journey progress"><div class="journey-overview-icon" aria-hidden="true">' + studyIcon(nextLesson ? 'play-circle' : 'check-circle') + '</div><div class="journey-overview-copy"><p>' + journey.masteredLessons + ' of ' + S.decks.length + ' lessons mastered</p>' +
+      '<h2>' + (nextLesson ? (journey.current ? 'Continue: ' : 'Start: ') + esc(nextTitle) : totalCards ? 'Every study card mastered' : 'Your lessons are ready to explore') + '</h2><span>Based on study cards.</span></div>' +
+      (nextLesson ? '<button type="button" class="btn primary" data-act="open-chapter" data-id="' + esc(nextLesson.id) + '">' + (journey.current ? 'Continue lesson' : 'Explore') + studyIcon('chevron-right') + '</button>' : '') + '</section>' : '';
+
+    return '<header class="view-header journey-header">' +
       '<div class="row spread">' +
-        '<div><h1>Journey</h1><p class="view-sub journey-subtitle-mobile">Discipleship lessons · ' + plural(S.decks.length, 'lesson') + ' · ' + plural(totalCards, 'card') + '</p><p class="view-sub journey-subtitle-desktop">Choose a lesson to explore.</p></div>' +
+        '<div><h1 id="journey-title" tabindex="-1">Journey</h1><p class="view-sub journey-subtitle-mobile">Discipleship lessons · ' + plural(S.decks.length, 'lesson') + ' · ' + plural(totalCards, 'card') + '</p><p class="view-sub journey-subtitle-desktop">Choose a lesson to explore.</p></div>' +
         '<button class="btn sm" data-act="import">Add deck</button>' +
       '</div>' +
-    '</header>' +
+    '</header>' + overview +
     (S.decks.length ? '<div class="decks-section-bar">' +
       '<div class="home-tools">' +
         '<label class="sr-only" for="deck-search">Search lessons</label>' +
         '<input id="deck-search" type="search" placeholder="Search lessons by number or topic…" value="' + esc(homeFilter) + '" autocomplete="off">' +
-        '<span class="meta" id="deck-result-count">' + S.decks.length + ' ' + (S.decks.length === 1 ? 'lesson' : 'lessons') + '</span>' +
+        '<span class="meta" id="deck-result-count" role="status" aria-live="polite">' + visibleCount + ' ' + (visibleCount === 1 ? 'lesson' : 'lessons') + '</span>' +
       '</div>' +
-      '<p class="search-empty" id="search-empty">No lessons match. Try a lesson number or topic.</p>' +
+      '<p class="search-empty' + (visibleCount ? '' : ' on') + '" id="search-empty">No lessons match. Try a lesson number or topic.</p>' +
     '</div>' : '') +
-    (rows ? '<div class="chapter-grid">' + rows + '</div>' : empty);
+    (rows ? '<div class="chapter-grid journey-grid">' + rows + '</div>' : empty);
   };
 
   views.chapter = function () {
@@ -3911,6 +3957,15 @@
       var onboardingTitle = document.getElementById('onboarding-title');
       if (onboardingTitle && onboardingTitle.focus) onboardingTitle.focus({ preventScroll: true });
     }
+    if (V.name === 'journey' && !keep) {
+      var journeyTarget = journeyReturnDeckId && Array.from(app.querySelectorAll('.journey-card [data-act="open-chapter"]')).find(function (button) { return button.dataset.id === journeyReturnDeckId; });
+      journeyReturnDeckId = null;
+      if (journeyTarget) journeyTarget.focus();
+      else {
+        var journeyTitle = document.getElementById('journey-title');
+        if (journeyTitle) journeyTitle.focus({ preventScroll: true });
+      }
+    }
     if (videoNavigationFocus) restoreLessonVideoSelectionFocus(videoNavigationFocus);
     if (V.name === 'picker' && !keep) {
       var pickerTitle = document.getElementById('picker-title');
@@ -4777,7 +4832,9 @@
     }
     switch (a) {
       case 'home': closeModal(); go({ name: 'home' }); break;
-      case 'open-chapter': go({ name: 'chapter', id: t.dataset.id }); break;
+      case 'open-chapter':
+        if (V.name === 'journey') journeyReturnDeckId = t.dataset.id;
+        go({ name: 'chapter', id: t.dataset.id }); break;
       case 'lesson-detail-open': openLessonDetailSheet(t.dataset.id); break;
       case 'lesson-detail-prev':
       case 'lesson-detail-next': openLessonDetailSheet(t.dataset.id, a); break;
