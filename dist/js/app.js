@@ -2818,170 +2818,120 @@
   };
 
 
-  views.practice = function () {
-    var mode = V.practiceMode || 'quiz';
-    var multi = V.practiceMulti !== false;
-    var all = allCardItems();
-    var now = Date.now();
-    var weakItems = StudyLogic.weakSpots(all, 10);
-    var dueItems = dueReviewItems(all, now);
-    var totalCards = all.length;
-    var selectedDecks = S.decks.filter(function (d) { return SEL.has(d.id); });
-    var selectedCardCount = selectedDecks.reduce(function (count, d) { return count + d.cards.length; }, 0);
-    var allSelected = S.decks.length > 0 && selectedDecks.length === S.decks.length;
-    var mixedSelected = !!V.practiceMixed;
-    var mixedExamItems = [];
-    var mixedExamKeys = new Set();
-    dueItems.concat(weakItems).forEach(function (item) {
-      var key = JSON.stringify([item.deckId, item.card.id]);
-      if (!mixedExamKeys.has(key)) {
-        mixedExamKeys.add(key);
-        mixedExamItems.push(item);
-      }
-    });
-    var challengeScope = mixedSelected || (mode === 'challenge' && !selectedDecks.length)
-      ? all
-      : all.filter(function (item) { return SEL.has(item.deckId); });
-    var challengeItems = MobileStudy.selectChallengeItems(
-      dueReviewItems(challengeScope, now),
-      StudyLogic.weakSpots(challengeScope, 10),
-      challengeScope,
-      function (item) { return isMastered(item.deckId, item.card.id); },
-      10
-    );
-    var coverageCardCount = mixedSelected
-      ? (mode === 'exam' ? mixedExamItems.length : challengeItems.length)
-      : (mode === 'challenge' && !selectedDecks.length ? challengeItems.length : selectedCardCount);
-    var coverageReady = mixedSelected
-      ? (mode === 'exam' ? mixedExamItems.length > 0 : challengeItems.length > 0)
-      : (mode === 'challenge' ? challengeItems.length > 0 : selectedDecks.length > 0 && selectedCardCount > 0);
-    var deckLabels = S.decks.map(function (d, index) {
-      var parsed = MobileStudy.parseChapterTitle(d.title);
-      var section = parsed.sectionNum || index + 1;
-      var displayTopic = section === 11 && parsed.topic === "Believers' Authority/Charisma" ? 'Authority & Charisma' : parsed.topic;
-      return {
-        deck: d,
-        section: section,
-        topic: displayTopic,
-        label: parsed.sectionNum ? 'Lesson ' + section + ' · ' + displayTopic : d.title,
-        isLesson: !!parsed.sectionNum
-      };
-    });
-    var selectedLabels = deckLabels.filter(function (entry) { return SEL.has(entry.deck.id); }).map(function (entry) { return entry.label; });
-    var coverageLabel = mixedSelected
-      ? 'Mixed practice'
-      : allSelected
-        ? 'All lessons'
-        : selectedLabels.length
-          ? selectedLabels.slice(0, 2).join(', ') + (selectedLabels.length > 2 ? ' +' + (selectedLabels.length - 2) + ' more' : '')
-          : mode === 'challenge' ? 'All lessons (default)' : 'Not selected';
-    var modeTitle = { challenge: 'Challenge', exam: 'Timed exam', quiz: 'Quiz', flash: 'Flashcards' }[mode] || 'Quiz';
-    var mixedDescription = mode === 'exam' ? 'Due and weak questions' : 'Due, missed and new questions';
-    var questionSummary;
-    if (mode === 'challenge') {
-      questionSummary = plural(coverageCardCount, 'question') + ' · about ' + Math.max(1, Math.ceil(coverageCardCount / 2)) + ' min';
-    } else if (mode === 'exam') {
-      questionSummary = mixedSelected && !coverageCardCount
-        ? 'No due or weak questions available yet'
-        : plural(coverageCardCount, 'question') + ' available · choose count and time in setup (30 min default)';
-    } else if (mixedSelected) {
-      questionSummary = plural(coverageCardCount, mode === 'flash' ? 'card' : 'question') + ' · mixed round, up to 10';
-    } else if (mode === 'flash') {
-      questionSummary = plural(coverageCardCount, 'card') + ' · no timer';
-    } else {
-      questionSummary = plural(coverageCardCount, 'question') + ' available · choose a limit in setup';
+  var PRACTICE_MODES = [
+    { id: 'quiz', title: 'Quiz', icon: 'check-square', description: 'Review answers as you go.' },
+    { id: 'flash', title: 'Flashcards', icon: 'copy', description: 'Recall answers at your own pace.' },
+    { id: 'exam', title: 'Timed exam', icon: 'clock', description: 'Choose questions and a time limit.' },
+    { id: 'challenge', title: 'Challenge', icon: 'target', description: 'A quick round of up to 10 questions.' }
+  ];
+  function practiceLessonLabel(d) {
+    var parsed = MobileStudy.parseChapterTitle(d.title);
+    var topic = parsed.sectionNum === 11 && parsed.topic === "Believers' Authority/Charisma" ? 'Authority & Charisma' : parsed.topic;
+    return parsed.sectionNum ? 'Lesson ' + parsed.sectionNum + ' · ' + topic : d.title;
+  }
+  // Builder drafts live in the route, never in learner progress or preferences.
+  function practiceSelection() {
+    var mode = PRACTICE_MODES.some(function (m) { return m.id === V.practiceMode; }) ? V.practiceMode : 'quiz';
+    var meta = PRACTICE_MODES.find(function (m) { return m.id === mode; });
+    var available = S.decks.filter(function (d) { return d.cards.length; });
+    var selected = available.filter(function (d) { return SEL.has(d.id); });
+    var allSelected = available.length > 0 && selected.length === available.length;
+    V.practiceOptions = V.practiceOptions || {};
+    var options = V.practiceOptions[mode] || (V.practiceOptions[mode] = { skip: false, shuffle: !!S.settings.shuffle, minutes: '30', limit: mode === 'exam' ? 20 : 0 });
+    var all = allCardItems(), mixed = !!V.practiceMixed;
+    var items = mixed ? all : all.filter(function (item) { return SEL.has(item.deckId); });
+    var fixed = mode === 'challenge' || (mixed && mode !== 'exam');
+    if (mixed && mode === 'exam') {
+      var keys = new Set();
+      items = dueReviewItems(all, Date.now()).concat(StudyLogic.weakSpots(all, 10)).filter(function (item) {
+        var key = JSON.stringify([item.deckId, item.card.id]);
+        if (keys.has(key)) return false;
+        keys.add(key); return true;
+      });
+    } else if (fixed) {
+      items = MobileStudy.selectChallengeItems(dueReviewItems(items, Date.now()), StudyLogic.weakSpots(items, 10), items, function (item) { return isMastered(item.deckId, item.card.id); }, 10);
     }
-    var startText = mode === 'challenge' ? 'Start challenge'
-      : mode === 'exam' ? 'Set up timed exam'
-        : mixedSelected ? (mode === 'flash' ? 'Start mixed flashcards' : 'Start mixed quiz')
-          : mode === 'flash' ? 'Set up flashcards' : 'Set up quiz';
-    var startHint = coverageReady
-      ? modeTitle + ' selected · ' + coverageLabel + ' · ' + questionSummary
-      : mixedSelected
-        ? (mode === 'exam'
-          ? 'Answer some questions first so a mixed exam has due or weak questions.'
-          : 'No questions are available in this mixed set yet.')
-        : selectedDecks.length
-          ? 'This selection has no questions yet. Choose another lesson or Mixed practice.'
-          : 'Choose a lesson, All lessons, or Mixed practice before continuing.';
-    var modeTiles = [
-      { id: 'challenge', title: 'Challenge', description: 'Fixed round from due, weak and new cards', icon: 'practice-challenge' },
-      { id: 'exam', title: 'Timed exam', description: 'Choose question count and time', icon: 'practice-exam' },
-      { id: 'quiz', title: 'Quiz', description: 'Choose a question limit; review as you go', icon: 'practice-quiz' },
-      { id: 'flash', title: 'Flashcards', description: 'Recall answers at your own pace', icon: 'practice-flash' }
-    ].map(function (item) {
-      var selected = mode === item.id;
-      return '<button type="button" class="practice-mode-tile' + (selected ? ' is-selected' : '') + '" data-act="practice-mode" data-mode="' + item.id + '" aria-pressed="' + selected + '">' +
-        '<span class="practice-mode-icon" aria-hidden="true">' + getStepIconSvg(item.icon) + '</span>' +
-        '<span class="practice-mode-copy"><strong>' + item.title + '</strong><small>' + item.description + '</small></span>' +
-        (selected ? '<span class="practice-mode-check" aria-hidden="true">✓</span>' : '') +
-      '</button>';
+    if (!fixed && mode !== 'exam' && options.skip) items = items.filter(function (item) { return !isMastered(item.deckId, item.card.id); });
+    var count = items.length;
+    var choices = mode === 'exam' ? [10, 20, 30, 60].filter(function (n) { return n <= count; })
+      : (count <= 10 ? (count >= 6 ? [5] : []) : [10, 20, 30, 50].filter(function (n) { return n < count; }));
+    if (count && choices.indexOf(options.limit) < 0 && options.limit !== 0) options.limit = mode === 'exam' ? (choices.indexOf(20) >= 0 ? 20 : choices[0] || 0) : 0;
+    var minutes = Number(options.minutes), validTime = Number.isInteger(minutes) && minutes >= 1 && minutes <= 180;
+    var size = !fixed && mode !== 'flash' && options.limit ? Math.min(options.limit, count) : count;
+    var label = mixed ? 'Mixed practice' : allSelected ? 'All lessons' : selected.map(practiceLessonLabel).join(', ') || 'No lessons selected';
+    var coverage = mixed ? 'Mixed review' : allSelected ? 'All lessons' : plural(selected.length, 'lesson');
+    var summary = coverage + ' · ' + plural(size, mode === 'flash' ? 'card' : 'question') + (mode === 'exam' ? ' · ' + (validTime ? minutes + ' min' : 'set time') : fixed ? ' · quick round' : ' · no timer');
+    var hint = !count ? mixed && mode === 'exam' ? 'No due or weak questions available yet. Answer some questions first, or choose lessons.' : options.skip ? 'No unmastered cards in this selection. Change lessons or turn off Skip mastered.' : 'Choose a lesson, All lessons, or Mixed practice before starting.' : '';
+    return { mode: mode, meta: meta, options: options, available: available, selected: selected, allSelected: allSelected, mixed: mixed, fixed: fixed, items: items, count: count, size: size, choices: choices, minutes: minutes, validTime: validTime, ready: count > 0 && (mode !== 'exam' || validTime), label: label, summary: summary, hint: hint };
+  }
+  function practiceCountOptions(p) {
+    return '<option value="0"' + (!p.options.limit ? ' selected' : '') + '>All ' + p.count + '</option>' + p.choices.map(function (n) {
+      return '<option value="' + n + '"' + (p.options.limit === n ? ' selected' : '') + '>' + n + '</option>';
     }).join('');
-    var deckTiles = deckLabels.map(function (entry) {
-      var d = entry.deck;
-      var section = entry.section;
-      var mastered = d.cards.filter(function (card) { return isMastered(d.id, card.id); }).length;
-      var pct = d.cards.length ? Math.round(100 * mastered / d.cards.length) : 0;
-      var selected = SEL.has(d.id);
-      var accessibleName = entry.isLesson
-        ? 'Lesson ' + section + ', ' + entry.topic
-        : 'Custom deck, ' + d.title;
-      return '<button type="button" class="practice-cover-tile deck-grad-' + (((section - 1) % 12) + 1) + (selected ? ' is-selected' : '') + '" data-act="practice-cover" data-id="' + esc(d.id) + '" aria-pressed="' + selected + '" aria-label="' + esc(accessibleName) + ', ' + d.cards.length + ' cards, ' + pct + ' percent mastered">' +
-        '<span class="practice-cover-title">' + (entry.isLesson ? 'Lesson ' + section + ' · ' + esc(entry.topic) : 'Custom deck · ' + esc(d.title)) + '</span>' +
-        '<span class="practice-cover-stats">' + d.cards.length + ' cards · ' + pct + '%</span>' +
-        (selected ? '<span class="practice-cover-check" aria-hidden="true">✓</span>' : '') +
-      '</button>';
-    }).join('');
-    var selectionHelp = multi
-      ? 'Choose any number of lessons. Switching to one lesson keeps the most recently selected.'
-      : 'Choosing a lesson replaces the previous lesson. All lessons and Mixed practice remain available.';
-    return '<section class="practice-selection-view" aria-labelledby="practice-title">' +
-      '<header class="view-header practice-view-header">' +
-        '<h1 id="practice-title">Practice</h1>' +
-        '<p class="view-sub">Pick how you want to practice, then choose what to cover.</p>' +
-      '</header>' +
-      '<section class="practice-choice-section practice-mode-section" aria-labelledby="practice-mode-title">' +
-        '<div class="practice-section-heading">' +
-          '<span class="practice-section-number" aria-hidden="true">01</span>' +
-          '<div><h2 id="practice-mode-title">Choose a practice mode</h2><p>One mode for this session.</p></div>' +
-        '</div>' +
-        '<div class="practice-mode-grid" role="group" aria-label="Choose one practice mode">' + modeTiles + '</div>' +
-      '</section>' +
-      '<section class="practice-choice-section practice-cover-section" aria-labelledby="practice-cover-title">' +
-        '<div class="practice-section-heading practice-cover-heading">' +
-          '<span class="practice-section-number" aria-hidden="true">02</span>' +
-          '<div class="practice-cover-heading-copy"><h2 id="practice-cover-title">Choose coverage</h2><p>Pick one lesson, several, all, or a mixed set.</p></div>' +
-          '<button type="button" class="practice-multi-toggle' + (multi ? ' is-on' : '') + '" data-act="practice-multi" aria-label="Allow selecting multiple lessons" aria-pressed="' + multi + '" aria-describedby="practice-selection-help">' +
-            '<span>Select several</span><i aria-hidden="true"></i>' +
-          '</button>' +
-        '</div>' +
-        '<p class="practice-selection-help" id="practice-selection-help">' + selectionHelp + '</p>' +
-        '<div class="practice-cover-specials" role="group" aria-label="Whole-library practice choices">' +
-          '<button type="button" class="practice-cover-tile cover-all' + (allSelected ? ' is-selected' : '') + '" data-act="practice-cover" data-id="__all__" aria-pressed="' + allSelected + '" aria-label="All lessons, ' + totalCards + ' cards">' +
-            '<span class="practice-cover-title">All lessons</span><span class="practice-cover-stats">' + totalCards + ' cards</span>' + (allSelected ? '<span class="practice-cover-check" aria-hidden="true">✓</span>' : '') +
-          '</button>' +
-          '<button type="button" class="practice-cover-tile cover-mixed' + (mixedSelected ? ' is-selected' : '') + '" data-act="practice-cover" data-id="__mixed__" aria-pressed="' + mixedSelected + '" aria-label="Mixed practice, ' + esc(mixedDescription) + '">' +
-            '<span class="practice-cover-title">Mixed practice</span><span class="practice-cover-stats">' + esc(mixedDescription) + '</span>' + (mixedSelected ? '<span class="practice-cover-check" aria-hidden="true">✓</span>' : '') +
-          '</button>' +
-        '</div>' +
-        '<div class="practice-cover-grid" role="group" aria-label="Lessons to cover">' +
-          deckTiles +
-        '</div>' +
-      '</section>' +
-      '<aside class="practice-session-summary" aria-labelledby="practice-summary-title">' +
-        '<div class="practice-summary-copy">' +
-          '<h2 id="practice-summary-title">Session summary</h2>' +
-          '<dl class="practice-summary-details">' +
-            '<div><dt>Mode</dt><dd>' + modeTitle + '</dd></div>' +
-            '<div><dt>Coverage</dt><dd>' + esc(coverageLabel) + '</dd></div>' +
-            '<div><dt>Questions</dt><dd>' + esc(questionSummary) + '</dd></div>' +
-          '</dl>' +
-          '<p class="practice-start-hint" role="status" aria-live="polite" aria-atomic="true">' + esc(startHint) + '</p>' +
-        '</div>' +
-        '<button type="button" class="btn primary practice-start-button" data-act="practice-start" data-mode="' + mode + '"' + (coverageReady ? '' : ' disabled') + '>' + startText + '</button>' +
-      '</aside>' +
-    '</section>';
+  }
+  function practiceSelectedCard(d) {
+    var parsed = MobileStudy.parseChapterTitle(d.title), index = S.decks.indexOf(d);
+    return '<li class="builder-selected-card deck-grad-' + (((parsed.sectionNum || index + 1) - 1) % 12 + 1) + '"><span class="builder-icon">' + studyIcon('file-text') + '</span><strong>' + esc(practiceLessonLabel(d)) + '</strong><span class="builder-check">' + studyIcon('check-circle') + '<span class="sr-only">Selected</span></span></li>';
+  }
+  views.practice = function () {
+    var p = practiceSelection();
+    var saved = S.pausedSession;
+    var selectedCards = p.mixed || p.allSelected
+      ? '<li class="builder-selected-card"><span class="builder-icon">' + studyIcon(p.mixed ? 'target' : 'list') + '</span><div><strong>' + (p.mixed ? 'Mixed practice' : 'All lessons') + '</strong><small>' + (p.mixed ? p.mode === 'exam' ? 'Due and weak questions' : 'Due, missed and new questions' : plural(p.selected.length, 'lesson')) + '</small></div><span class="builder-check">' + studyIcon('check-circle') + '<span class="sr-only">Selected</span></span></li>'
+      : p.selected.slice(0, 2).map(practiceSelectedCard).join('');
+    var more = !p.mixed && !p.allSelected && p.selected.length > 2 ? '<details class="builder-selected-more"><summary>' + (p.selected.length - 2) + ' more selected lessons</summary><ul class="builder-selected-list">' + p.selected.slice(2).map(practiceSelectedCard).join('') + '</ul></details>' : '';
+    var settings = p.fixed ? '<p class="builder-round-note">A fixed round of up to 10 ' + (p.mode === 'flash' ? 'cards' : 'questions') + ', prioritising due, missed and new material.</p>'
+      : '<div class="builder-settings-grid">' + (p.mode !== 'flash' ? '<label class="field"><span>Question count</span><select id="practice-count">' + practiceCountOptions(p) + '</select></label>' : '<label class="check builder-shuffle"><input id="practice-shuffle" type="checkbox"' + (p.options.shuffle ? ' checked' : '') + '> Shuffle cards</label>') +
+        (p.mode === 'exam' ? '<label class="field"><span>Time limit <span class="sr-only">in minutes</span></span><span class="builder-minutes"><input id="practice-minutes" type="number" min="1" max="180" step="1" value="' + esc(p.options.minutes) + '" aria-describedby="practice-time-error" aria-invalid="' + !p.validTime + '"><span aria-hidden="true">min</span></span></label>' : '') + '</div>' +
+        (p.mode === 'exam' ? '<p class="builder-time-error" id="practice-time-error"' + (p.validTime ? ' hidden' : '') + '>Enter a whole number from 1 to 180 minutes.</p>' : '<details class="builder-more-options" id="practice-more"' + (V.practiceMore ? ' open' : '') + '><summary>More options</summary><label class="check"><input id="practice-skip" type="checkbox"' + (p.options.skip ? ' checked' : '') + '> Skip mastered ' + (p.mode === 'flash' ? 'cards' : 'questions') + '</label><p>Mastered cards are left out of this session.</p></details>');
+    return '<section class="practice-selection-view practice-builder" aria-labelledby="practice-title"><header class="builder-header"><h1 id="practice-title" tabindex="-1">Practice</h1><p>Build a study session.</p></header>' +
+      (saved ? '<aside class="builder-resume">' + studyIcon('file-text') + '<span>Unfinished ' + esc({ flash: 'flashcards', quiz: 'quiz', exam: 'exam' }[saved.name] || 'study') + ' · ' + esc(saved.ids && saved.ids.length === 1 && deck(saved.ids[0]) ? MobileStudy.parseChapterTitle(deck(saved.ids[0]).title).topic : 'Saved session') + '</span><button type="button" data-act="resume-study" aria-label="Resume ' + esc(sessionScopeLabel(saved)) + '">Resume</button></aside>' : '') +
+      '<div class="builder-mode"><span class="builder-icon">' + studyIcon(p.meta.icon) + '</span><strong>' + p.meta.title + '</strong><button type="button" id="practice-change-mode" data-act="practice-choose-mode" aria-label="Change practice mode">Change</button></div>' +
+      '<div class="builder-body"><section class="builder-coverage" aria-labelledby="practice-coverage-title"><div class="builder-section-heading"><h2 id="practice-coverage-title">Coverage</h2><button type="button" id="practice-change-lessons" data-act="practice-choose-lessons">Change lessons</button></div><p class="builder-availability">' + plural(p.count, p.mode === 'flash' ? 'card' : 'question') + ' available' + (p.options.skip && !p.fixed && p.mode !== 'exam' ? ' after skipping mastered' : '') + '</p>' +
+      (selectedCards ? '<ul class="builder-selected-list" aria-label="Selected coverage">' + selectedCards + '</ul>' + more : '<div class="builder-empty"><p>' + (p.available.length ? 'Choose what you want to practise.' : 'No study cards yet. Add a deck from Journey to begin.') + '</p><button type="button" class="btn" data-act="practice-choose-lessons"' + (p.available.length ? '' : ' disabled') + '>Choose lessons</button></div>') + '</section>' +
+      '<section class="builder-settings" aria-labelledby="practice-settings-title"><h2 id="practice-settings-title">Session settings</h2>' + settings + '</section></div>' +
+      '<footer class="builder-footer"><p id="practice-session-summary" role="status" aria-live="polite" aria-atomic="true">' + esc(p.summary) + '</p><p class="builder-start-hint" id="practice-start-hint"' + (p.hint ? '' : ' hidden') + '>' + esc(p.hint) + '</p><button type="button" class="btn primary" data-act="practice-start" aria-describedby="practice-session-summary practice-start-hint"' + (p.ready ? '' : ' disabled') + '>Start ' + (p.mode === 'exam' ? 'exam' : p.mode === 'flash' ? 'flashcards' : p.mode) + '</button></footer></section>';
   };
+  function openPracticeModeChooser() {
+    var p = practiceSelection();
+    openModal('<div class="scrim" data-act="close"></div><section class="sheet practice-builder-sheet" role="dialog" aria-modal="true" aria-labelledby="builder-mode-title"><header><h2 id="builder-mode-title">Choose a mode</h2><button type="button" class="btn" data-act="close">Cancel</button></header><div class="builder-mode-choices">' + PRACTICE_MODES.map(function (m) {
+      return '<button type="button" class="builder-mode-choice" data-act="practice-mode" data-mode="' + m.id + '" aria-pressed="' + (p.mode === m.id) + '"><span class="builder-icon">' + studyIcon(m.icon) + '</span><span><strong>' + m.title + '</strong><small>' + m.description + '</small></span>' + (p.mode === m.id ? studyIcon('check-circle') : '') + '</button>';
+    }).join('') + '</div></section>', { focusSelector: '[data-act="practice-mode"][aria-pressed="true"]' });
+  }
+  function openPracticeCoverage(focusSelector, preserve) {
+    var previousSheet = preserve && modal.querySelector('.builder-coverage-sheet');
+    var previousScroll = previousSheet ? previousSheet.scrollTop : 0;
+    if (!V.practiceCoverage) V.practiceCoverage = { ids: Array.from(SEL), mixed: !!V.practiceMixed, multi: V.practiceMulti !== false };
+    var draft = V.practiceCoverage, ids = draft.ids;
+    var available = S.decks.filter(function (d) { return d.cards.length; });
+    var every = available.length > 0 && available.every(function (d) { return ids.indexOf(d.id) >= 0; });
+    var unit = V.practiceMode === 'flash' ? 'card' : 'question';
+    openModal('<div class="scrim" data-act="close"></div><section class="sheet practice-builder-sheet builder-coverage-sheet" role="dialog" aria-modal="true" aria-labelledby="builder-coverage-title"><header><h2 id="builder-coverage-title">Choose lessons</h2><button type="button" class="btn" data-act="close">Cancel</button></header><p>Choose one lesson, several, all, or a mixed review.</p><label class="check builder-multi"><input type="checkbox" id="practice-coverage-multi"' + (draft.multi ? ' checked' : '') + '> Select several lessons</label><div class="builder-scope-choices"><button type="button" class="btn" data-act="practice-draft-scope" data-id="all" aria-pressed="' + every + '"' + (available.length ? '' : ' disabled') + '>All lessons</button><button type="button" class="btn" data-act="practice-draft-scope" data-id="mixed" aria-pressed="' + draft.mixed + '"' + (available.length ? '' : ' disabled') + '>Mixed practice</button></div><div class="builder-lesson-options">' + S.decks.map(function (d) {
+      var checked = !draft.mixed && ids.indexOf(d.id) >= 0 && (draft.multi || ids.length === 1);
+      return '<label class="builder-lesson-option' + (!d.cards.length ? ' is-unavailable' : '') + '"><input type="' + (draft.multi ? 'checkbox' : 'radio') + '" name="practice-coverage" data-practice-lesson="' + esc(d.id) + '"' + (checked ? ' checked' : '') + (d.cards.length ? '' : ' disabled') + '><span><strong>' + esc(practiceLessonLabel(d)) + '</strong><small>' + (d.cards.length ? plural(d.cards.length, unit) : 'No cards yet') + '</small></span></label>';
+    }).join('') + (S.decks.length ? '' : '<p>No study cards yet.</p>') + '</div><footer><p role="status" aria-live="polite">' + (draft.mixed ? 'Mixed practice' : every ? 'All lessons' : plural(ids.length, 'lesson') + ' selected') + '</p><button type="button" class="btn primary" data-act="practice-use-lessons"' + (!draft.mixed && !ids.length ? ' disabled' : '') + '>Use lessons</button></footer></section>', { preserveReturnFocus: !!preserve, focusSelector: focusSelector || '#practice-coverage-multi' });
+    var currentSheet = modal.querySelector('.builder-coverage-sheet');
+    if (currentSheet && preserve) currentSheet.scrollTop = previousScroll;
+  }
+  function focusPracticeControl(id) {
+    var control = document.getElementById(id);
+    if (control && control.focus) control.focus({ preventScroll: true });
+  }
+  function openRocketPractice(mode) {
+    closeRocketMenu(); SEL.clear();
+    if (mode === 'exam') S.decks.forEach(function (d) { if (d.cards.length) SEL.add(d.id); });
+    go({ name: 'practice', practiceMode: mode, practiceMulti: false });
+    if (mode !== 'exam') { focusPracticeControl('practice-change-lessons'); openPracticeCoverage(); }
+  }
+  function startPracticeSession() {
+    var p = practiceSelection();
+    if (!p.ready) { toast(p.hint || 'Set a time limit from 1 to 180 minutes.'); return; }
+    if (p.fixed) { startChallenge(p.mixed ? null : p.selected.map(function (d) { return d.id; }), p.mode === 'flash' ? 'flash' : 'quiz', p.mixed ? 'mixed-practice' : 'challenge'); return; }
+    var opts = { unk: p.mode !== 'exam' && p.options.skip, limit: p.mode === 'flash' ? 0 : p.options.limit, shuf: p.mode !== 'flash' || p.options.shuffle, videoId: null, studySource: 'chapter' };
+    if (p.mode === 'exam') { opts.duration = p.minutes * 60000; opts.saveBest = false; }
+    begin(p.mode, p.mode === 'exam' || !opts.shuf ? p.items : shuffle(p.items), opts, p.mixed ? deckIdsFor(p.items) : p.selected.map(function (d) { return d.id; }));
+  }
+
 
   views.progress = function () {
     var totalCards = S.decks.reduce(function (n, d) { return n + d.cards.length; }, 0);
@@ -3881,12 +3831,10 @@
 
   /* ---------- render ---------- */
   function render(keep) {
+    var builderFocusId = keep && V.name === 'practice' && document.activeElement ? document.activeElement.id : '';
     var pickerTrigger = keep && V.name === 'picker' && document.activeElement;
     var pickerFocus = pickerTrigger && pickerTrigger.getAttribute && /^picker-(multi|cover)$/.test(pickerTrigger.getAttribute('data-act'))
       ? { action: pickerTrigger.getAttribute('data-act'), id: pickerTrigger.getAttribute('data-id') } : null;
-    var practiceTrigger = keep && V.name === 'practice' && document.activeElement;
-    var practiceFocus = practiceTrigger && practiceTrigger.getAttribute && /^practice-(mode|multi|cover)$/.test(practiceTrigger.getAttribute('data-act'))
-      ? { action: practiceTrigger.getAttribute('data-act'), id: practiceTrigger.getAttribute('data-id'), mode: practiceTrigger.getAttribute('data-mode') } : null;
     var videoNavigationFocus = keep && V.name === 'lesson-video' && document.activeElement && document.activeElement.getAttribute
       ? document.activeElement.getAttribute('data-video-nav') : '';
     closeBiblePreview(false);
@@ -3946,6 +3894,7 @@
       }
     }
     if (!keep) window.scrollTo(0, 0);
+    if (V.name === 'practice') focusPracticeControl(keep ? builderFocusId : 'practice-title');
     if (V.name === 'flash') {
       var f = app.querySelector('.flip-cue-button, button.flip[data-act="flip"]');
       if (f) f.focus();
@@ -3977,19 +3926,15 @@
       });
       if (pickerReplacement && !pickerReplacement.disabled) pickerReplacement.focus({ preventScroll: true });
     }
-    if (practiceFocus) {
-      var practiceReplacement = Array.from(app.querySelectorAll('.practice-selection-view button[data-act]')).find(function (button) {
-        return button.getAttribute('data-act') === practiceFocus.action && button.getAttribute('data-id') === practiceFocus.id && button.getAttribute('data-mode') === practiceFocus.mode;
-      });
-      if (practiceReplacement) practiceReplacement.focus({ preventScroll: true });
-    }
+
   }
 
   function viewToHash(v) {
     if (!v || !v.name || v.name === 'home') return '#/';
     switch (v.name) {
-      case 'journey':
       case 'practice':
+        return '#/practice' + (/^(flash|exam|challenge)$/.test(v.practiceMode || '') ? '?mode=' + v.practiceMode : '');
+      case 'journey':
       case 'progress':
       case 'settings':
       case 'import':
@@ -4059,7 +4004,7 @@
       case 'journey':
         return { name: 'journey' };
       case 'practice':
-        return { name: 'practice' };
+        return /^(flash|exam|challenge)$/.test(query.mode || '') ? { name: 'practice', practiceMode: query.mode } : { name: 'practice' };
       case 'progress':
       case 'stats':
         return { name: 'progress' };
@@ -4152,6 +4097,7 @@
   }
 
   function go(v, replace) {
+    if (V.name === 'practice' && modal.querySelector('.practice-builder-sheet')) closeModal();
     checkpointPlayback(true);
     if (V.name === 'exam' && v.name !== 'exam') stopExamTimer();
     rocketMenuOpen = false;
@@ -4175,6 +4121,7 @@
     if (normalizeHash(currentHash) === normalizeHash(currentViewHash) && !(e && e.state && Number.isFinite(e.state.videoTime) && e.state.videoTime !== V.videoTime)) {
       return;
     }
+    if (V.name === 'practice' && modal.querySelector('.practice-builder-sheet')) closeModal();
     if (isStudySession(V.name)) {
       if (V.name === 'exam') stopExamTimer();
       saveActiveSession();
@@ -5147,10 +5094,10 @@
       case 'theme': S.settings.theme = { auto: 'light', light: 'dark', dark: 'auto' }[S.settings.theme]; applyTheme(); save(); render(true); break;
       case 'toggle-rocket': toggleRocketMenu(t); break;
       case 'close-rocket': closeRocketMenu(); break;
-      case 'rocket-flash': closeRocketMenu(); SEL.clear(); go({ name: 'picker', mode: 'flash', from: V.name, pickerMulti: false, pickerMixed: false }); break;
-      case 'rocket-quiz': closeRocketMenu(); SEL.clear(); go({ name: 'picker', mode: 'quiz', from: V.name, pickerMulti: false, pickerMixed: false }); break;
+      case 'rocket-flash': openRocketPractice('flash'); break;
+      case 'rocket-quiz': openRocketPractice('quiz'); break;
       case 'rocket-challenge': closeRocketMenu(); startChallenge(); break;
-      case 'rocket-exam': closeRocketMenu(); setupExam(); break;
+      case 'rocket-exam': openRocketPractice('exam'); break;
       case 'close-picker': closeLessonPicker(); break;
       case 'setup': setup(t.dataset.mode, t.dataset.id, t.dataset.videoId); break;
       case 'picker-multi':
@@ -5186,42 +5133,29 @@
         break;
       case 'practice-mode':
         V.practiceMode = t.dataset.mode;
+        if (V.practiceMode === 'challenge' && !SEL.size && !V.practiceMixed) S.decks.forEach(function (d) { if (d.cards.length) SEL.add(d.id); });
+        closeModal();
+        syncHashWithView(V, true);
         render(true);
+        focusPracticeControl('practice-change-mode');
         break;
-      case 'practice-multi':
-        V.practiceMulti = V.practiceMulti === false;
-        if (!V.practiceMulti && SEL.size > 1) SEL = new Set([Array.from(SEL).pop()]);
-        render(true);
+      case 'practice-choose-mode': openPracticeModeChooser(); break;
+      case 'practice-choose-lessons': V.practiceCoverage = null; openPracticeCoverage(); break;
+      case 'practice-draft-scope':
+        if (!V.practiceCoverage) break;
+        V.practiceCoverage.mixed = t.dataset.id === 'mixed';
+        V.practiceCoverage.ids = t.dataset.id === 'all' ? S.decks.filter(function (d) { return d.cards.length; }).map(function (d) { return d.id; }) : [];
+        openPracticeCoverage('[data-act="practice-draft-scope"][data-id="' + t.dataset.id + '"]', true);
         break;
-      case 'practice-cover':
-        var coverId = t.dataset.id;
-        if (coverId === '__mixed__') {
-          V.practiceMixed = !V.practiceMixed;
-          if (V.practiceMixed) SEL.clear();
-        } else if (coverId === '__all__') {
-          V.practiceMixed = false;
-          var selectedEveryDeck = S.decks.length > 0 && S.decks.every(function (item) { return SEL.has(item.id); });
-          SEL = selectedEveryDeck ? new Set() : new Set(S.decks.map(function (item) { return item.id; }));
-        } else {
-          V.practiceMixed = false;
-          if (V.practiceMulti === false && !SEL.has(coverId)) SEL.clear();
-          if (SEL.has(coverId)) SEL.delete(coverId); else SEL.add(coverId);
-        }
-        render(true);
+      case 'practice-use-lessons':
+        if (!V.practiceCoverage) break;
+        SEL = new Set(V.practiceCoverage.ids);
+        V.practiceMixed = V.practiceCoverage.mixed;
+        V.practiceMulti = V.practiceCoverage.multi;
+        V.practiceCoverage = null;
+        closeModal(); render(true); focusPracticeControl('practice-change-lessons');
         break;
-      case 'practice-start':
-        var practiceMode = t.dataset.mode || V.practiceMode || 'quiz';
-        var practiceIds = Array.from(SEL);
-        if (practiceMode === 'exam') {
-          if (V.practiceMixed) setupExam(null, true);
-          else if (practiceIds.length) setupExam(practiceIds, false);
-          else toast('Choose one or more lessons to cover.');
-        }
-        else if (practiceMode === 'challenge') startChallenge(practiceIds.length ? practiceIds : null);
-        else if (V.practiceMixed) startChallenge(null, practiceMode, 'mixed-practice');
-        else if (!practiceIds.length) toast('Choose one or more lessons to cover.');
-        else setup(practiceMode, '*');
-        break;
+      case 'practice-start': startPracticeSession(); break;
       case 'due': startDue(); break;
       case 'daily-study': startDailyStudy(); break;
       case 'resume-study': resumeStudySession(); break;
@@ -5416,7 +5350,30 @@
 
   document.addEventListener('change', function (e) {
     var t = e.target;
-    if (t.id === 'onboarding-lesson' || (t.dataset && 'onboardingSize' in t.dataset)) { updateOnboardingChoice(t); }
+    if ((t.id === 'practice-count' || t.id === 'practice-shuffle' || t.id === 'practice-skip') && V.name === 'practice') {
+      var builderOptions = practiceSelection().options;
+      if (t.id === 'practice-count') builderOptions.limit = Number(t.value);
+      if (t.id === 'practice-shuffle') builderOptions.shuffle = t.checked;
+      if (t.id === 'practice-skip') builderOptions.skip = t.checked;
+      render(true);
+    }
+    else if (t.id === 'practice-coverage-multi' && V.name === 'practice' && V.practiceCoverage) {
+      V.practiceCoverage.multi = t.checked;
+      if (!t.checked && V.practiceCoverage.ids.length > 1) V.practiceCoverage.ids = [V.practiceCoverage.ids[V.practiceCoverage.ids.length - 1]];
+      openPracticeCoverage('#practice-coverage-multi', true);
+    }
+    else if (t.dataset && t.dataset.practiceLesson && V.name === 'practice' && V.practiceCoverage) {
+      var coverageDraft = V.practiceCoverage, selectedId = t.dataset.practiceLesson;
+      var selectedLesson = deck(selectedId);
+      if (!selectedLesson || !selectedLesson.cards.length) return;
+      coverageDraft.mixed = false;
+      coverageDraft.ids = coverageDraft.multi ? coverageDraft.ids.filter(function (id) { return id !== selectedId; }) : [];
+      if (t.checked) coverageDraft.ids.push(selectedId);
+      openPracticeCoverage(null, true);
+      var changedLesson = Array.from(modal.querySelectorAll('[data-practice-lesson]')).find(function (input) { return input.dataset.practiceLesson === selectedId; });
+      if (changedLesson) changedLesson.focus({ preventScroll: true });
+    }
+    else if (t.id === 'onboarding-lesson' || (t.dataset && 'onboardingSize' in t.dataset)) { updateOnboardingChoice(t); }
     else if (t.dataset && t.dataset.bibleVersion === 'default') {
       t.dataset.currentVersion = t.value;
       S.settings.bibleVersion = validBibleVersion(t.value);
@@ -5447,7 +5404,15 @@
     if (e.target.matches && e.target.matches('[data-bible-version]')) loadBibleVersions();
   });
   document.addEventListener('input', function (e) {
-    if (e.target.id === 'account-password') {
+    if (e.target.id === 'practice-minutes' && V.name === 'practice') {
+      practiceSelection().options.minutes = e.target.value;
+      var builderState = practiceSelection();
+      e.target.setAttribute('aria-invalid', String(!builderState.validTime));
+      document.getElementById('practice-time-error').hidden = builderState.validTime;
+      document.getElementById('practice-session-summary').textContent = builderState.summary;
+      var builderStart = app.querySelector('[data-act="practice-start"]');
+      if (builderStart) builderStart.disabled = !builderState.ready;
+    } else if (e.target.id === 'account-password') {
       e.target.removeAttribute('aria-invalid');
     } else if (e.target.id === 'lesson-transcript-search') {
       var transcriptDetails = e.target.closest('.lesson-transcript');
@@ -5473,6 +5438,7 @@
     }
   });
   document.addEventListener('toggle', function (e) {
+    if (e.target.id === 'practice-more' && V.name === 'practice') { V.practiceMore = e.target.open; return; }
     var details = e.target && e.target.matches && e.target.matches('.lesson-transcript') ? e.target : null;
     if (!details || !details.open || details.dataset.loading === 'true' || details.dataset.loaded === 'true') return;
     details.dataset.loading = 'true';

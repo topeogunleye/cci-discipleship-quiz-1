@@ -637,3 +637,51 @@ final result: passed for the selected local design and the scoped checks below
 - Lesson order, existing destinations and study/practice actions remain. Storage, migrations, completion/marking, ownership, auth, saved-session guards, onboarding and playback logic are unchanged. Existing regressions covering those areas passed. Original learner tabs and authenticated sessions were not used or reset; isolated previews expose guest access only.
 - No axe scan, screen-reader session, physical touch/native build test, authenticated account-switching session or new live offline/network-loss exercise was performed. Reduced-motion rules disable the added card/bar transitions. Existing offline and ownership tests passed, but this is not an end-to-end conformance or native-device certification.
 - Final scoped visual comparison: no actionable P0/P1/P2 issues remain. The softer neutral treatment, small recoloured illustrations, explicit states and larger controls are intentional differences from the historical reference. User approval of the local result remains required before release.
+
+## Shared Practice builder — selected option 1 (2026-11-30)
+
+**final result: passed**
+
+### Visual truth, version and evidence
+
+- Selected truth is the **first displayed** ideation result, the compact single-page builder: `C:/Users/topeo/.codex/generated_images/01a1dfae-20cf-7502-99f7-41a2380f76cd/exec-3572acd2-4657-43fd-994f-3c2ae586f22a.png`. It was opened before implementation. No other option governed this build.
+- Starting checkout was clean `main` at `75772f0`. Work is isolated on `codex/shared-practice-builder`; no commit, push, merge or deployment was performed. Source, generated web assets and PWA v128 are prepared locally.
+- Artifact directory: `C:/Users/topeo/.codex/visualizations/2026/11/15/01a1dfae-20cf-7502-99f7-41a2380f76cd/shared-practice-builder/`.
+- Baseline: `before-390.jpg`, served from an untouched copy of the starting `dist` at port 8044. It shows fresh, unselected Practice. Final: `after-390.jpg`, served from the local build at port 8045, showing a real disposable guest's unfinished quiz, two selected lessons, Timed exam, 185 available questions, 20 selected questions and 30 minutes. `before-after.png` labels these different selection states; it is not a pixel-difference score.
+- Full matched reference/implementation comparison: `comparison-final.png`; focused coverage/settings comparison: `comparison-details.png`. Both were opened together and inspected after fixes. `comparison-iteration-1.png` records the first comparison.
+- Reference raster: 851×1847, representing approximately 390×844 CSS px. Final 390×844 browser override captured 375×812 raster pixels in this host. The comparison scales each complete image to 390×844 without cropping. Browser scrollbar and JPEG/host scaling are visible environmental differences, not source assets. This is a visual comparison, not a numerical pixel-fidelity claim.
+- Other light captures: `after-320.jpg` (320×844 CSS; 305×804 raster), `after-768.jpg` (768×1024 CSS; 753×1004 raster), `after-1024.jpg` (1024×768 CSS/raster), `after-1440.jpg` (1440×1000 CSS/raster). `responsive-evidence.png` groups the inspected captures. Dark samples: `dark-390.jpg`, `dark-1440.jpg`; final-row access: `coverage-last-lesson-dark-390.jpg`. Short landscape: `landscape-844x390.jpg`.
+
+### Findings resolved and comparison history
+
+1. **[P1] Selected lesson text inherited white chapter text.** The first matched comparison showed blank-looking selected cards on white surfaces. Scoped `.builder-selected-card` foreground to `var(--ink)`. The final full-view and detail comparisons show both lesson names clearly.
+2. **[P2] Coverage dialog exceeded the viewport.** Early geometry showed a roughly 1510px-high sheet extending above the phone. Bounded and scrolled only the builder sheet, preserved scroll/focus across selection updates, and retained footer clearance. The final phone sheet measured y=32, height=740 at 390×844. Lesson 12 ended at y≈630, above its footer at y≈646; it was selectable by keyboard. No learner preferences or progress were reset.
+3. **[P2] Desktop builder stretched too wide.** Initial 1440px capture showed a 1160px form. Scoped the width rule to `.desktop-main > .practice-builder`; final measured maximum and width are 920px. Final desktop capture shows coverage/settings columns with a bounded action row.
+4. **[P2] Sticky actions could cover settings on short landscape screens.** At 844×390 the original sticky footer occupied the settings area. At heights ≤640px both builder and chooser footers now remain in document flow; the modal uses the available height. The final live test measured `position: static`, no horizontal overflow, and keyboard access through time input to Start. At 390×844 the action footer remains sticky, matching the chosen direction.
+5. Repeated same-state comparison after the visual corrections found no further actionable P0/P1/P2 issues. Final source/build consistency checks passed for JavaScript, CSS and service worker. No new raster assets were needed.
+
+### Fidelity surfaces and intentional adaptations
+
+- **Typography:** uses the existing CCI system-ui stack. 32px page title, 21px section headings, 16px selected lesson names, readable supporting text; long titles wrap. The source's labels and hierarchy are retained. A visible heading outline in the final capture records keyboard focus after route arrival and is intentional.
+- **Spacing/layout:** compact mode row, selected-coverage rows, inline settings and one primary Start action follow option 1. Coverage opens a cancellable chooser rather than another permanent grid. Existing 44px controls take slightly more vertical space than the mock's text links. Tablet/desktop retain the existing navigation shell; short screens use scrolling footers to keep fields accessible.
+- **Colour/tokens:** existing neutral surfaces, burgundy action/selection accents, soft resume strip and chapter rails are retained. Rails use the existing chapter identity palette instead of introducing a separate blue for Lesson 1. Dark uses existing preference tokens. Measured light pairs: card text/white 17.85:1, secondary text/background 7.95:1, white/action 6.67:1. Form borders are stronger than the mock for visibility.
+- **Assets/icons:** existing licensed Feather/Heroicons files provide clock, file, list, target and selection icons. No invented illustration, inline SVG, emoji or screenshot-as-UI was introduced. Decorative images have empty alternatives; accompanying text names every action/state.
+- **Copy:** Practice, Build a study session, Coverage, Change lessons, Session settings and Start exam match the concept. Resume appears only for actual saved work. Time remains a labelled numeric field accepting 1–180 whole minutes, preserving the existing custom-time capability instead of limiting it to the mock's dropdown. Mode-specific settings and empty/mixed explanations are real, not sample content.
+
+### Interaction and regression verification
+
+- Live, isolated guest preview only. Original tabs, authenticated accounts and production data were not used. A new disposable quiz was started and paused without submitting any answer, rating or completion, to test real Resume and protection behavior.
+- Confirmed: four modes, radio single selection, checkbox multiple selection, All, Mixed, apply/cancel separation, selecting the final lesson, keyboard ArrowDown, focus restoration, More options remaining open through updates, invalid 181-minute feedback/disabled Start, correction to 30, and unavailable mixed-exam guidance.
+- Starting the prepared exam opened the real unfinished-session guard, with exact requested/saved scopes. Cancel retained the original quiz and focused Start. Resume reopened the same first question with the same choices, with no answer submitted.
+- Rocket Flashcards opens the shared builder with Flashcards preselected and its lesson chooser open; rocket scroll locking was released. Exam preselects All; Quiz preselects Quiz. Quick Challenge retains direct launch through the shared guard. Legacy picker URLs remain compatible; lesson/video-specific setup is unchanged.
+- Browser Back closed the new chooser and returned to Settings. The primary title receives focus on route arrival; settings changes retain input focus. Main controls measured ≥44px high at 320px. No horizontal overflow at the five target widths or short landscape. Final console error log was empty. Temporary viewport override was reset and the working preview was left open.
+- Full suite: **410 tests, 408 passed, 0 failed, 2 pre-existing content-lint TODOs**. Eight new builder tests cover real selection/launch/routing/rocket behavior; one additional guard test exercises every builder mode against saved work and profile loading. After the final CSS-only short-screen refinement, targeted builder/guard/PWA tests passed (54/54). Build, syntax and source/dist checks passed.
+
+### Scope, limits and remaining polish
+
+- Changed: `js/app.js` builder/render/routing/handlers; scoped `style.css`; PWA cache version; generated `dist/app/index.html`, `dist/js/app.js`, `dist/style.css`, `dist/service-worker.js`; relevant tests and this QA record. Storage schemas, authentication, progress marking, active quiz/flashcard screens, playback, onboarding and Journey were not redesigned.
+- Existing tests cover ownership, storage, offline caching and video practice. No new live offline/network-loss exercise, authenticated account-switching session, axe scan, screen-reader session, physical touch test or native iOS/Android run was performed. These checks do not establish WCAG conformance. Dark was sampled at 390px and 1440px; not every mode/theme/viewport permutation was visually inspected.
+- Draft builder configuration is temporary, as before: it does not overwrite stored preferences, and reload resets lesson selections. Real unfinished sessions persist. The isolated preview's authentication is intentionally unconfigured; use it to review guest study/setup, not protected media.
+- P3 only: exact font rasterisation, host scrollbar, minor source shadow/rail hue differences. These are documented adaptations/environmental differences; no P0/P1/P2 remains. Local approval is still required before any release.
+
+**final result: passed**

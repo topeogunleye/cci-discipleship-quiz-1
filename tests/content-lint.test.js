@@ -531,16 +531,12 @@ test('main tabs and Devotion keep desktop navigation while study sessions use th
     assert.match(elements.app.innerHTML, /<nav class="bottom-tab-bar"/, `${tab} should retain mobile navigation markup`);
     assert.match(elements.app.innerHTML, new RegExp(`data-tab="${tab}" aria-current="page"`), `${tab} should be current`);
     if (tab === 'practice') {
-      assert.match(elements.app.innerHTML, /Pick how you want to practice, then choose what to cover\./);
-      assert.match(elements.app.innerHTML, /data-act="practice-mode" data-mode="challenge"/);
-      assert.match(elements.app.innerHTML, /data-act="practice-mode" data-mode="exam"/);
-      assert.match(elements.app.innerHTML, /data-act="practice-mode" data-mode="quiz"/);
-      assert.match(elements.app.innerHTML, /data-act="practice-mode" data-mode="flash"/);
-      assert.match(elements.app.innerHTML, /aria-label="Lessons to cover"/);
+      assert.match(elements.app.innerHTML, /Build a study session\./);
+      assert.match(elements.app.innerHTML, /id="practice-coverage-title"/);
+      assert.match(elements.app.innerHTML, /data-act="practice-choose-mode"/);
       assert.match(elements.app.innerHTML, /data-act="practice-start"/);
       assert.doesNotMatch(elements.app.innerHTML, /id="rocket-fab-btn"/, 'Practice already provides its own study-mode choices');
       assert.match(elements.app.innerHTML, /M12 2 4\.5 13h6/, 'Practice navigation uses the lightning icon from the desktop design');
-      assert.match(elements.app.innerHTML, /Authority &amp; Charisma/, 'Practice uses the concise Lesson 11 label from the desktop reference');
     }
   }
   // Old history entries must land in Discipleship, not an orphaned screen.
