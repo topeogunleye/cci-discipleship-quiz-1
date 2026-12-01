@@ -93,7 +93,7 @@ fs.mkdirSync(podcastDir, { recursive: true });
 // Use the source shell so this edition only loads its own curriculum.
 let podcastHtml = read('index.html')
   .replace('<head>', '<head>\n<base href="../">')
-  .replace(/<meta name="description"[^>]+>/, '<meta name="description" content="Study Stephanie Ike Okafor’s Plug Podcast with episode quizzes and flashcards.">')
+  .replace(/<meta name="description"[^>]+>/, '<meta name="description" content="Study Apostle Stephanie Ike Okafor’s Plug Podcast with episode quizzes and flashcards.">')
   .replace('<title>Disciple — Study Decks</title>', '<title>Plug Podcast — Study Quiz</title>')
   .replace('<link rel="manifest" href="manifest.webmanifest">', '')
   .replace('<script src="js/supabase.bundle.js"></script>', '');
