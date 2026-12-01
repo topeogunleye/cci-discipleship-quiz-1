@@ -3148,7 +3148,8 @@
     return url;
   }
   function renderReferenceNote(card, currentDeckId) {
-    var timestamp = card && /^\d{2}:[0-5]\d:[0-5]\d$/.test(card.ref || '') ? card.ref : '';
+    var sourceTime = podcast && card && /(?:^| — )(\d{2}:[0-5]\d:[0-5]\d)$/.exec(card.ref || '');
+    var timestamp = sourceTime ? sourceTime[1] : '';
     var episodeUrl = podcastEpisodeUrl(deck(currentDeckId), timestamp);
     if (episodeUrl) return '<p class="card-note card-ref"><a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timestamp) : 'Watch the source episode on YouTube') + '</a></p>';
     if (!card || !card.ref) return '';
