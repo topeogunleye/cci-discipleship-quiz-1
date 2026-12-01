@@ -1,10 +1,11 @@
 'use strict';
 
 const CACHE_PREFIX = 'cci-study-pwa-';
-const CACHE_NAME = CACHE_PREFIX + 'v130';
+const CACHE_NAME = CACHE_PREFIX + 'v132';
 const CORE_FILES = [
   './',
   'app/',
+  'plug-podcast/',
   'js/landing.js',
   'offline.html',
   'manifest.webmanifest',

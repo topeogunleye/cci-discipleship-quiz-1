@@ -2066,18 +2066,25 @@
   'use strict';
   var P = window.DeckParser, StudyLogic = window.StudyLogic, Storage = window.StudyStorage, MobileStudy = window.MobileStudy, ProgressSync = window.CCIProgressSync, Account = window.CCIAccount, TranscriptTools = window.CCITranscripts, LET = P.LETTERS, KEY = 'flashdecks.v1', DATA_VERSION = 14;
   var app = document.getElementById('app'), modal = document.getElementById('modal'), toastEl = document.getElementById('toast');
+  var podcastData = document.getElementById('plug-podcast-data');
+  var podcast = podcastData && podcastData.textContent ? JSON.parse(podcastData.textContent) : null;
+  var studyBrand = podcast ? 'Plug Podcast' : 'CCI Discipleship';
   function defaultStudyState() { return { decks: [], progress: {}, watchHistory: {}, settings: { theme: 'light', bibleVersion: 'APIBIBLE_NKJV', shuffle: false, showStreak: true, showDraftDevotionals: false }, onboarding: { completed: false, goal: 'habit', dailyMinutes: 5, sessionSize: 5, startingLessonId: null, startingTopic: 'soteriology', preferredTime: 'anytime', committed: false }, onboardingDraft: null, streak: { lastStreakDate: null }, devotions: { read: {}, saved: {}, carouselHiddenOn: null }, completedToday: {}, cloudSyncDeviceId: null, seeded: false, dataVersion: 0, pausedSession: null }; }
   var S = defaultStudyState();
   var STARTER_DECKS = [], DEVOTIONALS = [], LESSON_VIDEOS = [];
   var activeBiblePreview = null, biblePreviewCloseTimer = null, biblePreviewSequence = 0, biblePreviewRequestSequence = 0, biblePreviewRequest = null, suppressBiblePreviewFocus = null, suppressBiblePreviewHover = null;
   var storageOk = true, storageMessage = '', storageBackend = 'loading', preserveStorage = false, saveQueue = Promise.resolve(), activeStorageOwnerId = null, requestedStorageOwnerId = null, guestProgressForImport = null, account = Account ? Account.create() : null, accountStatus = { configured: false, user: null, videoReady: false, videoSessionVersion: 0 }, accountBootReady = false, accountMessage = '', accountEmailDraft = '', accountBusy = false, accountSwitchQueue = Promise.resolve(), cloudSyncQueue = Promise.resolve(), cloudSyncTimer = null, lessonTranscriptCache = Object.create(null), lessonTranscriptRequests = Object.create(null), lastVideoSessionVersion = 0, V = { name: 'home' }, SEL = new Set(), pendingAsk = null, returnFocus = null, homeFilter = '', examTimer = null, waitingWorker = null, updateAvailable = false, updateDeferred = false, updateApplying = false, reloadForUpdate = false, rocketMenuOpen = false, IMP = { decks: [], errors: [], warnings: [], text: '', parsed: false, backup: null };
+  if (podcast) {
+    account = null;
+    KEY = 'plug-podcast.study.v1';
+  }
   var browserLocalStorage = null, browserIndexedDB = null, animateRouteChange = false;
   var rocketScrollLock = null, rocketTriggerSelector = '#rocket-fab-btn';
   var lessonTranscriptGeneration = 0;
   try { browserLocalStorage = window.localStorage; } catch (e) {}
   if (!browserLocalStorage) { try { if (typeof localStorage !== 'undefined') browserLocalStorage = localStorage; } catch (e) {} }
   try { browserIndexedDB = window.indexedDB; } catch (e) {}
-  var storageAdapter = Storage.createStorage({ indexedDB: browserIndexedDB, localStorage: browserLocalStorage, legacyKey: KEY });
+  var storageAdapter = Storage.createStorage({ indexedDB: browserIndexedDB, localStorage: browserLocalStorage, legacyKey: KEY, databaseName: podcast ? 'plug-podcast-study-data' : undefined });
 
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var linkify = function (s) { return esc(s).replace(/https?:\/\/[^\s)]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>'; }); };
@@ -2634,6 +2641,7 @@
   }
   function loadStarterText() {
     var fallback = inlineStarterText() || (typeof window !== 'undefined' && window.CCI_STARTER_DECKS) || '';
+    if (podcast) return Promise.resolve(fallback);
     if (!window.location || window.location.protocol === 'file:' || typeof window.fetch !== 'function') return fallback ? Promise.resolve(fallback) : loadStarterFallbackScript();
 
     return window.fetch('decks/manifest.json').then(function (response) {
@@ -2822,7 +2830,7 @@
   function studyPageHeader(backDeckId, extra, desktopActions) {
     var backLabel = V.name === 'lesson-video' ? 'Back to lesson' : 'Back to Journey';
     return '<header class="concept-header">' + (backDeckId ? '<button type="button" class="concept-back" data-act="' + (V.name === 'lesson-video' ? 'lesson-video-back' : 'nav-tab') + '" data-tab="journey" data-id="' + esc(backDeckId) + '" aria-label="' + backLabel + '">' + studyIcon('chevron-left') + '<span class="concept-back-label" aria-hidden="true">' + backLabel + '</span></button>' : '') +
-      (backDeckId ? '<strong class="concept-header-brand">CCI Discipleship</strong>' : '<h1 class="concept-header-brand">CCI Discipleship</h1>') +
+      (backDeckId ? '<strong class="concept-header-brand">' + studyBrand + '</strong>' : '<h1 class="concept-header-brand">' + studyBrand + '</h1>') +
       (desktopActions || '') +
       '<details class="study-page-navigation"><summary aria-label="Open navigation">' + studyIcon('menu') + '</summary><div class="study-page-navigation-panel"><nav aria-label="Study navigation">' +
       ['home', 'journey', 'practice', 'progress', 'settings'].map(function (tab) {
@@ -3129,7 +3137,20 @@
     });
     return results;
   }
+  function podcastEpisodeUrl(d, timestamp) {
+    var videoId = podcast && d && podcast.episodes[d.title];
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '')) return '';
+    var url = 'https://www.youtube.com/watch?v=' + videoId + '&amp;list=' + podcast.playlistId;
+    if (/^\d{2}:[0-5]\d:[0-5]\d$/.test(timestamp || '')) {
+      var parts = timestamp.split(':').map(Number);
+      url += '&amp;t=' + (parts[0] * 3600 + parts[1] * 60 + parts[2]);
+    }
+    return url;
+  }
   function renderReferenceNote(card, currentDeckId) {
+    var timestamp = card && /^\d{2}:[0-5]\d:[0-5]\d$/.test(card.ref || '') ? card.ref : '';
+    var episodeUrl = podcastEpisodeUrl(deck(currentDeckId), timestamp);
+    if (episodeUrl) return '<p class="card-note card-ref"><a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timestamp) : 'Watch the source episode on YouTube') + '</a></p>';
     if (!card || !card.ref) return '';
     var links = parseReferenceLinks(card.ref, currentDeckId);
     var hasClickable = links.some(function (l) { return l.video && l.timeStr; });
@@ -3617,6 +3638,7 @@
     }
   }
   function accountSettingsSection() {
+    if (podcast) return '';
     var user = accountStatus && accountStatus.user, configured = !!(accountStatus && accountStatus.configured);
     var connectionState = accountStatus && accountStatus.initializationState;
     var connectionMessage = connectionState === 'loading' || accountBusy ? 'Connecting to account services…' : (accountStatus && accountStatus.initializationError || 'Account services are not configured yet. Guest study remains available on this device.');
@@ -4239,6 +4261,16 @@
     '</nav>';
   }
 
+  function renderStudySwitch() {
+    var native = window.CciNative && window.CciNative.isNative;
+    if (native || !window.location || !/^https?:$/.test(window.location.protocol)) return '';
+    var destination = podcast ? 'CCI Discipleship' : 'Plug Podcast';
+    var path = podcast ? 'app/' : 'plug-podcast/';
+    return '<a class="study-switch" href="' + path + '" aria-label="Switch to ' + destination + '">' +
+      '<span><small>Switch study</small><strong>' + destination + '</strong></span>' +
+      studyIcon('chevron-right') + '</a>';
+  }
+
   function renderDesktopSidebar(currentTab) {
     var tabs = [
       { id: 'home', label: 'Home', icon: 'home' },
@@ -4249,7 +4281,8 @@
     ];
     var activeTab = currentTab === 'chapter' ? 'journey' : currentTab;
     return '<aside class="desktop-sidebar">' +
-      '<div class="desktop-logo"><span class="desktop-logo-name">CCI<br>Discipleship</span></div>' +
+      '<div class="desktop-logo"><span class="desktop-logo-name">' + studyBrand + '</span></div>' +
+      renderStudySwitch() +
       '<nav class="desktop-nav" aria-label="Main navigation">' +
         tabs.map(function (tab) {
           var isActive = tab.id === activeTab;
@@ -4285,7 +4318,7 @@
     // Top bar: title, streak flame counter, settings icon
     var topBar = '<header class="home-top-bar">' +
       '<div class="home-brand">' +
-        '<h1 class="home-title">CCI Discipleship</h1>' +
+        '<h1 class="home-title">' + studyBrand + '</h1>' +
       '</div>' +
       '<div class="home-top-actions">' +
         (showStreak ? '<button class="streak-flame-btn" data-act="streak-info" aria-label="Streak: ' + streak + ' days"><span class="flame-icon" aria-hidden="true">🔥</span><span class="streak-count">' + streak + '</span></button>' : '') +
@@ -4414,7 +4447,7 @@
     '</section>';
 
     var desktopTopBar = '<header class="desktop-home-header">' +
-      '<h1>CCI Discipleship</h1>' +
+      '<h1>' + studyBrand + '</h1>' +
       '<button class="start-practising-btn" type="button" data-act="toggle-rocket" aria-haspopup="menu" aria-expanded="' + (rocketMenuOpen ? 'true' : 'false') + '">' +
         '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 13h6l-1 8 11-12h-7l-1-6Z"/></svg><span>Study options</span>' +
       '</button>' +
@@ -4581,7 +4614,7 @@
       '</div>' + desktopLessons + homeStudyDetails +
     '</div>';
 
-    var mobileStudyHeader = '<header class="concept-header home-mobile-header"><h1>CCI Discipleship</h1></header>';
+    var mobileStudyHeader = '<header class="concept-header home-mobile-header"><h1>' + studyBrand + '</h1></header>';
 
     var milestoneCard = S.decks.length ? '<section class="home-milestone-card">' +
       '<div class="milestone-content">' +
@@ -4596,7 +4629,7 @@
     '</section>' : '';
 
     return '<div class="home-view">' +
-      '<div class="mobile-home-content">' + mobileStudyHeader + backupReminder + desktopHero + desktopLessons + devotionSection + homeStudyDetails + '</div>' +
+      '<div class="mobile-home-content">' + mobileStudyHeader + renderStudySwitch() + backupReminder + desktopHero + desktopLessons + devotionSection + homeStudyDetails + '</div>' +
       desktopHome +
     '</div>';
   };
@@ -4745,7 +4778,7 @@
         '<div><h1 id="journey-title" tabindex="-1">Journey</h1><p class="view-sub journey-subtitle-mobile">Discipleship lessons · ' + plural(S.decks.length, 'lesson') + ' · ' + plural(totalCards, 'card') + '</p><p class="view-sub journey-subtitle-desktop">Choose a lesson to explore.</p></div>' +
         '<button class="btn sm" data-act="import">Add deck</button>' +
       '</div>' +
-    '</header>' + overview +
+    '</header>' + '<div class="journey-study-switch">' + renderStudySwitch() + '</div>' + overview +
     (S.decks.length ? '<div class="decks-section-bar">' +
       '<div class="home-tools">' +
         '<label class="sr-only" for="deck-search">Search lessons</label>' +
@@ -4766,6 +4799,7 @@
     var pct = total ? Math.round(100 * mastered / total) : 0;
     var parsed = MobileStudy.parseChapterTitle(d.title);
     var secNum = parsed.sectionNum || 1;
+    var episodeUrl = podcastEpisodeUrl(d);
     var gradClass = 'deck-grad-' + (((secNum - 1) % 12) + 1);
 
     var steps = MobileStudy.getChapterSteps(d, p, {
@@ -4813,13 +4847,13 @@
     return chapterHeader + '<header class="chapter-view-header ' + gradClass + '">' +
       '<div class="chapter-view-hero">' +
         '<h1 class="chapter-view-title">' + esc(parsed.topic) + '</h1>' +
-        '<p class="chapter-view-sub">' + plural(lessonVideosForDeck(d.id).length, 'recording') + '</p>' +
+        '<p class="chapter-view-sub">' + (episodeUrl ? 'Stephanie Ike Okafor · Episode ' + secNum : plural(lessonVideosForDeck(d.id).length, 'recording')) + '</p>' +
       '</div>' +
       chapterSvgIllustration(secNum) +
     '</header>' +
     '<section class="chapter-recordings" aria-labelledby="chapter-video-title">' +
       '<h2 class="sr-only" id="chapter-video-title">Recordings</h2>' +
-      (lessonVideosForDeck(d.id).length ? '<div class="chapter-recording-list">' + lessonVideoGroups(lessonVideosForDeck(d.id), lessonVideoVisitRoute(d.id, lessonVideosForDeck(d.id)).videoIndex, true) + '</div><p class="sr-only">Current identifies the selected recording, separately from playback and mastery. Watching positions are saved on this device.</p>' : '<p class="meta">No recording is linked yet. You can still study with flashcards or take the lesson quiz.</p>') +
+      (episodeUrl ? '<div class="row"><a class="btn" href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">Watch episode on YouTube</a><button type="button" class="btn primary" data-act="setup" data-mode="quiz" data-id="' + esc(d.id) + '">Take the quiz</button></div>' : lessonVideosForDeck(d.id).length ? '<div class="chapter-recording-list">' + lessonVideoGroups(lessonVideosForDeck(d.id), lessonVideoVisitRoute(d.id, lessonVideosForDeck(d.id)).videoIndex, true) + '</div><p class="sr-only">Current identifies the selected recording, separately from playback and mastery. Watching positions are saved on this device.</p>' : '<p class="meta">No recording is linked yet. You can still study with flashcards or take the lesson quiz.</p>') +
     '</section>' +
     compactPractice + '<details class="chapter-more-practice"><summary>More practice</summary><section class="chapter-timeline-section" aria-label="Study Steps">' +
       '<div class="timeline-intro">' +
@@ -5122,7 +5156,7 @@
     '</div>' +
     '<div class="settings-group">' +
       '<h2 class="settings-group-title">About</h2>' +
-      '<p class="meta">CCI Discipleship Quiz &amp; Study App · Offline PWA</p>' +
+      '<p class="meta">' + studyBrand + ' Quiz &amp; Study App · Offline PWA</p>' +
       '<details class="storage-details"><summary>Troubleshooting</summary><p class="meta">Storage engine: ' + esc(storageBackend) + '</p></details>' +
       '<p class="meta">Existing ESV quotations in study materials are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved. The ESV text may not be quoted in any publication made available to the public by a Creative Commons license. The ESV may not be translated into any other language. Users may not copy or download more than 500 verses of the ESV Bible or more than one half of any book of the ESV Bible. <a href="https://www.esv.org/" target="_blank" rel="noopener noreferrer">ESV.org</a></p>' +
     '</div></section>';
@@ -5666,8 +5700,8 @@
     var unavailable = !selected.count;
     var header = '<header class="quick-start-header">' +
       (optional ? '<button type="button" class="quick-start-back" data-act="' + (editing ? 'onboarding-cancel' : 'onboarding-back') + '">' + studyIcon('chevron-left') + 'Back</button>' : '') +
-      '<strong>CCI Discipleship</strong>' +
-      (!optional && !accountStatus.user ? '<button type="button" class="quick-start-link" data-act="onboarding-signin">Sign in</button>' : '') + '</header>';
+      '<strong>' + studyBrand + '</strong>' +
+      (!podcast && !optional && !accountStatus.user ? '<button type="button" class="quick-start-link" data-act="onboarding-signin">Sign in</button>' : '') + '</header>';
     var empty = unavailable ? '<div class="quick-start-empty" role="status"><p>Study materials are not available yet. Connect to the internet and try loading them again.</p><button type="button" class="btn" data-act="onboarding-retry">Retry loading</button></div>' : '';
     var action = '<button type="button" class="btn primary quick-start-primary" data-act="' + (editing ? 'onboarding-save' : 'onboarding-start') + '"' + (unavailable ? ' disabled' : '') + '>' + primary + '</button>';
     if (!optional) {
@@ -5677,7 +5711,9 @@
         empty + '<div class="quick-start-actions">' + action +
         '<button type="button" class="quick-start-link quick-start-customize" data-act="onboarding-customize">' + studyIcon('target') + '<span>Choose lesson and session size</span></button>' +
         '<button type="button" class="quick-start-link" data-act="onboarding-browse">Browse lessons</button></div>' +
-        '<aside class="quick-start-account"><div class="quick-start-account-heading">' + studyIcon('file-text') + '<strong>No account needed to practise.</strong></div><p>Sign in to sync progress and watch lessons.</p><p class="meta">Offline study is available after the app and study materials finish loading. Private videos and transcripts need sign-in and internet.</p></aside></section>';
+        (podcast ? '<p class="meta">Study Stephanie Ike Okafor’s 12 Plug Podcast episodes. Your progress is saved on this device.</p>' :
+          '<aside class="quick-start-account"><div class="quick-start-account-heading">' + studyIcon('file-text') + '<strong>No account needed to practise.</strong></div><p>Sign in to sync progress and watch lessons.</p><p class="meta">Offline study is available after the app and study materials finish loading. Private videos and transcripts need sign-in and internet.</p></aside>') +
+        renderStudySwitch() + '</section>';
     }
     var lessons = (S.decks || []).map(function (d) {
       var parsed = MobileStudy.parseChapterTitle(d.title);
@@ -7701,7 +7737,13 @@
   }
 
   function boot() {
-    return Promise.all([removeRetiredLocalData().then(load), loadStarterText(), loadDevotionals(), loadLessonVideos(), initializeAccount()]).then(function (results) {
+    return Promise.all([
+      podcast ? load() : removeRetiredLocalData().then(load),
+      loadStarterText(),
+      podcast ? [] : loadDevotionals(),
+      podcast ? [] : loadLessonVideos(),
+      initializeAccount()
+    ]).then(function (results) {
       var text = results[1];
       DEVOTIONALS = results[2] || [];
       LESSON_VIDEOS = results[3] || [];
