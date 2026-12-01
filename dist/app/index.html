@@ -3806,7 +3806,9 @@
       source.questions.forEach(function (question) {
         var cardId = id + '.' + question.id, existing = previous[cardId];
         if (!existing || existing.question !== question.question) deckChanged = true;
-        if (existing && existing.question !== question.question) {
+        // A title-only edit does not invalidate the learner’s answer history.
+        var titleOnlyEdit = podcast && existing && existing.question === question.question.replace(/\bApostle Okafor\b/g, 'Okafor');
+        if (existing && existing.question !== question.question && !titleOnlyEdit) {
           reviewSetChanged = true;
           if (S.progress[id] && S.progress[id].cards) delete S.progress[id].cards[cardId];
         }
@@ -4847,7 +4849,7 @@
     return chapterHeader + '<header class="chapter-view-header ' + gradClass + '">' +
       '<div class="chapter-view-hero">' +
         '<h1 class="chapter-view-title">' + esc(parsed.topic) + '</h1>' +
-        '<p class="chapter-view-sub">' + (episodeUrl ? 'Stephanie Ike Okafor · Episode ' + secNum : plural(lessonVideosForDeck(d.id).length, 'recording')) + '</p>' +
+        '<p class="chapter-view-sub">' + (episodeUrl ? 'Apostle Stephanie Ike Okafor · Episode ' + secNum : plural(lessonVideosForDeck(d.id).length, 'recording')) + '</p>' +
       '</div>' +
       chapterSvgIllustration(secNum) +
     '</header>' +
@@ -5711,7 +5713,7 @@
         empty + '<div class="quick-start-actions">' + action +
         '<button type="button" class="quick-start-link quick-start-customize" data-act="onboarding-customize">' + studyIcon('target') + '<span>Choose lesson and session size</span></button>' +
         '<button type="button" class="quick-start-link" data-act="onboarding-browse">Browse lessons</button></div>' +
-        (podcast ? '<p class="meta">Study Stephanie Ike Okafor’s 12 Plug Podcast episodes. Your progress is saved on this device.</p>' :
+        (podcast ? '<p class="meta">Study Apostle Stephanie Ike Okafor’s 12 Plug Podcast episodes. Your progress is saved on this device.</p>' :
           '<aside class="quick-start-account"><div class="quick-start-account-heading">' + studyIcon('file-text') + '<strong>No account needed to practise.</strong></div><p>Sign in to sync progress and watch lessons.</p><p class="meta">Offline study is available after the app and study materials finish loading. Private videos and transcripts need sign-in and internet.</p></aside>') +
         renderStudySwitch() + '</section>';
     }
