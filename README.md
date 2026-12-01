@@ -25,6 +25,14 @@ The build creates the public home at `dist/index.html` and the study app at
 works without an account or backend. Capacitor uses `dist-native/` so native
 apps open directly into study rather than the public home page.
 
+## Plug Podcast study edition
+
+Run `npm run dev` and open <http://localhost:8000/plug-podcast/>. The web
+build includes 12 episode decks in listening order, with links to the original
+YouTube videos. Study progress is saved locally for this edition. The
+[episode list](curricula/plug-podcast/episodes.json) and
+[question bank](curricula/plug-podcast/quiz.txt) are the curriculum sources.
+
 ## Search indexing
 
 Only `https://cci-discipleship-quiz.pages.dev/` is intended for search. The

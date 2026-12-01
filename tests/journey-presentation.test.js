@@ -16,7 +16,7 @@ function journeyFixture() {
     ], progress: {}, onboarding: {}, pausedSession: null
   };
   let watching = null;
-  const ctx = { S, StudyLogic, views: {}, MobileStudy: require('../js/mobile-study.js'),
+  const ctx = { S, StudyLogic, views: {}, podcast: null, window: { location: { protocol: 'https:' } }, MobileStudy: require('../js/mobile-study.js'),
     recentWatching: () => watching,
     prog: id => S.progress[id] || { cards: {} },
     homeFilter: '', esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
@@ -24,6 +24,7 @@ function journeyFixture() {
     studyIcon: name => '<img alt="" src="icons/ui/' + name + '.svg">', chapterSvgIllustration: () => ''
   };
   vm.createContext(ctx);
+  vm.runInContext(source.slice(source.indexOf('  function renderStudySwitch('), source.indexOf('  function renderDesktopSidebar(')), ctx);
   vm.runInContext(source.slice(source.indexOf('  var journeyReturnDeckId ='), source.indexOf('  views.chapter =')), ctx);
   return { ctx, S, watch(value) { watching = value; }, snapshot: () => ctx.journeyProgress(), html: () => ctx.views.journey() };
 }
@@ -94,4 +95,13 @@ test('a lesson-number search remains consistent when Journey renders again after
   assert.match(html, /data-deck-name="soteriology ii" data-id="two">/);
   assert.match(html, /data-deck-name="soteriology" data-id="one" hidden>/);
   assert.match(html, /id="deck-result-count"[^>]*>1 lesson<\/span>/);
+});
+
+test('Journey offers the other study edition and omits the web link in the native app', () => {
+  const fixture = journeyFixture();
+  assert.match(fixture.html(), /href="plug-podcast\/" aria-label="Switch to Plug Podcast"/);
+  fixture.ctx.podcast = {};
+  assert.match(fixture.html(), /href="app\/" aria-label="Switch to CCI Discipleship"/);
+  fixture.ctx.window.CciNative = { isNative: true };
+  assert.doesNotMatch(fixture.html(), /aria-label="Switch to/);
 });

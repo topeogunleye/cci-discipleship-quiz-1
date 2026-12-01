@@ -77,6 +77,34 @@ fs.mkdirSync(path.join(outputDir, 'app'), { recursive: true });
 // Resolve shared assets at the same origin root. Accounts and browser storage
 // keep their existing origin/keys; the native package keeps its root app entry.
 fs.writeFileSync(path.join(outputDir, 'app', 'index.html'), html.replace('<head>', '<head>\n<base href="../">'));
+const podcastDeckText = read('curricula/plug-podcast/quiz.txt');
+const podcastEpisodes = JSON.parse(read('curricula/plug-podcast/episodes.json'));
+const podcastDecks = require('../js/parser.js').parseDecks(podcastDeckText);
+const podcastData = {
+  playlistId: 'PLjFKP_xkron9INbBXPi2NxhB49Zvp57YT',
+  episodes: Object.fromEntries(podcastEpisodes.map(([id, title], index) => [`(Section ${index + 1}) ${title}`, id]))
+};
+if (podcastDecks.errors.length || podcastDecks.decks.length !== podcastEpisodes.length ||
+    podcastDecks.decks.some(deck => !deck.questions.length || !/^[A-Za-z0-9_-]{11}$/.test(podcastData.episodes[deck.title] || ''))) {
+  throw new Error('Plug Podcast decks must match the episode list and contain valid questions');
+}
+const podcastDir = path.join(outputDir, 'plug-podcast');
+fs.mkdirSync(podcastDir, { recursive: true });
+// Use the source shell so this edition only loads its own curriculum.
+let podcastHtml = read('index.html')
+  .replace('<head>', '<head>\n<base href="../">')
+  .replace(/<meta name="description"[^>]+>/, '<meta name="description" content="Study Stephanie Ike Okafor’s Plug Podcast with episode quizzes and flashcards.">')
+  .replace('<title>Disciple — Study Decks</title>', '<title>Plug Podcast — Study Quiz</title>')
+  .replace('<link rel="manifest" href="manifest.webmanifest">', '')
+  .replace('<script src="js/supabase.bundle.js"></script>', '');
+const scriptJson = value => JSON.stringify(value).replace(/</g, '\\u003c');
+podcastHtml = replaceOnce(podcastHtml, '<script type="application/json" id="starter-fallback">""</script>',
+  `<script type="application/json" id="starter-fallback">${scriptJson(podcastDeckText)}</script>\n<script type="application/json" id="plug-podcast-data">${scriptJson(podcastData)}</script>`);
+// Keep the podcast shell and its runtime in sync when an older service worker is active.
+for (const file of ['native-bridge.bundle.js', 'parser.js', 'study.js', 'storage.js', 'progress-sync.js', 'account.js', 'mobile-study.js', 'transcripts.js', 'app.js']) {
+  podcastHtml = replaceOnce(podcastHtml, `<script src="js/${file}"></script>`, `<script>\n${read('js/' + file)}\n</script>`);
+}
+fs.writeFileSync(path.join(podcastDir, 'index.html'), podcastHtml.replace(/[ \t]+$/gm, ''));
 for (const file of ['manifest.webmanifest', 'service-worker.js', 'offline.html', '404.html', 'robots.txt', 'sitemap.xml', 'favicon.ico', 'style.css', 'brand.css', '_headers']) {
   fs.copyFileSync(path.join(root, file), path.join(outputDir, file));
 }
@@ -103,6 +131,6 @@ fs.writeFileSync(path.join(nativeOutputDir, 'index.html'), html);
 const nativeManifest = JSON.parse(read('manifest.webmanifest'));
 nativeManifest.start_url = './';
 fs.writeFileSync(path.join(nativeOutputDir, 'manifest.webmanifest'), JSON.stringify(nativeManifest, null, 2) + '\n');
-fs.writeFileSync(path.join(nativeOutputDir, 'service-worker.js'), read('service-worker.js').replace(/^  'app\/',\r?\n/m, ''));
+fs.writeFileSync(path.join(nativeOutputDir, 'service-worker.js'), read('service-worker.js').replace(/^  '(?:app|plug-podcast)\/',\r?\n/gm, ''));
 fs.writeFileSync(path.join(outputDir, 'offline.html'), read('offline.html').replace('href="./"', 'href="./app/"'));
 console.log(`Built public landing, dist/app/index.html and native app (${Buffer.byteLength(html)} bytes)`);
