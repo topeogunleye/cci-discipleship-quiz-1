@@ -11,6 +11,40 @@ function dayOffset(days) {
   return date.getTime();
 }
 
+test('teacher naming changes preserve equivalent questions and answer options', () => {
+  const base = { answer: 'A', options: ['Because the speaker says faith matters.', 'A different reason.'], ref: 'Lesson I — 01:00', bible: 'John 3:16' };
+  const cases = [
+    ['What does the speaker say?', 'What does Apostle say?'],
+    ['How do the speakers describe faith?', 'How do Pastor Ayokunle Olowu and Pastor Damilola Praiseworth describe faith?'],
+    ['In the speakers’ description, what happens?', 'In Pastor Ayokunle Olowu and Pastor Damilola Praiseworth’s description, what happens?'],
+    ['What did Speaker 2 cite?', 'What did Pastor Damilola Praiseworth cite?'],
+    ["Why does Pastor Tomiwa's colleague urge compassion?", 'Why does Pastor Itunu urge compassion?'],
+    ['What does Pastor Inioluwa say?', 'What does Pastor Inioluwa Bankole say?'],
+    ['How does the speaker counter this argument?', 'How do Pastor Inioluwa Bankole and Pastor Bright counter this argument?']
+  ];
+  for (const [oldQuestion, newQuestion] of cases) {
+    assert.equal(StudyLogic.isTeacherAttributionOnlyEdit(
+      { ...base, question: oldQuestion },
+      { ...base, question: newQuestion, options: ['Because Apostle says faith matters.', 'A different reason.'] }
+    ), true, newQuestion);
+  }
+});
+
+test('teacher naming comparison rejects substantive edits and unknown names', () => {
+  const original = { question: 'What does the speaker say about faith?', answer: 'A', options: ['It matters.', 'It does not matter.'], ref: 'Lesson I — 01:00', bible: 'John 3:16' };
+  const named = { ...original, question: 'What does Apostle say about faith?' };
+  for (const changed of [
+    { ...named, question: 'What does Apostle say about works?' },
+    { ...named, answer: 'B' },
+    { ...named, options: ['It never matters.', 'It does not matter.'] },
+    { ...named, options: original.options.slice().reverse() },
+    { ...named, ref: 'Lesson II — 01:00' },
+    { ...named, bible: 'John 3:17' },
+    { ...named, question: 'What does Pastor Unconfirmed say about faith?' }
+  ]) assert.equal(StudyLogic.isTeacherAttributionOnlyEdit(original, changed), false);
+  assert.equal(StudyLogic.isTeacherAttributionOnlyEdit(null, named), false);
+});
+
 test('Leitner review advances correct cards and resets missed cards', () => {
   const firstCorrect = StudyLogic.review(null, true, at);
   assert.equal(firstCorrect.box, 2);

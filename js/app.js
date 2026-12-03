@@ -1743,9 +1743,10 @@
       source.questions.forEach(function (question) {
         var cardId = id + '.' + question.id, existing = previous[cardId];
         if (!existing || existing.question !== question.question) deckChanged = true;
-        // A title-only edit does not invalidate the learner’s answer history.
+        // Teacher-name edits do not invalidate the learner’s answer history.
         var titleOnlyEdit = podcast && existing && existing.question === question.question.replace(/\bApostle Okafor\b/g, 'Okafor');
-        if (existing && existing.question !== question.question && !titleOnlyEdit) {
+        var attributionOnlyEdit = !podcast && StudyLogic.isTeacherAttributionOnlyEdit(existing, question);
+        if (existing && existing.question !== question.question && !titleOnlyEdit && !attributionOnlyEdit) {
           reviewSetChanged = true;
           if (S.progress[id] && S.progress[id].cards) delete S.progress[id].cards[cardId];
         }
