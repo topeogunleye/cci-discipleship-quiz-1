@@ -260,6 +260,44 @@ test('an older saved starter deck is reconciled to the manifest without losing m
   assert.equal(migrated.dataVersion, 14);
 });
 
+test('starter teacher naming preserves saved progress while substantive question edits reset it', async () => {
+  const source = parsed.decks.find(deck => deck.title.endsWith('Soteriology'));
+  const sourceId = 'd-discipleship-experience-section-1-soteriology';
+  const cardId = `${sourceId}.q31`;
+  const record = { box: 2, dueAt: 123456789, attempts: 3, misses: 1, lastSeen: 123456000 };
+  const best = { score: 1, total: 1, pct: 100 };
+  for (const nameOnly of [true, false]) {
+    const cards = source.questions.map(question => ({ ...question, id: `${sourceId}.${question.id}` }));
+    const card = cards.find(question => question.id === cardId);
+    assert.match(card.question, /Apostle/);
+    card.question = nameOnly ? card.question.replace(/Apostle/g, 'the speaker') : 'What does the speaker say about earning salvation through works?';
+    let stored = JSON.stringify({
+      decks: [{ id: sourceId, title: source.title, cards }],
+      progress: { [sourceId]: { best, cards: { [cardId]: record } } },
+      settings: { theme: 'auto', shuffle: false }, seeded: true, dataVersion: 14
+    });
+    const elements = {
+      app: { innerHTML: '', querySelectorAll: () => [], querySelector: () => null },
+      modal: { innerHTML: '' }, toast: { textContent: '', className: '' },
+      'starter-fallback': { textContent: JSON.stringify(starter) }
+    };
+    const document = {
+      getElementById: id => elements[id], addEventListener: () => {},
+      documentElement: { removeAttribute: () => {}, setAttribute: () => {} }
+    };
+    const window = { DeckParser: parser, StudyLogic, StudyStorage, MobileStudy, location: { protocol: 'file:' }, scrollTo: () => {} };
+    vm.runInNewContext(appSource.replace('  boot();', '  window.testAppReady = boot();'), {
+      window, document, localStorage: { getItem: () => stored, setItem: (_, value) => { stored = value; } }
+    });
+    await window.testAppReady;
+    const migrated = JSON.parse(stored);
+    assert.equal(migrated.decks.find(deck => deck.id === sourceId).cards.find(question => question.id === cardId).question,
+      source.questions.find(question => question.id === 'q31').question);
+    assert.deepEqual(migrated.progress[sourceId].cards[cardId], nameOnly ? record : undefined);
+    assert.deepEqual(migrated.progress[sourceId].best, nameOnly ? best : null);
+  }
+});
+
 test('stored progress survives starter duplicate removal and renumbering', async () => {
   const section1 = 'd-discipleship-experience-section-1-soteriology';
   const section6 = 'd-discipleship-experience-section-6-prayer';

@@ -7,6 +7,28 @@
   var BACKUP_REMINDER_DAYS = 14;
   var BACKUP_REMINDER_STUDIES = 50;
 
+  function normalizeTeacherAttribution(text) {
+    return text.replace(/’/g, "'")
+      .replace(/\b(?:Pastor Tomiwa(?: Emmanuel)?'s colleague|Pastor (?:Ayokunle(?: Olowu)?|(?:Damilola )?Praiseworth|David Inioluwa|Inioluwa(?: Bankole)?|Tomiwa(?: Emmanuel)?|Tolulope Oludapo|Dolapo(?: Ajayi)?|Joshua(?: Kesena)?|Bisola|Bright|Itunu|Olushola Olaleye|Laju Iren)|Apostle|the speakers?|Speaker \d+|the recording)\b/gi, '__teacher__')
+      .replace(/__teacher__(?:\s+and\s+__teacher__)+/g, '__teacher__')
+      .replace(/__teacher__(?:'s|')/g, "__teacher__'s")
+      .replace(/\b(?:do|does)(?=\s+__teacher__\b)/gi, 'does')
+      .replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function isTeacherAttributionOnlyEdit(existing, question) {
+    if (!existing || !question || typeof existing.question !== 'string' || typeof question.question !== 'string' ||
+        existing.question === question.question || existing.answer !== question.answer ||
+        (existing.ref || '') !== (question.ref || '') || (existing.bible || '') !== (question.bible || '') ||
+        !Array.isArray(existing.options) || !Array.isArray(question.options) || existing.options.length !== question.options.length) return false;
+    var previous = normalizeTeacherAttribution(existing.question);
+    if (previous.indexOf('__teacher__') < 0 || previous !== normalizeTeacherAttribution(question.question)) return false;
+    return existing.options.every(function (option, index) {
+      return typeof option === 'string' && typeof question.options[index] === 'string' &&
+        normalizeTeacherAttribution(option) === normalizeTeacherAttribution(question.options[index]);
+    });
+  }
+
   function calendarDaysAfter(timestamp, days) {
     var date = new Date(timestamp);
     date.setDate(date.getDate() + days);
@@ -116,6 +138,7 @@
 
   return {
     INTERVAL_DAYS: INTERVAL_DAYS.slice(),
+    isTeacherAttributionOnlyEdit: isTeacherAttributionOnlyEdit,
     normalizeRecord: normalizeRecord,
     migrateLegacyMark: migrateLegacyMark,
     isDueToday: isDueToday,
