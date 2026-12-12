@@ -1039,6 +1039,18 @@ a:hover { color: var(--link-hover); }
   font-style: normal;
 }
 
+.card-ref .ref-lesson-video-link {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.lesson-video-source-context {
+  margin: var(--space-xs) 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 .card-bible a {
   color: inherit;
   text-decoration: underline;

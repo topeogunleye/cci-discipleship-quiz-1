@@ -707,6 +707,7 @@ test('hybrid video study scopes questions to active video and preserves Section 
       cardsForVideo: cardsForVideo,
       setLessonVideos: val => { LESSON_VIDEOS = val; },
       setNationals: val => { nationals = val; },
+      lessonVideoRouteFromSearch: lessonVideoRouteFromSearch,
       parseReferenceLinks: parseReferenceLinks,
       resolveVideoForRef: resolveVideoForRef,
       renderReferenceNote: renderReferenceNote
@@ -767,9 +768,10 @@ test('hybrid video study scopes questions to active video and preserves Section 
   ];
 
   // 1. Intermediate video (index 0): only Video buttons, NO Chapter buttons
-  t.setV({ name: 'lesson-video', id: 'd-test', videoIndex: 0 });
+  t.setV({ name: 'lesson-video', id: 'd-test', videoIndex: 0, lessonContext: 'Section 10 Apologetics Q41' });
   t.render();
   const navigationMarkup = elements.app.innerHTML;
+  assert.match(navigationMarkup, /Supporting quiz question: Section 10 Apologetics Q41/);
   assert.ok(navigationMarkup.indexOf('id="lesson-video-title"') > navigationMarkup.indexOf('aria-label="Lesson video player"'), 'the mobile reading order puts recording context immediately after the player');
   assert.match(navigationMarkup, /role="group" aria-label="Practise this recording"/);
   assert.equal((navigationMarkup.match(/class="lesson-video-navigation"/g) || []).length, 1, 'one navigation instance moves across breakpoints');
@@ -954,10 +956,38 @@ test('hybrid video study scopes questions to active video and preserves Section 
 
   // 8. Nationals keeps its video timestamp link and displays appended sources.
   t.setNationals({ videoId: 'fiuybzRgXvE' });
-  const nationalsRef = 'Nationals video - 01:00:02-01:00:24; Core deck: Section 10 Apologetics Q41 | Transcript: Did Jesus Rise from the Dead III [04:08-05:06]';
+  const nationalsRef = 'Nationals video - 01:00:02-01:00:24; Core deck: Section 10 Apologetics Q41 | Lesson video: Did Jesus Rise from the Dead III [04:08-05:06]';
   const htmlNationals = t.renderReferenceNote({ id: 'c-nationals', ref: nationalsRef }, 'd-discipleship-nationals-round-1');
   assert.match(htmlNationals, /href="https:\/\/www\.youtube\.com\/watch\?v=fiuybzRgXvE&amp;t=3602"/);
   assert.match(htmlNationals, /Watch on YouTube at 01:00:02-01:00:24/);
   assert.match(htmlNationals, /class="ref-supporting-sources"/);
-  assert.match(htmlNationals, /Core deck: Section 10 Apologetics Q41 \| Transcript: Did Jesus Rise from the Dead III \[04:08-05:06\]/);
+  assert.match(htmlNationals, /href="https:\/\/study\.example\/app\/\?lessonVideo=section-10-did-jesus-rise-from-the-dead-iii&amp;lessonTime=248&amp;lessonContext=Section%2010%20Apologetics%20Q41"/);
+  assert.match(htmlNationals, /Section 10 Apologetics Q41 · Did Jesus Rise from the Dead III · 04:08–05:06/);
+
+  const directVideoSources = [
+    { source: 'Theodicy IV [15:28]', id: 'section-10-theodicy-iv', time: 928 },
+    { source: 'Did Jesus Rise from the Dead III [04:08-05:06]', id: 'section-10-did-jesus-rise-from-the-dead-iii', time: 248 },
+    { source: 'Baptism II [09:17-10:18]', id: 'section-12-baptism-ii', time: 557 },
+    { source: 'New Age Spirituality V [00:42-01:29]', id: 'section-09-new-age-spirituality-v', time: 42 },
+    { source: 'Is the Bible True II [03:12-04:15]', id: 'section-10-is-the-bible-true-ii', time: 192 },
+    { source: 'Trinity I [04:07-06:10]', id: 'section-03-trinity-i', time: 247 },
+    { source: 'Trinity I [04:07]', id: 'section-03-trinity-i', time: 247 },
+    { source: 'Is the Bible True II [01:10-02:15]', id: 'section-10-is-the-bible-true-ii', time: 70 },
+    { source: 'Hermeneutics (Part 1) II [15:07]', id: 'section-07-hermeneutics-part-1-ii', time: 907 }
+  ];
+  directVideoSources.forEach(({ source, id, time }) => {
+    const links = t.parseReferenceLinks(source, 'd-discipleship-nationals-round-1');
+    assert.equal(links.length, 1, source);
+    assert.equal(links[0].video.id, id, source);
+    assert.equal(links[0].timeSec, time, source);
+  });
+
+  const lessonVideo = catalog.videos.find(video => video.id === 'section-10-did-jesus-rise-from-the-dead-iii');
+  const expectedVideoIndex = t.lessonVideosForDeck(lessonVideo.deckId).findIndex(video => video.id === lessonVideo.id);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(t.lessonVideoRouteFromSearch('?lessonVideo=' + lessonVideo.id + '&lessonTime=248&lessonContext=Section%2010%20Apologetics%20Q41'))),
+    { name: 'lesson-video', id: lessonVideo.deckId, videoIndex: expectedVideoIndex, videoTime: 248, lessonContext: 'Section 10 Apologetics Q41' }
+  );
+  assert.equal(t.lessonVideoRouteFromSearch('?lessonVideo=unknown-video&lessonTime=248'), null);
+  assert.equal(t.lessonVideoRouteFromSearch('?lessonVideo=' + lessonVideo.id + '&lessonTime=86401'), null);
 });
