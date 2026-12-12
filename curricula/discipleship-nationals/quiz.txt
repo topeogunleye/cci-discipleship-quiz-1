@@ -239,7 +239,7 @@ ANSWER: D
 EXPLANATION: The correct answer highlighted was 2024.
 REF: Nationals video - 01:10:24-01:10:49
 
-Q26. In what year was the Apostol album released?
+Q26. In what year was the Apostolos album released?
 A. 2020
 B. 2022
 C. 2023
