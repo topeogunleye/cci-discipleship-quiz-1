@@ -115,21 +115,21 @@ REF: Nationals video - 01:05:08-01:05:29
 BIBLE: Hebrews 3:1-6 <https://www.esv.org/verses/Hebrews+3%3A1-6/>
 
 Q13. What was the venue for Reboot Camp in 2021?
-A. The venue proposed by the contestant
-B. Lagos
-C. Abuja
-D. Not stated in this excerpt
-ANSWER: D
-EXPLANATION: The contestant's venue was marked wrong, but the host moves on without stating the correct venue. The answer is not explicitly given in the video window.
+A. Konga Place
+B. Queens Park Event Center
+C. Daystar Christian Center
+D. Celebration Center
+ANSWER: B
+EXPLANATION: Queens Park Event Center was the answer confirmed in the round.
 REF: Nationals video - 01:05:40-01:06:00
 
 Q14. Which name is not included among David's mighty men?
-A. Josheb-basshebeth
+A. Uriah
 B. Doeg the Edomite
-C. Eleazar
-D. Shammah
+C. Asahel
+D. Benaiah
 ANSWER: B
-EXPLANATION: The speaker confirms response B. The auto-caption renders the name unclearly as "Dog"; Doeg is the likely name, so verify this wording against the on-screen options before treating the reconstructed name as certain.
+EXPLANATION: Doeg the Edomite was confirmed as not being among David's mighty men.
 REF: Nationals video - 01:06:06-01:06:21
 BIBLE: 2 Samuel 23:8-39 <https://www.esv.org/verses/2+Samuel+23%3A8-39/>; 1 Samuel 22:18 <https://www.esv.org/verses/1+Samuel+22%3A18/>
 
@@ -175,10 +175,10 @@ BIBLE: 2 Kings 18:13-19:37 <https://www.esv.org/verses/2+Kings+18%3A13-19%3A37/>
 Q19. Which Igbo figure was named as a god of mischief?
 A. Amadioha
 B. Ekwensu
-C. Ala
-D. Anyanwu
+C. Agwu Nsi
+D. Ofe Nsala
 ANSWER: B
-EXPLANATION: Response B was confirmed. The auto-caption spells the name phonetically as "Bquinsu," so the reconstructed spelling should be checked against the visual answer.
+EXPLANATION: Ekwensu was confirmed as the Igbo figure named as a god of mischief.
 REF: Nationals video - 01:08:09-01:08:26; Core deck: Section 9 Evangelism Q201 | Lesson video: New Age Spirituality V [00:42-01:29]
 
 Q20. Who rescued David when a giant was about to kill him in battle?
@@ -287,13 +287,13 @@ EXPLANATION: The response naming Zechariah 9:9 was confirmed.
 REF: Nationals video - 01:12:36-01:12:57; Core deck: Section 7 Bible Experience I Q122 | Lesson video: Hermeneutics (Part 1) II [15:07]
 BIBLE: Zechariah 9:9 <https://www.esv.org/verses/Zechariah+9%3A9/>
 
-Q31. Which sermon did the Apostle name as the first to address the topic captioned "kyus"?
-A. Faith That Works
+Q31. In what sermon did Apostle teach about Kairos for the first time?
+A. What to Do with Kairos
 B. Discerning Spiritual Seasons
-C. Knowing God
-D. Kingdom Keys
+C. Maximizing Chronos
+D. Times and Seasons
 ANSWER: B
-EXPLANATION: The speaker confirms "Discerning Spiritual Seasons." The supplied auto-caption renders the topic as "kyus"; its intended spelling or meaning is unclear.
+EXPLANATION: Discerning Spiritual Seasons was confirmed as the sermon in which Apostle taught about Kairos for the first time.
 REF: Nationals video - 01:13:02-01:13:22
 
 Q32. Which person did Paul not baptize, according to the final question of the round?
@@ -302,7 +302,7 @@ B. Crispus
 C. Gaius
 D. Stephanas
 ANSWER: A
-EXPLANATION: The accepted response is captioned as "Malcus," likely Malchus; the option letter here follows the reconstructed choices.
+EXPLANATION: Malchus was confirmed as the person Paul did not baptize.
 REF: Nationals video - 01:13:32-01:13:51
 BIBLE: 1 Corinthians 1:14-16 <https://www.esv.org/verses/1+Corinthians+1%3A14-16/>
 
@@ -368,13 +368,13 @@ EXPLANATION: The response naming bread and lentil stew was accepted.
 REF: Nationals video - 01:20:42-01:21:10
 BIBLE: Genesis 25:29-34 <https://www.esv.org/verses/Genesis+25%3A29-34/>
 
-Q7. Which answer letter did the host confirm for the Abraham-descendant exception question?
-A. A
-B. B
-C. C
-D. D
+Q7. The following are children of Abraham except
+A. Ishmael
+B. Penuel
+C. Midian
+D. Isaac
 ANSWER: B
-EXPLANATION: The host confirms B, but the transcript does not capture the original option text. The person who was the exception is not explicitly identified in the video captions.
+EXPLANATION: Penuel was confirmed as the answer.
 REF: Nationals video - 01:21:27-01:22:02
 
 Q8. Which wife of Jacob gave birth to Dinah?
@@ -387,14 +387,15 @@ EXPLANATION: The response naming Leah was accepted.
 REF: Nationals video - 01:22:17-01:22:42
 BIBLE: Genesis 30:21 <https://www.esv.org/verses/Genesis+30%3A21/>
 
-Q9. Which answer letter did the host accept for the Bible prompt captioned as asking what is called "Beroy"?
-A. A
-B. B
-C. C
-D. D
+Q9. What well in the Bible is called "Beer Lahai Roi"?
+A. The well Isaac dug again and again
+B. The well where the angel of the Lord appeared to Hagar
+C. The well where Jesus met the woman in John 4
+D. The well Jeremiah was thrown into
 ANSWER: B
-EXPLANATION: The host confirms B, but the transcript neither clarifies the captioned term nor gives the original option text. The answer text is not explicitly stated in the video captions.
+EXPLANATION: The answer was the well where the angel of the Lord appeared to Hagar.
 REF: Nationals video - 01:22:47-01:23:18
+BIBLE: Genesis 16:7-14 <https://www.esv.org/verses/Genesis+16%3A7-14/>
 
 Q10. What did God create on the second day?
 A. Dry land
@@ -426,14 +427,15 @@ EXPLANATION: The host accepts the response naming Dan and Naphtali.
 REF: Nationals video - 01:24:20-01:24:48
 BIBLE: Genesis 30:3-8 <https://www.esv.org/verses/Genesis+30%3A3-8/>
 
-Q13. Which answer letter did the host confirm for the question asking who was not a child of Terah?
-A. A
-B. B
-C. C
-D. D
+Q13. The following are children of Terah except
+A. Abraham
+B. Nahor
+C. Haran
+D. Lot
 ANSWER: D
-EXPLANATION: The host confirms D, but the transcript does not include the original option text. The person who was not a child of Terah is not explicitly stated in the video captions.
+EXPLANATION: Lot was confirmed as the answer; he was Haran's son, not one of Terah's sons.
 REF: Nationals video - 01:24:54-01:25:28
+BIBLE: Genesis 11:27-29 <https://www.esv.org/verses/Genesis+11%3A27-29/>
 
 Q14. Which river was not among the four rivers flowing out of Eden?
 A. Pishon
