@@ -105,6 +105,29 @@ for (const file of ['native-bridge.bundle.js', 'parser.js', 'study.js', 'storage
   podcastHtml = replaceOnce(podcastHtml, `<script src="js/${file}"></script>`, `<script>\n${read('js/' + file)}\n</script>`);
 }
 fs.writeFileSync(path.join(podcastDir, 'index.html'), podcastHtml.replace(/[ \t]+$/gm, ''));
+const nationalsDeckText = read('curricula/discipleship-nationals/quiz.txt');
+const nationalsEdition = JSON.parse(read('curricula/discipleship-nationals/edition.json'));
+const nationalsDecks = require('../js/parser.js').parseDecks(nationalsDeckText);
+if (nationalsDecks.errors.length || nationalsDecks.decks.length !== 2 ||
+    nationalsDecks.decks[0].questions.length !== 32 || nationalsDecks.decks[1].questions.length !== 16 ||
+    !/^[A-Za-z0-9_-]{11}$/.test(nationalsEdition.videoId || '')) {
+  throw new Error('Discipleship Nationals must contain 32 Round 1 and 16 Round 2 questions and a valid video ID');
+}
+const nationalsData = { videoId: nationalsEdition.videoId };
+const nationalsDir = path.join(outputDir, 'discipleship-nationals');
+fs.mkdirSync(nationalsDir, { recursive: true });
+let nationalsHtml = read('index.html')
+  .replace('<head>', '<head>\n<base href="../">')
+  .replace(/<meta name="description"[^>]+>/, '<meta name="description" content="Study the Discipleship Nationals quiz rounds with multiple-choice questions and flashcards.">')
+  .replace('<title>Disciple — Study Decks</title>', '<title>Discipleship Nationals — Study Quiz</title>')
+  .replace('<link rel="manifest" href="manifest.webmanifest">', '')
+  .replace('<script src="js/supabase.bundle.js"></script>', '');
+nationalsHtml = replaceOnce(nationalsHtml, '<script type="application/json" id="starter-fallback">""</script>',
+  `<script type="application/json" id="starter-fallback">${scriptJson(nationalsDeckText)}</script>\n<script type="application/json" id="discipleship-nationals-data">${scriptJson(nationalsData)}</script>`);
+for (const file of ['native-bridge.bundle.js', 'parser.js', 'study.js', 'storage.js', 'progress-sync.js', 'account.js', 'mobile-study.js', 'transcripts.js', 'app.js']) {
+  nationalsHtml = replaceOnce(nationalsHtml, `<script src="js/${file}"></script>`, `<script>\n${read('js/' + file)}\n</script>`);
+}
+fs.writeFileSync(path.join(nationalsDir, 'index.html'), nationalsHtml.replace(/[ \t]+$/gm, ''));
 for (const file of ['manifest.webmanifest', 'service-worker.js', 'offline.html', '404.html', 'robots.txt', 'sitemap.xml', 'favicon.ico', 'style.css', 'brand.css', '_headers']) {
   fs.copyFileSync(path.join(root, file), path.join(outputDir, file));
 }
@@ -131,6 +154,6 @@ fs.writeFileSync(path.join(nativeOutputDir, 'index.html'), html);
 const nativeManifest = JSON.parse(read('manifest.webmanifest'));
 nativeManifest.start_url = './';
 fs.writeFileSync(path.join(nativeOutputDir, 'manifest.webmanifest'), JSON.stringify(nativeManifest, null, 2) + '\n');
-fs.writeFileSync(path.join(nativeOutputDir, 'service-worker.js'), read('service-worker.js').replace(/^  '(?:app|plug-podcast)\/',\r?\n/gm, ''));
+fs.writeFileSync(path.join(nativeOutputDir, 'service-worker.js'), read('service-worker.js').replace(/^  '(?:app|plug-podcast|discipleship-nationals)\/',\r?\n/gm, ''));
 fs.writeFileSync(path.join(outputDir, 'offline.html'), read('offline.html').replace('href="./"', 'href="./app/"'));
-console.log(`Built public landing, dist/app/index.html and native app (${Buffer.byteLength(html)} bytes)`);
+console.log(`Built public landing, core, Plug Podcast, Discipleship Nationals, and native apps (${Buffer.byteLength(html)} bytes)`);

@@ -13,3 +13,21 @@
   --cci-control-height: 48px;
   --cci-space: 8px;
 }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --cci-burgundy: #B51A2C;
+    --cci-burgundy-hover: #C6283C;
+    --cci-burgundy-dark-hover: #F25E6C;
+    --cci-burgundy-on-dark: #FF858E;
+    --cci-burgundy-soft-dark: #3B141A;
+  }
+}
+
+:root[data-theme="dark"] {
+  --cci-burgundy: #B51A2C;
+  --cci-burgundy-hover: #C6283C;
+  --cci-burgundy-dark-hover: #F25E6C;
+  --cci-burgundy-on-dark: #FF858E;
+  --cci-burgundy-soft-dark: #3B141A;
+}
