@@ -301,6 +301,7 @@ test('standalone dist package includes all PWA runtime assets', () => {
   assert.match(nationalsHtml, /id="discipleship-nationals-data"/);
   assert.match(nationalsHtml, /Discipleship Nationals - Round 1/);
   assert.match(nationalsHtml, /Discipleship Nationals - Round 2/);
+  assert.match(nationalsHtml, /Discipleship Nationals - Theme Challenge/);
   const html = fs.readFileSync(path.join(dist, 'app/index.html'), 'utf8');
   assert.doesNotMatch(html, /<script\s+src=(?!"js\/supabase\.bundle\.js")|<link rel="stylesheet"(?! href="style\.css")/i);
   assert.match(html, /<script src="js\/supabase\.bundle\.js"><\/script>/);

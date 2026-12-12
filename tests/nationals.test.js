@@ -14,18 +14,21 @@ function seconds(time) {
   return hours * 3600 + minutes * 60 + secondsPart;
 }
 
-test('Discipleship Nationals curriculum has 32 + 16 complete, timestamped questions', () => {
+test('Discipleship Nationals curriculum has 32 Round 1, 16 Round 2, and 6 Theme Challenge questions', () => {
   const source = read('curricula/discipleship-nationals/quiz.txt');
   const parsed = Parser.parseDecks(source);
   assert.deepEqual(parsed.errors, []);
-  assert.deepEqual(parsed.decks.map(deck => deck.questions.length), [32, 16]);
+  assert.deepEqual(parsed.decks.map(deck => deck.questions.length), [32, 16, 6]);
 
-  for (const deck of parsed.decks) {
+  for (const [deckIndex, deck] of parsed.decks.entries()) {
     for (const question of deck.questions) {
       assert.ok(question.question, `${deck.title} ${question.id} needs a question`);
       assert.equal(question.options.length, 4);
       assert.ok(question.options.every(Boolean), `${deck.title} ${question.id} needs four option texts`);
       assert.ok(question.explanation, `${deck.title} ${question.id} needs an explanation`);
+      if (deckIndex === 2) {
+        continue;
+      }
       const match = /^Nationals video - (\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})(?:; .+)?$/.exec(question.ref);
       assert.ok(match, `${deck.title} ${question.id} needs a video timestamp range`);
       assert.ok(seconds(match[1]) >= 3540 && seconds(match[2]) <= 5400);

@@ -466,3 +466,61 @@ ANSWER: A
 EXPLANATION: The accepted response is captioned as "Har"; Haran is the biblical place name.
 REF: Nationals video - 01:26:30-01:26:59
 BIBLE: Genesis 11:32 <https://www.esv.org/verses/Genesis+11%3A32/>
+
+DECK: Discipleship Nationals - Theme Challenge
+
+Q1. What was Celebration Church International's theme for 2020?
+A. Year of Movement
+B. Year of Light
+C. Occupy
+D. The Ebenezer Year
+ANSWER: A
+EXPLANATION: Celebration Church International named 2020 the Year of Movement.
+REF: Nationals video - 01:02:37-01:03:02
+
+Q2. What was Celebration Church International's theme for 2021?
+A. Year of Movement
+B. Year of Light
+C. Occupy
+D. Metamorphosis
+ANSWER: B
+EXPLANATION: Celebration Church International named 2021 the Year of Light.
+REF: Nationals video - 01:06:55-01:07:18
+
+Q3. What was Celebration Church International's theme for 2024?
+A. The Ebenezer Year
+B. Contagious
+C. Occupy: Heralding the Joshua Generation
+D. The Unstoppable Move of God
+ANSWER: C
+EXPLANATION: CCI declared 2024 as "Occupy: Heralding the Joshua Generation."
+REF: Nationals video - 01:10:24-01:10:49
+SOURCE: <https://www.christianevents.com.ng/>
+
+Q4. What was the Reboot Camp theme for 2022?
+A. Contagious
+B. Metamorphosis
+C. Occupy
+D. Year of Light
+ANSWER: A
+EXPLANATION: Reboot Camp 2022 used the theme "Contagious."
+REF: Nationals video - 01:04:21-01:04:40
+SOURCE: <https://www.youtube.com/watch?v=oS1o4IWSgyw>
+
+Q5. What was the Reboot Camp theme for 2024?
+A. Contagious
+B. Metamorphosis
+C. Occupy
+D. Year of Movement
+ANSWER: B
+EXPLANATION: Reboot Camp 2024 used the theme "Metamorphosis."
+REF: Nationals video - 01:09:19-01:09:31
+
+Q6. What phrase did Celebration Church International use for the official Reboot Camp 2025 theme?
+A. The Ebenezer Year
+B. The Unstoppable Move of God
+C. Year of Light
+D. Occupy
+ANSWER: B
+EXPLANATION: CCI described its official RBC 2025 theme as "the unstoppable move of God."
+SOURCE: <https://x.com/cci__global/status/1995478268107948081>
