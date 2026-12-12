@@ -110,9 +110,9 @@ const nationalsEdition = JSON.parse(read('curricula/discipleship-nationals/editi
 const nationalsDecks = require('../js/parser.js').parseDecks(nationalsDeckText);
 if (nationalsDecks.errors.length || nationalsDecks.decks.length !== 3 ||
     nationalsDecks.decks[0].questions.length !== 32 || nationalsDecks.decks[1].questions.length !== 16 ||
-    nationalsDecks.decks[2].questions.length !== 6 ||
+    nationalsDecks.decks[2].questions.length !== 7 ||
     !/^[A-Za-z0-9_-]{11}$/.test(nationalsEdition.videoId || '')) {
-  throw new Error('Discipleship Nationals must contain 32 Round 1, 16 Round 2, and 6 Theme Challenge questions and a valid video ID');
+  throw new Error('Discipleship Nationals must contain 32 Round 1, 16 Round 2, and 7 Theme Challenge questions and a valid video ID');
 }
 const nationalsData = { videoId: nationalsEdition.videoId };
 const nationalsDir = path.join(outputDir, 'discipleship-nationals');

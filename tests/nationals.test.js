@@ -14,11 +14,11 @@ function seconds(time) {
   return hours * 3600 + minutes * 60 + secondsPart;
 }
 
-test('Discipleship Nationals curriculum has 32 Round 1, 16 Round 2, and 6 Theme Challenge questions', () => {
+test('Discipleship Nationals curriculum has 32 Round 1, 16 Round 2, and 7 Theme Challenge questions', () => {
   const source = read('curricula/discipleship-nationals/quiz.txt');
   const parsed = Parser.parseDecks(source);
   assert.deepEqual(parsed.errors, []);
-  assert.deepEqual(parsed.decks.map(deck => deck.questions.length), [32, 16, 6]);
+  assert.deepEqual(parsed.decks.map(deck => deck.questions.length), [32, 16, 7]);
 
   for (const [deckIndex, deck] of parsed.decks.entries()) {
     for (const question of deck.questions) {
