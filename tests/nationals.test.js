@@ -38,18 +38,18 @@ test('Discipleship Nationals curriculum has 32 + 16 complete, timestamped questi
   }
 });
 
-test('only directly supported Nationals cards carry core-deck or transcript citations', () => {
+test('only directly supported Nationals cards carry core-deck or lesson-video citations', () => {
   const parsed = Parser.parseDecks(read('curricula/discipleship-nationals/quiz.txt'));
   const expectedSources = new Map([
-    ['0:0', 'Transcript: Theodicy IV [15:28]'],
-    ['0:1', 'Core deck: Section 10 Apologetics Q41 | Transcript: Did Jesus Rise from the Dead III [04:08-05:06]'],
-    ['0:7', 'Core deck: Section 12 Church History Q52 | Transcript: Baptism II [09:17-10:18]'],
-    ['0:18', 'Core deck: Section 9 Evangelism Q201 | Transcript: New Age Spirituality V [00:42-01:29]'],
-    ['0:20', 'Core deck: Section 10 Apologetics Q78 | Transcript: Is the Bible True II [03:12-04:15]'],
-    ['0:22', 'Core deck: Section 3 Predestination & Trinity Q17, Q63 | Transcript: Trinity I [04:07-06:10]'],
-    ['0:27', 'Core deck: Section 3 Predestination & Trinity Q63 | Transcript: Trinity I [04:07]'],
-    ['0:28', 'Core deck: Section 10 Apologetics Q49 | Transcript: Is the Bible True II [01:10-02:15]'],
-    ['0:29', 'Core deck: Section 7 Bible Experience I Q122 | Transcript: Hermeneutics (Part 1) II [15:07]']
+    ['0:0', 'Lesson video: Theodicy IV [15:28]'],
+    ['0:1', 'Core deck: Section 10 Apologetics Q41 | Lesson video: Did Jesus Rise from the Dead III [04:08-05:06]'],
+    ['0:7', 'Core deck: Section 12 Church History Q52 | Lesson video: Baptism II [09:17-10:18]'],
+    ['0:18', 'Core deck: Section 9 Evangelism Q201 | Lesson video: New Age Spirituality V [00:42-01:29]'],
+    ['0:20', 'Core deck: Section 10 Apologetics Q78 | Lesson video: Is the Bible True II [03:12-04:15]'],
+    ['0:22', 'Core deck: Section 3 Predestination & Trinity Q17, Q63 | Lesson video: Trinity I [04:07-06:10]'],
+    ['0:27', 'Core deck: Section 3 Predestination & Trinity Q63 | Lesson video: Trinity I [04:07]'],
+    ['0:28', 'Core deck: Section 10 Apologetics Q49 | Lesson video: Is the Bible True II [01:10-02:15]'],
+    ['0:29', 'Core deck: Section 7 Bible Experience I Q122 | Lesson video: Hermeneutics (Part 1) II [15:07]']
   ]);
 
   parsed.decks.forEach((deck, deckIndex) => {

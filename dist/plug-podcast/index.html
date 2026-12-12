@@ -2765,6 +2765,40 @@
       return item.deckId === deckId || (deckId && item.deckId && (item.deckId.indexOf(deckId) === 0 || deckId.indexOf(item.deckId) === 0));
     });
   }
+  function lessonVideoRouteFromSearch(search) {
+    var videoId = '', timeValue = '', contextValue = '';
+    String(search || '').replace(/^\?/, '').split('&').forEach(function (parameter) {
+      var separator = parameter.indexOf('=');
+      var key = separator < 0 ? parameter : parameter.slice(0, separator);
+      var value = separator < 0 ? '' : parameter.slice(separator + 1);
+      if (key === 'lessonVideo') videoId = value;
+      if (key === 'lessonTime') timeValue = value;
+      if (key === 'lessonContext') {
+        try { contextValue = decodeURIComponent(value); } catch (_) { contextValue = ''; }
+      }
+    });
+    if (!/^[A-Za-z0-9._-]{1,120}$/.test(videoId) || !/^\d{1,5}$/.test(timeValue)) return null;
+    var time = Number(timeValue);
+    if (!Number.isInteger(time) || time < 0 || time > 86400) return null;
+    var video = LESSON_VIDEOS.find(function (item) { return item.id === videoId; });
+    if (!video || !video.deckId) return null;
+    var deckVideos = lessonVideosForDeck(video.deckId);
+    var videoIndex = deckVideos.findIndex(function (item) { return item.id === videoId; });
+    if (videoIndex < 0) return null;
+    if (contextValue.length > 160 || /[\u0000-\u001f\u007f]/.test(contextValue)) contextValue = '';
+    return { name: 'lesson-video', id: video.deckId, videoIndex: videoIndex, videoTime: time, lessonContext: contextValue };
+  }
+  function clearLessonVideoSearch(search) {
+    if (!window.history || typeof window.history.replaceState !== 'function' || !window.location) return;
+    var remaining = String(search || '').replace(/^\?/, '').split('&').filter(function (parameter) {
+      if (!parameter) return false;
+      var separator = parameter.indexOf('=');
+      var key = separator < 0 ? parameter : parameter.slice(0, separator);
+      return key !== 'lessonVideo' && key !== 'lessonTime' && key !== 'lessonContext';
+    });
+    var targetUrl = (window.location.pathname || '') + (remaining.length ? '?' + remaining.join('&') : '') + (window.location.hash || '');
+    window.history.replaceState(window.history.state || null, '', targetUrl);
+  }
   // Visit-only selection; deliberately separate from persisted learner progress.
   var lessonVideoVisits = Object.create(null);
   var activePlaybackCheckpoint = null;
@@ -3171,6 +3205,33 @@
     }
     return url;
   }
+  function lessonVideoHandoffUrl(video, timeSec, context) {
+    if (!video || !/^[A-Za-z0-9._-]{1,120}$/.test(video.id || '') || !/^d-[a-z0-9-]{1,120}$/.test(video.deckId || '') ||
+        !Number.isFinite(timeSec) || timeSec < 0 || !window.location || !/^https?:$/.test(window.location.protocol) || !window.location.origin) return '';
+    var url = window.location.origin + '/app/?lessonVideo=' + encodeURIComponent(video.id) + '&lessonTime=' + Math.floor(timeSec);
+    if (context) url += '&lessonContext=' + encodeURIComponent(context);
+    return url;
+  }
+  function renderNationalsSupportingSource(source, currentDeckId) {
+    if (!source) return '';
+    var match = /^(?:(Core deck: .+?) \| )?Lesson video: (.+?) \[(\d{1,2}:\d{2}(?::\d{2})?)(?:-(\d{1,2}:\d{2}(?::\d{2})?))?\]$/.exec(source);
+    if (!match) {
+      return '<span class="ref-supporting-sources"><strong>Supporting source could not be linked:</strong> ' + esc(source) + '</span>';
+    }
+    var sourceRange = match[2] + ' [' + match[3] + (match[4] ? '-' + match[4] : '') + ']';
+    var sourceLink = parseReferenceLinks(sourceRange, currentDeckId).filter(function (link) {
+      return link.video && link.timeStr;
+    })[0];
+    var deckLabel = match[1] ? match[1].replace(/^Core deck:\s*/, '') : '';
+    var href = sourceLink ? lessonVideoHandoffUrl(sourceLink.video, sourceLink.timeSec, deckLabel) : '';
+    if (!href) {
+      return '<span class="ref-supporting-sources"><strong>Supporting video unavailable; citation retained:</strong> ' + esc(source) + '</span>';
+    }
+    deckLabel = deckLabel ? deckLabel + ' · ' : '';
+    var rangeLabel = match[3] + (match[4] ? '–' + match[4] : '');
+    var linkLabel = deckLabel + match[2] + ' · ' + rangeLabel;
+    return '<span class="ref-supporting-sources"><strong>Supporting lesson video:</strong> <a class="ref-lesson-video-link" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer" aria-label="Open lesson video: ' + esc(linkLabel) + '">' + esc(linkLabel) + '</a></span>';
+  }
   function renderReferenceNote(card, currentDeckId) {
     var sourceTime = podcast && card && /(?:^| — )(\d{2}:[0-5]\d:[0-5]\d)$/.exec(card.ref || '');
     var nationalsReference = nationals && card && /^Nationals video - (\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})(?:;\s*(.+))?$/.exec(card.ref || '');
@@ -3178,9 +3239,7 @@
     var episodeUrl = studySourceUrl(deck(currentDeckId), timestamp);
     if (episodeUrl) {
       var timeLabel = nationalsReference ? nationalsReference[1] + '-' + nationalsReference[2] : timestamp;
-      var supportingSources = nationalsReference && nationalsReference[3]
-        ? '<span class="ref-supporting-sources"><strong>Supporting sources:</strong> ' + esc(nationalsReference[3]) + '</span>'
-        : '';
+      var supportingSources = nationalsReference ? renderNationalsSupportingSource(nationalsReference[3], currentDeckId) : '';
       return '<p class="card-note card-ref"><a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timeLabel) : 'Watch the source video on YouTube') + '</a>' + supportingSources + '</p>';
     }
     if (!card || !card.ref) return '';
@@ -4912,6 +4971,7 @@
     var parsed = MobileStudy.parseChapterTitle(d.title), section = parsed.sectionNum || 1;
     var videos = lessonVideosForDeck(d.id), index = Math.max(0, Math.min(Number.isInteger(V.videoIndex) ? V.videoIndex : 0, videos.length - 1));
     var video = videos[index] || null, title = video ? recordingTitle(video.title) : parsed.topic + ' video lesson';
+    var lessonContext = typeof V.lessonContext === 'string' ? V.lessonContext : '';
     rememberLessonVideoVisit(d.id, video, V.videoTime);
     var adjacentNext = nextLessonDestination(d.id), adjacentPrevious = previousLessonDestination(d.id);
     var showJourney = !videos.length || (index === videos.length - 1 && ['last', 'missing', 'unknown'].indexOf(adjacentNext.kind) >= 0) || (index === 0 && ['missing', 'unknown'].indexOf(adjacentPrevious.kind) >= 0);
@@ -4957,7 +5017,7 @@
       studyPageHeader(d.id, '<div class="watch-saved-session">' + savedSessionResumeButton() + '</div>') +
       '<div class="lesson-video-content"><div class="lesson-video-main">' +
       '<section class="lesson-video-frame' + (video && canStartPlayback ? '' : ' is-unavailable') + '" aria-label="Lesson video player">' + player + '</section>' +
-      '<header class="lesson-video-topbar watch-title-block"><h1 id="lesson-video-title" tabindex="-1"><span class="watch-lesson-context">' + esc(parsed.topic) + ' / </span>' + esc(title) + '</h1><h2 class="lesson-video-position" id="lesson-video-navigation-context" data-video-nav="lesson" tabindex="-1" aria-live="polite" aria-label="' + esc(contextLabel) + '">' + (video ? 'Video ' + (index + 1) + ' of ' + videos.length : 'No recordings') + '</h2></header>' +
+      '<header class="lesson-video-topbar watch-title-block"><h1 id="lesson-video-title" tabindex="-1"><span class="watch-lesson-context">' + esc(parsed.topic) + ' / </span>' + esc(title) + '</h1><h2 class="lesson-video-position" id="lesson-video-navigation-context" data-video-nav="lesson" tabindex="-1" aria-live="polite" aria-label="' + esc(contextLabel) + '">' + (video ? 'Video ' + (index + 1) + ' of ' + videos.length : 'No recordings') + '</h2>' + (lessonContext ? '<p class="lesson-video-source-context">Supporting quiz question: ' + esc(lessonContext) + '</p>' : '') + '</header>' +
       (video && canStartPlayback ? '<div class="lesson-video-feedback"><p role="status" aria-live="polite" aria-atomic="true"></p><button type="button" class="btn sm" hidden>Retry video</button></div>' : '') +
       '<aside class="lesson-video-side" aria-label="Videos and transcript" data-watch-tool="' + watchTool + '">' + toolTabs + transcriptPanel + videoNav + '</aside>' +
       (function () {
@@ -7784,7 +7844,7 @@
       standaloneEdition ? load() : removeRetiredLocalData().then(load),
       loadStarterText(),
       standaloneEdition ? [] : loadDevotionals(),
-      standaloneEdition ? [] : loadLessonVideos(),
+      podcast ? [] : loadLessonVideos(),
       initializeAccount()
     ]).then(function (results) {
       var text = results[1];
@@ -7823,7 +7883,12 @@
       }).then(function () {
         accountBootReady = true;
         if (!activeStorageOwnerId) { requestedStorageOwnerId = null; }
-        if (isFirstRun) {
+        var lessonVideoRoute = lessonVideoRouteFromSearch(window.location.search || '');
+        if (lessonVideoRoute) {
+          clearLessonVideoSearch(window.location.search || '');
+          V = lessonVideoRoute;
+          syncHashWithView(V, true);
+        } else if (isFirstRun) {
           var setupReturn = S.onboardingDraft && S.onboardingDraft.accountReturn && /#\/settings$/.test(window.location.hash || '');
           V = setupReturn ? { name: 'settings', returnToOnboarding: true } : onboardingView(false);
           syncHashWithView(V, true);
