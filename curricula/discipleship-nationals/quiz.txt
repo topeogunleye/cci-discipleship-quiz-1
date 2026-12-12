@@ -7,7 +7,7 @@ C. Timothy
 D. Titus
 ANSWER: A
 EXPLANATION: The speaker accepted the response naming Trophimus.
-REF: Nationals video - 00:59:28-00:59:51
+REF: Nationals video - 00:59:28-00:59:51; Transcript: Theodicy IV [15:28]
 BIBLE: 2 Timothy 4:20 <https://www.esv.org/verses/2+Timothy+4%3A20/>
 
 Q2. Which apologetic theory claims Jesus survived crucifixion and was later seen alive?
@@ -17,7 +17,7 @@ C. The swoon theory
 D. The symbolic-resurrection theory
 ANSWER: C
 EXPLANATION: The clip identifies option C and describes the claim that Jesus survived crucifixion.
-REF: Nationals video - 01:00:02-01:00:24
+REF: Nationals video - 01:00:02-01:00:24; Core deck: Section 10 Apologetics Q41 | Transcript: Did Jesus Rise from the Dead III [04:08-05:06]
 
 Q3. From which city did Paul escape by being lowered in a basket through the wall?
 A. Jerusalem
@@ -73,7 +73,7 @@ C. Presbyterian
 D. Baptist
 ANSWER: D
 EXPLANATION: The speaker confirmed the response "Baptist."
-REF: Nationals video - 01:03:06-01:03:24
+REF: Nationals video - 01:03:06-01:03:24; Core deck: Section 12 Church History Q52 | Transcript: Baptism II [09:17-10:18]
 
 Q9. Which giant king had a bed described as nine cubits long and four cubits wide?
 A. Goliath
@@ -179,7 +179,7 @@ C. Ala
 D. Anyanwu
 ANSWER: B
 EXPLANATION: Response B was confirmed. The auto-caption spells the name phonetically as "Bquinsu," so the reconstructed spelling should be checked against the visual answer.
-REF: Nationals video - 01:08:09-01:08:26
+REF: Nationals video - 01:08:09-01:08:26; Core deck: Section 9 Evangelism Q201 | Transcript: New Age Spirituality V [00:42-01:29]
 
 Q20. Who rescued David when a giant was about to kill him in battle?
 A. Abishai
@@ -198,7 +198,7 @@ C. Manasseh
 D. Hezekiah
 ANSWER: D
 EXPLANATION: The speaker confirms Hezekiah.
-REF: Nationals video - 01:08:54-01:09:13
+REF: Nationals video - 01:08:54-01:09:13; Core deck: Section 10 Apologetics Q78 | Transcript: Is the Bible True II [03:12-04:15]
 BIBLE: 2 Kings 20:20 <https://www.esv.org/verses/2+Kings+20%3A20/>; 2 Chronicles 32:30 <https://www.esv.org/verses/2+Chronicles+32%3A30/>
 
 Q22. In which year did Reboot Camp use the theme "Metamorphosis"?
@@ -217,7 +217,8 @@ C. Personhood and incarnation
 D. Distinction and equality
 ANSWER: D
 EXPLANATION: The response "distinction and equality" was confirmed.
-REF: Nationals video - 01:09:38-01:09:56
+REF: Nationals video - 01:09:38-01:09:56; Core deck: Section 3 Predestination & Trinity Q17, Q63 | Transcript: Trinity I [04:07-06:10]
+BIBLE: John 1:1 <https://www.esv.org/verses/John+1%3A1/>
 
 Q24. Who was the father of King Ahab?
 A. Jehu
@@ -264,7 +265,7 @@ C. Distinction
 D. Creation
 ANSWER: C
 EXPLANATION: The response "distinction" was confirmed.
-REF: Nationals video - 01:11:47-01:12:05
+REF: Nationals video - 01:11:47-01:12:05; Core deck: Section 3 Predestination & Trinity Q63 | Transcript: Trinity I [04:07]
 BIBLE: John 1:1 <https://www.esv.org/verses/John+1%3A1/>
 
 Q29. Which non-biblical historian was named in connection with Jesus' execution under Pontius Pilate?
@@ -274,7 +275,7 @@ C. Suetonius
 D. Tacitus
 ANSWER: D
 EXPLANATION: The speaker confirms Tacitus.
-REF: Nationals video - 01:12:12-01:12:32
+REF: Nationals video - 01:12:12-01:12:32; Core deck: Section 10 Apologetics Q49 | Transcript: Is the Bible True II [01:10-02:15]
 
 Q30. Which Old Testament verse predicts a king entering Jerusalem on a donkey?
 A. Isaiah 7:14
@@ -283,7 +284,7 @@ C. Micah 5:2
 D. Malachi 3:1
 ANSWER: B
 EXPLANATION: The response naming Zechariah 9:9 was confirmed.
-REF: Nationals video - 01:12:36-01:12:57
+REF: Nationals video - 01:12:36-01:12:57; Core deck: Section 7 Bible Experience I Q122 | Transcript: Hermeneutics (Part 1) II [15:07]
 BIBLE: Zechariah 9:9 <https://www.esv.org/verses/Zechariah+9%3A9/>
 
 Q31. Which sermon did the Apostle name as the first to address the topic captioned "kyus"?

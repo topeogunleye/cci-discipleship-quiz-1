@@ -1102,10 +1102,16 @@
   }
   function renderReferenceNote(card, currentDeckId) {
     var sourceTime = podcast && card && /(?:^| — )(\d{2}:[0-5]\d:[0-5]\d)$/.exec(card.ref || '');
-    var nationalsTime = nationals && card && /\b(\d{2}:\d{2}:\d{2})-/.exec(card.ref || '');
-    var timestamp = sourceTime ? sourceTime[1] : nationalsTime ? nationalsTime[1] : '';
+    var nationalsReference = nationals && card && /^Nationals video - (\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})(?:;\s*(.+))?$/.exec(card.ref || '');
+    var timestamp = sourceTime ? sourceTime[1] : nationalsReference ? nationalsReference[1] : '';
     var episodeUrl = studySourceUrl(deck(currentDeckId), timestamp);
-    if (episodeUrl) return '<p class="card-note card-ref"><a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timestamp) : 'Watch the source video on YouTube') + '</a></p>';
+    if (episodeUrl) {
+      var timeLabel = nationalsReference ? nationalsReference[1] + '-' + nationalsReference[2] : timestamp;
+      var supportingSources = nationalsReference && nationalsReference[3]
+        ? '<span class="ref-supporting-sources"><strong>Supporting sources:</strong> ' + esc(nationalsReference[3]) + '</span>'
+        : '';
+      return '<p class="card-note card-ref"><a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timeLabel) : 'Watch the source video on YouTube') + '</a>' + supportingSources + '</p>';
+    }
     if (!card || !card.ref) return '';
     var links = parseReferenceLinks(card.ref, currentDeckId);
     var hasClickable = links.some(function (l) { return l.video && l.timeStr; });

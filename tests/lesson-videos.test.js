@@ -706,6 +706,7 @@ test('hybrid video study scopes questions to active video and preserves Section 
       lessonVideosForDeck: lessonVideosForDeck,
       cardsForVideo: cardsForVideo,
       setLessonVideos: val => { LESSON_VIDEOS = val; },
+      setNationals: val => { nationals = val; },
       parseReferenceLinks: parseReferenceLinks,
       resolveVideoForRef: resolveVideoForRef,
       renderReferenceNote: renderReferenceNote
@@ -950,4 +951,13 @@ test('hybrid video study scopes questions to active video and preserves Section 
   const htmlNoTime = t.renderReferenceNote({ id: 'c-none', ref: refNoTime });
   assert.doesNotMatch(htmlNoTime, /ref-timestamp-btn/);
   assert.match(htmlNoTime, /Not found in the provided sources/);
+
+  // 8. Nationals keeps its video timestamp link and displays appended sources.
+  t.setNationals({ videoId: 'fiuybzRgXvE' });
+  const nationalsRef = 'Nationals video - 01:00:02-01:00:24; Core deck: Section 10 Apologetics Q41 | Transcript: Did Jesus Rise from the Dead III [04:08-05:06]';
+  const htmlNationals = t.renderReferenceNote({ id: 'c-nationals', ref: nationalsRef }, 'd-discipleship-nationals-round-1');
+  assert.match(htmlNationals, /href="https:\/\/www\.youtube\.com\/watch\?v=fiuybzRgXvE&amp;t=3602"/);
+  assert.match(htmlNationals, /Watch on YouTube at 01:00:02-01:00:24/);
+  assert.match(htmlNationals, /class="ref-supporting-sources"/);
+  assert.match(htmlNationals, /Core deck: Section 10 Apologetics Q41 \| Transcript: Did Jesus Rise from the Dead III \[04:08-05:06\]/);
 });
