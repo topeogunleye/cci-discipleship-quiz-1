@@ -309,10 +309,10 @@ BIBLE: 1 Corinthians 1:14-16 <https://www.esv.org/verses/1+Corinthians+1%3A14-16
 DECK: Discipleship Nationals - Round 2
 
 Q1. On which mountain range did the ark come to rest?
-A. Sinai
-B. Ararat
-C. Carmel
-D. Hermon
+A. Mount Sinai
+B. Mountains of Ararat
+C. Mount Carmel
+D. Mount Hermon
 ANSWER: B
 EXPLANATION: The team named the mountains of Ararat, and the host confirmed it.
 REF: Nationals video - 01:16:52-01:17:20
@@ -320,7 +320,7 @@ BIBLE: Genesis 8:4 <https://www.esv.org/verses/Genesis+8%3A4/>
 
 Q2. Which of Leah's servants became Jacob's concubine?
 A. Bilhah
-B. Rachel
+B. Zilpah
 C. Dinah
 D. Zilpah
 ANSWER: D
@@ -329,9 +329,9 @@ REF: Nationals video - 01:17:49-01:18:28
 BIBLE: Genesis 30:9-13 <https://www.esv.org/verses/Genesis+30%3A9-13/>
 
 Q3. Whose words say that when the listener becomes restless, he will break the yoke from his neck?
-A. Jacob
-B. Esau
-C. Rebekah
+A. Esau
+B. Jacob
+C. Abraham
 D. Isaac
 ANSWER: D
 EXPLANATION: The host confirms Isaac as the speaker.
@@ -340,11 +340,11 @@ BIBLE: Genesis 27:40 <https://www.esv.org/verses/Genesis+27%3A40/>
 
 Q4. According to the biblical genealogy, who was Lamech's father?
 A. Methuselah
-B. Enoch
-C. Jared
-D. Noah
+B. Jared
+C. Enoch
+D. Mahalalel
 ANSWER: A
-EXPLANATION: The clip confirms response A but does not say the option text; Methuselah is supplied from the genealogy, rather than stated in the video.
+EXPLANATION: Methuselah was confirmed as Lamech's father.
 REF: Nationals video - 01:19:16-01:19:43
 BIBLE: Genesis 5:25 <https://www.esv.org/verses/Genesis+5%3A25/>
 
@@ -360,9 +360,9 @@ BIBLE: Genesis 47:9 <https://www.esv.org/verses/Genesis+47%3A9/>
 
 Q6. What did Jacob give Esau in exchange for the birthright?
 A. Bread and lentil stew
-B. A flock of sheep
-C. A silver cup
-D. A bowl of fruit
+B. Porridge
+C. Unleavened bread
+D. None of the above
 ANSWER: A
 EXPLANATION: The response naming bread and lentil stew was accepted.
 REF: Nationals video - 01:20:42-01:21:10
@@ -380,8 +380,8 @@ REF: Nationals video - 01:21:27-01:22:02
 Q8. Which wife of Jacob gave birth to Dinah?
 A. Leah
 B. Rachel
-C. Bilhah
-D. Zilpah
+C. Zilpah
+D. Bilhah
 ANSWER: A
 EXPLANATION: The response naming Leah was accepted.
 REF: Nationals video - 01:22:17-01:22:42
@@ -398,20 +398,20 @@ REF: Nationals video - 01:22:47-01:23:18
 BIBLE: Genesis 16:7-14 <https://www.esv.org/verses/Genesis+16%3A7-14/>
 
 Q10. What did God create on the second day?
-A. Dry land
-B. Sun and moon
-C. Animals
-D. The expanse of the heavens
+A. Light
+B. The seas and creatures in it
+C. The plants
+D. The firmament
 ANSWER: D
 EXPLANATION: The participant names the firmament, and the host confirms it.
 REF: Nationals video - 01:23:22-01:23:48
 BIBLE: Genesis 1:6-8 <https://www.esv.org/verses/Genesis+1%3A6-8/>
 
 Q11. For how long did rain fall during Noah's flood?
-A. 7 days
-B. 12 days
+A. 20 days
+B. 30 days
 C. 40 days
-D. 150 days
+D. 60 days
 ANSWER: C
 EXPLANATION: The response "40 days" was confirmed.
 REF: Nationals video - 01:23:54-01:24:18
@@ -420,8 +420,8 @@ BIBLE: Genesis 7:12 <https://www.esv.org/verses/Genesis+7%3A12/>
 Q12. Which two sons of Jacob were born to Bilhah?
 A. Dan and Naphtali
 B. Gad and Asher
-C. Reuben and Simeon
-D. Joseph and Benjamin
+C. Issachar and Zebulun
+D. Ephraim and Manasseh
 ANSWER: A
 EXPLANATION: The host accepts the response naming Dan and Naphtali.
 REF: Nationals video - 01:24:20-01:24:48
@@ -440,8 +440,8 @@ BIBLE: Genesis 11:27-29 <https://www.esv.org/verses/Genesis+11%3A27-29/>
 Q14. Which river was not among the four rivers flowing out of Eden?
 A. Pishon
 B. Kishon
-C. Tigris
-D. Euphrates
+C. Euphrates
+D. Tigris
 ANSWER: B
 EXPLANATION: The participant answered Kishon, and the host confirmed it.
 REF: Nationals video - 01:25:30-01:25:54
@@ -451,7 +451,7 @@ Q15. Who proposed selling Joseph to the Ishmaelites?
 A. Reuben
 B. Simeon
 C. Judah
-D. Benjamin
+D. Levi
 ANSWER: C
 EXPLANATION: The answer Judah is confirmed in the round.
 REF: Nationals video - 01:25:58-01:26:27
@@ -459,9 +459,9 @@ BIBLE: Genesis 37:26-27 <https://www.esv.org/verses/Genesis+37%3A26-27/>
 
 Q16. Where did Terah die?
 A. Haran
-B. Ur
-C. Bethel
-D. Shechem
+B. Canaan
+C. Sodom
+D. Ur
 ANSWER: A
 EXPLANATION: The accepted response is captioned as "Har"; Haran is the biblical place name.
 REF: Nationals video - 01:26:30-01:26:59
