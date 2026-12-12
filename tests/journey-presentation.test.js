@@ -16,7 +16,7 @@ function journeyFixture() {
     ], progress: {}, onboarding: {}, pausedSession: null
   };
   let watching = null;
-  const ctx = { S, StudyLogic, views: {}, podcast: null, window: { location: { protocol: 'https:' } }, MobileStudy: require('../js/mobile-study.js'),
+  const ctx = { S, StudyLogic, views: {}, podcast: null, nationals: null, window: { location: { protocol: 'https:' } }, MobileStudy: require('../js/mobile-study.js'),
     recentWatching: () => watching,
     prog: id => S.progress[id] || { cards: {} },
     homeFilter: '', esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
@@ -100,8 +100,14 @@ test('a lesson-number search remains consistent when Journey renders again after
 test('Journey offers the other study edition and omits the web link in the native app', () => {
   const fixture = journeyFixture();
   assert.match(fixture.html(), /href="plug-podcast\/" aria-label="Switch to Plug Podcast"/);
+  assert.match(fixture.html(), /href="discipleship-nationals\/" aria-label="Switch to Discipleship Nationals"/);
   fixture.ctx.podcast = {};
   assert.match(fixture.html(), /href="app\/" aria-label="Switch to CCI Discipleship"/);
+  assert.match(fixture.html(), /href="discipleship-nationals\/" aria-label="Switch to Discipleship Nationals"/);
+  fixture.ctx.podcast = null;
+  fixture.ctx.nationals = {};
+  assert.match(fixture.html(), /href="app\/" aria-label="Switch to CCI Discipleship"/);
+  assert.match(fixture.html(), /href="plug-podcast\/" aria-label="Switch to Plug Podcast"/);
   fixture.ctx.window.CciNative = { isNative: true };
   assert.doesNotMatch(fixture.html(), /aria-label="Switch to/);
 });

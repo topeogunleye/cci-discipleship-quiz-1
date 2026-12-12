@@ -28,6 +28,24 @@
   --cci-space: 8px;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --cci-burgundy: #B51A2C;
+    --cci-burgundy-hover: #C6283C;
+    --cci-burgundy-dark-hover: #F25E6C;
+    --cci-burgundy-on-dark: #FF858E;
+    --cci-burgundy-soft-dark: #3B141A;
+  }
+}
+
+:root[data-theme="dark"] {
+  --cci-burgundy: #B51A2C;
+  --cci-burgundy-hover: #C6283C;
+  --cci-burgundy-dark-hover: #F25E6C;
+  --cci-burgundy-on-dark: #FF858E;
+  --cci-burgundy-soft-dark: #3B141A;
+}
+
 </style>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -2091,7 +2109,10 @@
   var app = document.getElementById('app'), modal = document.getElementById('modal'), toastEl = document.getElementById('toast');
   var podcastData = document.getElementById('plug-podcast-data');
   var podcast = podcastData && podcastData.textContent ? JSON.parse(podcastData.textContent) : null;
-  var studyBrand = podcast ? 'Plug Podcast' : 'CCI Discipleship';
+  var nationalsData = document.getElementById('discipleship-nationals-data');
+  var nationals = nationalsData && nationalsData.textContent ? JSON.parse(nationalsData.textContent) : null;
+  var standaloneEdition = !!(podcast || nationals);
+  var studyBrand = podcast ? 'Plug Podcast' : nationals ? 'Discipleship Nationals' : 'CCI Discipleship';
   function defaultStudyState() { return { decks: [], progress: {}, watchHistory: {}, settings: { theme: 'light', bibleVersion: 'APIBIBLE_NKJV', shuffle: false, showStreak: true, showDraftDevotionals: false }, onboarding: { completed: false, goal: 'habit', dailyMinutes: 5, sessionSize: 5, startingLessonId: null, startingTopic: 'soteriology', preferredTime: 'anytime', committed: false }, onboardingDraft: null, streak: { lastStreakDate: null }, devotions: { read: {}, saved: {}, carouselHiddenOn: null }, completedToday: {}, cloudSyncDeviceId: null, seeded: false, dataVersion: 0, pausedSession: null }; }
   var S = defaultStudyState();
   var STARTER_DECKS = [], DEVOTIONALS = [], LESSON_VIDEOS = [];
@@ -2100,6 +2121,9 @@
   if (podcast) {
     account = null;
     KEY = 'plug-podcast.study.v1';
+  } else if (nationals) {
+    account = null;
+    KEY = 'discipleship-nationals.study.v1';
   }
   var browserLocalStorage = null, browserIndexedDB = null, animateRouteChange = false;
   var rocketScrollLock = null, rocketTriggerSelector = '#rocket-fab-btn';
@@ -2107,7 +2131,7 @@
   try { browserLocalStorage = window.localStorage; } catch (e) {}
   if (!browserLocalStorage) { try { if (typeof localStorage !== 'undefined') browserLocalStorage = localStorage; } catch (e) {} }
   try { browserIndexedDB = window.indexedDB; } catch (e) {}
-  var storageAdapter = Storage.createStorage({ indexedDB: browserIndexedDB, localStorage: browserLocalStorage, legacyKey: KEY, databaseName: podcast ? 'plug-podcast-study-data' : undefined });
+  var storageAdapter = Storage.createStorage({ indexedDB: browserIndexedDB, localStorage: browserLocalStorage, legacyKey: KEY, databaseName: podcast ? 'plug-podcast-study-data' : nationals ? 'discipleship-nationals-study-data' : undefined });
 
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var linkify = function (s) { return esc(s).replace(/https?:\/\/[^\s)]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>'; }); };
@@ -2664,7 +2688,7 @@
   }
   function loadStarterText() {
     var fallback = inlineStarterText() || (typeof window !== 'undefined' && window.CCI_STARTER_DECKS) || '';
-    if (podcast) return Promise.resolve(fallback);
+    if (standaloneEdition) return Promise.resolve(fallback);
     if (!window.location || window.location.protocol === 'file:' || typeof window.fetch !== 'function') return fallback ? Promise.resolve(fallback) : loadStarterFallbackScript();
 
     return window.fetch('decks/manifest.json').then(function (response) {
@@ -3170,11 +3194,23 @@
     }
     return url;
   }
+  function studySourceUrl(d, timestamp) {
+    if (podcast) return podcastEpisodeUrl(d, timestamp);
+    var videoId = nationals && nationals.videoId;
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '')) return '';
+    var url = 'https://www.youtube.com/watch?v=' + videoId;
+    if (/^\d{2}:\d{2}:\d{2}$/.test(timestamp || '')) {
+      var parts = timestamp.split(':').map(Number);
+      url += '&amp;t=' + (parts[0] * 3600 + parts[1] * 60 + parts[2]);
+    }
+    return url;
+  }
   function renderReferenceNote(card, currentDeckId) {
     var sourceTime = podcast && card && /(?:^| — )(\d{2}:[0-5]\d:[0-5]\d)$/.exec(card.ref || '');
-    var timestamp = sourceTime ? sourceTime[1] : '';
-    var episodeUrl = podcastEpisodeUrl(deck(currentDeckId), timestamp);
-    if (episodeUrl) return '<p class="card-note card-ref"><a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timestamp) : 'Watch the source episode on YouTube') + '</a></p>';
+    var nationalsTime = nationals && card && /\b(\d{2}:\d{2}:\d{2})-/.exec(card.ref || '');
+    var timestamp = sourceTime ? sourceTime[1] : nationalsTime ? nationalsTime[1] : '';
+    var episodeUrl = studySourceUrl(deck(currentDeckId), timestamp);
+    if (episodeUrl) return '<p class="card-note card-ref"><a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timestamp) : 'Watch the source video on YouTube') + '</a></p>';
     if (!card || !card.ref) return '';
     var links = parseReferenceLinks(card.ref, currentDeckId);
     var hasClickable = links.some(function (l) { return l.video && l.timeStr; });
@@ -3662,7 +3698,7 @@
     }
   }
   function accountSettingsSection() {
-    if (podcast) return '';
+    if (standaloneEdition) return '';
     var user = accountStatus && accountStatus.user, configured = !!(accountStatus && accountStatus.configured);
     var connectionState = accountStatus && accountStatus.initializationState;
     var connectionMessage = connectionState === 'loading' || accountBusy ? 'Connecting to account services…' : (accountStatus && accountStatus.initializationError || 'Account services are not configured yet. Guest study remains available on this device.');
@@ -4291,11 +4327,18 @@
   function renderStudySwitch() {
     var native = window.CciNative && window.CciNative.isNative;
     if (native || !window.location || !/^https?:$/.test(window.location.protocol)) return '';
-    var destination = podcast ? 'CCI Discipleship' : 'Plug Podcast';
-    var path = podcast ? 'app/' : 'plug-podcast/';
-    return '<a class="study-switch" href="' + path + '" aria-label="Switch to ' + destination + '">' +
-      '<span><small>Switch study</small><strong>' + destination + '</strong></span>' +
-      studyIcon('chevron-right') + '</a>';
+    var current = podcast ? 'podcast' : nationals ? 'nationals' : 'core';
+    var editions = [
+      { id: 'core', name: 'CCI Discipleship', path: 'app/' },
+      { id: 'podcast', name: 'Plug Podcast', path: 'plug-podcast/' },
+      { id: 'nationals', name: 'Discipleship Nationals', path: 'discipleship-nationals/' }
+    ];
+    var links = editions.filter(function (edition) { return edition.id !== current; }).map(function (edition) {
+      return '<a class="study-switch" href="' + edition.path + '" aria-label="Switch to ' + edition.name + '">' +
+        '<span><small>Switch study</small><strong>' + edition.name + '</strong></span>' +
+        studyIcon('chevron-right') + '</a>';
+    }).join('');
+    return '<div class="study-switch-links" role="group" aria-label="Switch study edition">' + links + '</div>';
   }
 
   function renderDesktopSidebar(currentTab) {
@@ -4826,7 +4869,7 @@
     var pct = total ? Math.round(100 * mastered / total) : 0;
     var parsed = MobileStudy.parseChapterTitle(d.title);
     var secNum = parsed.sectionNum || 1;
-    var episodeUrl = podcastEpisodeUrl(d);
+    var episodeUrl = studySourceUrl(d);
     var gradClass = 'deck-grad-' + (((secNum - 1) % 12) + 1);
 
     var steps = MobileStudy.getChapterSteps(d, p, {
@@ -4874,13 +4917,13 @@
     return chapterHeader + '<header class="chapter-view-header ' + gradClass + '">' +
       '<div class="chapter-view-hero">' +
         '<h1 class="chapter-view-title">' + esc(parsed.topic) + '</h1>' +
-        '<p class="chapter-view-sub">' + (episodeUrl ? 'Apostle Stephanie Ike Okafor · Episode ' + secNum : plural(lessonVideosForDeck(d.id).length, 'recording')) + '</p>' +
+        '<p class="chapter-view-sub">' + (episodeUrl ? (podcast ? 'Apostle Stephanie Ike Okafor · Episode ' + secNum : 'Discipleship Nationals video') : plural(lessonVideosForDeck(d.id).length, 'recording')) + '</p>' +
       '</div>' +
       chapterSvgIllustration(secNum) +
     '</header>' +
     '<section class="chapter-recordings" aria-labelledby="chapter-video-title">' +
       '<h2 class="sr-only" id="chapter-video-title">Recordings</h2>' +
-      (episodeUrl ? '<div class="row"><a class="btn" href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">Watch episode on YouTube</a><button type="button" class="btn primary" data-act="setup" data-mode="quiz" data-id="' + esc(d.id) + '">Take the quiz</button></div>' : lessonVideosForDeck(d.id).length ? '<div class="chapter-recording-list">' + lessonVideoGroups(lessonVideosForDeck(d.id), lessonVideoVisitRoute(d.id, lessonVideosForDeck(d.id)).videoIndex, true) + '</div><p class="sr-only">Current identifies the selected recording, separately from playback and mastery. Watching positions are saved on this device.</p>' : '<p class="meta">No recording is linked yet. You can still study with flashcards or take the lesson quiz.</p>') +
+      (episodeUrl ? '<div class="row"><a class="btn" href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (podcast ? 'Watch episode on YouTube' : 'Watch Nationals video on YouTube') + '</a><button type="button" class="btn primary" data-act="setup" data-mode="quiz" data-id="' + esc(d.id) + '">Take the quiz</button></div>' : lessonVideosForDeck(d.id).length ? '<div class="chapter-recording-list">' + lessonVideoGroups(lessonVideosForDeck(d.id), lessonVideoVisitRoute(d.id, lessonVideosForDeck(d.id)).videoIndex, true) + '</div><p class="sr-only">Current identifies the selected recording, separately from playback and mastery. Watching positions are saved on this device.</p>' : '<p class="meta">No recording is linked yet. You can still study with flashcards or take the lesson quiz.</p>') +
     '</section>' +
     compactPractice + '<details class="chapter-more-practice"><summary>More practice</summary><section class="chapter-timeline-section" aria-label="Study Steps">' +
       '<div class="timeline-intro">' +
@@ -5728,7 +5771,7 @@
     var header = '<header class="quick-start-header">' +
       (optional ? '<button type="button" class="quick-start-back" data-act="' + (editing ? 'onboarding-cancel' : 'onboarding-back') + '">' + studyIcon('chevron-left') + 'Back</button>' : '') +
       '<strong>' + studyBrand + '</strong>' +
-      (!podcast && !optional && !accountStatus.user ? '<button type="button" class="quick-start-link" data-act="onboarding-signin">Sign in</button>' : '') + '</header>';
+      (!standaloneEdition && !optional && !accountStatus.user ? '<button type="button" class="quick-start-link" data-act="onboarding-signin">Sign in</button>' : '') + '</header>';
     var empty = unavailable ? '<div class="quick-start-empty" role="status"><p>Study materials are not available yet. Connect to the internet and try loading them again.</p><button type="button" class="btn" data-act="onboarding-retry">Retry loading</button></div>' : '';
     var action = '<button type="button" class="btn primary quick-start-primary" data-act="' + (editing ? 'onboarding-save' : 'onboarding-start') + '"' + (unavailable ? ' disabled' : '') + '>' + primary + '</button>';
     if (!optional) {
@@ -5739,6 +5782,7 @@
         '<button type="button" class="quick-start-link quick-start-customize" data-act="onboarding-customize">' + studyIcon('target') + '<span>Choose lesson and session size</span></button>' +
         '<button type="button" class="quick-start-link" data-act="onboarding-browse">Browse lessons</button></div>' +
         (podcast ? '<p class="meta">Study Apostle Stephanie Ike Okafor’s 12 Plug Podcast episodes. Your progress is saved on this device.</p>' :
+          nationals ? '<p class="meta">Study the Discipleship Nationals quiz rounds. Your progress is saved separately on this device.</p>' :
           '<aside class="quick-start-account"><div class="quick-start-account-heading">' + studyIcon('file-text') + '<strong>No account needed to practise.</strong></div><p>Sign in to sync progress and watch lessons.</p><p class="meta">Offline study is available after the app and study materials finish loading. Private videos and transcripts need sign-in and internet.</p></aside>') +
         renderStudySwitch() + '</section>';
     }
@@ -7765,10 +7809,10 @@
 
   function boot() {
     return Promise.all([
-      podcast ? load() : removeRetiredLocalData().then(load),
+      standaloneEdition ? load() : removeRetiredLocalData().then(load),
       loadStarterText(),
-      podcast ? [] : loadDevotionals(),
-      podcast ? [] : loadLessonVideos(),
+      standaloneEdition ? [] : loadDevotionals(),
+      standaloneEdition ? [] : loadLessonVideos(),
       initializeAccount()
     ]).then(function (results) {
       var text = results[1];

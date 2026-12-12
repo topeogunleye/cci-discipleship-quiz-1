@@ -33,6 +33,18 @@ YouTube videos. Study progress is saved locally for this edition. The
 [episode list](curricula/plug-podcast/episodes.json) and
 [question bank](curricula/plug-podcast/quiz.txt) are the curriculum sources.
 
+## Discipleship Nationals study edition
+
+Run `npm run dev` and open <http://localhost:8000/discipleship-nationals/>. This
+standalone edition contains the two quiz rounds transcribed from the Nationals
+video segment at 59:00–1:30:00. Card references link to the corresponding
+video timestamps; Scripture references link to ESV passages. Some answers or
+names are marked as uncertain where the video captions did not state or clearly
+capture them. Progress is stored separately from both the core curriculum and
+Plug Podcast editions. The [question bank](curricula/discipleship-nationals/quiz.txt)
+and [edition metadata](curricula/discipleship-nationals/edition.json) are its
+curriculum sources.
+
 ## Search indexing
 
 Only `https://cci-discipleship-quiz.pages.dev/` is intended for search. The
@@ -103,7 +115,7 @@ node --test
 - **Exam mode:** take a timed, mixed-deck exam and review answers after submission or time expiry.
 - **Progress:** see deck-level mastery, saved quiz bests, and collection totals.
 - **Deck search and editing:** find a deck quickly; rename a deck and add, edit, delete, search, or export its cards.
-- **Themes:** cycle through automatic, light, and dark appearance (deep indigo `#12103A`).
+- **Themes:** cycle through automatic, light, and dark appearance. Dark mode uses the Nationals-inspired charcoal, warm-neutral, and burgundy palette.
 
 ## Import and backup
 

@@ -22,11 +22,11 @@ function contrastRatio(foreground, background) {
 test('hint and text tokens meet contrast targets in light and dark themes', () => {
   const darkHint = styles.match(/:root\[data-theme="dark"\]\s*\{[^}]*--faint:\s*(#[\da-f]{6});/i);
   assert.ok(darkHint, 'Expected the dark hint token');
-  assert.ok(contrastRatio(darkHint[1], '#12103A') >= 4.5, 'Dark hint text must meet WCAG AA on the page background');
-  assert.ok(contrastRatio(darkHint[1], '#1D1A55') >= 4.5, 'Dark hint text must meet WCAG AA on the card surface');
+  assert.ok(contrastRatio(darkHint[1], '#101010') >= 4.5, 'Dark hint text must meet WCAG AA on the page background');
+  assert.ok(contrastRatio(darkHint[1], '#1B1A19') >= 4.5, 'Dark hint text must meet WCAG AA on the card surface');
   assert.ok(contrastRatio('#4A486F', '#F5F6FB') >= 4.5, 'Light body text must meet WCAG AA');
-  assert.ok(contrastRatio('#F2F1FD', '#12103A') >= 4.5, 'Dark body and large text must meet WCAG AA');
-  assert.ok(contrastRatio('#F2F1FD', '#1D1A55') >= 3, 'Dark large text must meet WCAG AA');
+  assert.ok(contrastRatio('#FFF8F0', '#101010') >= 4.5, 'Dark body and large text must meet WCAG AA');
+  assert.ok(contrastRatio('#FFF8F0', '#1B1A19') >= 3, 'Dark large text must meet WCAG AA');
 });
 
 test('white text meets WCAG AA contrast across all deck gradient stops', () => {
@@ -89,17 +89,17 @@ test('sunrise gradient text uses dark ink with WCAG AA contrast', () => {
 
 test('dark desktop feedback and the active navigation item retain accessible contrast', () => {
   const requiredTokens = [
-    '--desktop-quiz-correct-bg: #14402C;',
-    '--desktop-quiz-correct-color: #5FD39A;',
-    '--desktop-quiz-wrong-bg: #4A1830;',
-    '--desktop-quiz-wrong-color: #FF8FAB;',
-    '--desktop-reflection-bg: #2D2A70;',
-    '--desktop-step-bg: #14402C;'
+    '--desktop-quiz-correct-bg: #173A29;',
+    '--desktop-quiz-correct-color: #8BE0AD;',
+    '--desktop-quiz-wrong-bg: #451A1F;',
+    '--desktop-quiz-wrong-color: #FFA0A7;',
+    '--desktop-reflection-bg: #33251B;',
+    '--desktop-step-bg: #173A29;'
   ];
   for (const token of requiredTokens) assert.ok(styles.includes(token), `Missing ${token}`);
 
-  assert.ok(contrastRatio('#5FD39A', '#14402C') >= 4.5, 'Dark correct state must meet WCAG AA');
-  assert.ok(contrastRatio('#FF8FAB', '#4A1830') >= 4.5, 'Dark incorrect state must meet WCAG AA');
+  assert.ok(contrastRatio('#8BE0AD', '#173A29') >= 4.5, 'Dark correct state must meet WCAG AA');
+  assert.ok(contrastRatio('#FFA0A7', '#451A1F') >= 4.5, 'Dark incorrect state must meet WCAG AA');
   assert.ok(contrastRatio('#B5173A', '#FFFFFF') >= 4.5, 'Active navigation text must meet WCAG AA');
   assert.match(styles, /\.desktop-sidebar \.desktop-nav-item\.active,[\s\S]*?background: #FFFFFF;/);
 });
