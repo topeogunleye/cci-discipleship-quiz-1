@@ -1033,6 +1033,12 @@ a:hover { color: var(--link-hover); }
   font-style: italic;
 }
 
+.card-ref .ref-supporting-sources {
+  display: block;
+  margin-top: .25em;
+  font-style: normal;
+}
+
 .card-bible a {
   color: inherit;
   text-decoration: underline;
