@@ -165,3 +165,26 @@ test('rocket entries prefill the shared builder; Quick Challenge keeps its fast 
   assert.equal(app.launches[0].opts.challenge, true);
   assert.equal(app.launches[0].cards.length, 10);
 });
+
+test('practice builder sheet stays centered and bounded on short and wide desktop viewports', () => {
+  const path = require('node:path');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  const sheetStart = css.indexOf('/* Shared Practice builder:');
+  assert.notEqual(sheetStart, -1);
+  const builderCss = css.slice(sheetStart);
+  assert.match(
+    builderCss,
+    /@media \(min-width: 768px\) \{[\s\S]*?#modal \.practice-builder-sheet \{[^}]*inset:\s*0;[^}]*margin:\s*auto;[^}]*transform:\s*none;[^}]*\}/
+  );
+  const shortMedia = builderCss.match(/@media \(max-height: 640px\) \{([\s\S]*?)\n\}/);
+  assert.ok(shortMedia, 'Expected @media (max-height: 640px) block for practice builder');
+  assert.doesNotMatch(
+    shortMedia[1],
+    /transform:\s*none|top:\s*auto|bottom:\s*16px/,
+    'Short-viewport rule must not reset desktop transform without scoping to mobile width'
+  );
+  assert.match(
+    builderCss,
+    /@media \(max-width: 767px\) and \(max-height: 640px\) \{[\s\S]*?#modal \.practice-builder-sheet \{[^}]*top:\s*auto;[^}]*bottom:\s*16px;[^}]*transform:\s*none;[^}]*\}/
+  );
+});
