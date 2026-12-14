@@ -991,3 +991,141 @@ test('hybrid video study scopes questions to active video and preserves Section 
   assert.equal(t.lessonVideoRouteFromSearch('?lessonVideo=unknown-video&lessonTime=248'), null);
   assert.equal(t.lessonVideoRouteFromSearch('?lessonVideo=' + lessonVideo.id + '&lessonTime=86401'), null);
 });
+
+test('standalone quiz and flashcard video references open in a separate browser tab without clobbering active study', () => {
+  const appSource = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  const catalog = JSON.parse(fs.readFileSync(path.join(root, 'content/lesson-videos.json'), 'utf8'));
+  const elements = {
+    app: { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] },
+    modal: { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] },
+    toast: { textContent: '', className: '' }
+  };
+  let replacedUrl = '';
+  let savedCount = 0;
+  let syncCalls = 0;
+  const doc = {
+    body: { appendChild: n => n, removeChild: n => n },
+    getElementById: id => elements[id],
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    activeElement: { focus() {} },
+    documentElement: { clientWidth: 1280, setAttribute() {}, removeAttribute() {} },
+    contains: () => true
+  };
+  const win = {
+    DeckParser: require('../js/parser.js'),
+    StudyStorage: require('../js/storage.js'),
+    CCITranscripts: require('../js/transcripts.js'),
+    MobileStudy: require('../js/mobile-study.js'),
+    StudyLogic: require('../js/study.js'),
+    ProgressSync: require('../js/progress-sync.js'),
+    CCIAccount: { create: () => ({ init: () => Promise.resolve({ configured: false }) }) },
+    location: { protocol: 'https:', origin: 'https://study.example', pathname: '/app/', href: 'https://study.example/app/#/study/quiz' },
+    history: { state: null, replaceState: (_s, _t, url) => { replacedUrl = url; } },
+    navigator: { standalone: false, onLine: true },
+    matchMedia: () => ({ matches: false }),
+    innerHeight: 800,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    scrollTo: () => {},
+    localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    indexedDB: null
+  };
+  const testWrapper = appSource.replace('  boot();', `
+    save = function () { window._onSave(); return Promise.resolve({ ok: true }); };
+    syncCloudProgress = function () { window._onSync(); return Promise.resolve(true); };
+    window._refTest = {
+      setV: val => { V = val; },
+      setS: val => { S = val; },
+      setAccount: val => { account = val; accountStatus = { user: { id: 'u1' }, videoReady: true }; },
+      setLessonVideos: val => { LESSON_VIDEOS = val; },
+      lessonVideoRouteFromSearch: lessonVideoRouteFromSearch,
+      clearLessonVideoSearch: clearLessonVideoSearch,
+      renderReferenceNote: renderReferenceNote,
+      render: render,
+      activeCheckpoint: () => activePlaybackCheckpoint,
+      scheduleSync: scheduleCloudProgressSync
+    };
+  `);
+  vm.runInNewContext(
+    testWrapper,
+    {
+      window: Object.assign(win, { _onSave: () => { savedCount++; }, _onSync: () => { syncCalls++; } }),
+      document: doc,
+      navigator: win.navigator,
+      URL,
+      Request,
+      Response,
+      Headers,
+      AbortController,
+      fetch: () => new Promise(() => {}),
+      setTimeout: () => {},
+      clearTimeout: () => {}
+    }
+  );
+  const t = win._refTest;
+  t.counts = () => ({ savedCount, syncCalls });
+  t.setLessonVideos(catalog.videos);
+  const card = {
+    id: 'c-1',
+    question: 'What is justification by faith?',
+    ref: 'BAPTISM I — [01:35] - [02:50]'
+  };
+
+  for (const viewName of ['quiz', 'flash', 'results']) {
+    t.setV({ name: viewName });
+    const html = t.renderReferenceNote(card, 'd-discipleship-experience-section-12-church-history');
+    assert.match(html, /<a class="ref-timestamp-btn" href="https:\/\/study\.example\/app\/\?lessonVideo=section-12-baptism-i&amp;lessonTime=92&amp;lessonContext=What%20is%20justification%20by%20faith%3F&amp;lessonRef=1" target="_blank" rel="noopener noreferrer"/, viewName);
+    assert.match(html, /opens in a new tab/, viewName);
+    assert.doesNotMatch(html, /data-act="seek-video-reference"/, viewName);
+  }
+
+  // Root dev paths also resolve to the current path when outside /app/
+  win.location.pathname = '/';
+  t.setV({ name: 'quiz' });
+  const rootHtml = t.renderReferenceNote(card, 'd-discipleship-experience-section-12-church-history');
+  assert.match(rootHtml, /href="https:\/\/study\.example\/\?lessonVideo=section-12-baptism-i&amp;lessonTime=92/);
+  win.location.pathname = '/app/';
+
+  // In-video study modal, standalone PWA, native Capacitor, and file:// keep in-tab button seeking
+  t.setV({ name: 'lesson-video', videoStudy: { name: 'quiz' } });
+  assert.match(t.renderReferenceNote(card, 'd-discipleship-experience-section-12-church-history'), /<button type="button" class="ref-timestamp-btn" data-act="seek-video-reference"/);
+
+  t.setV({ name: 'quiz' });
+  win.matchMedia = q => ({ matches: q === '(display-mode: standalone)' });
+  assert.match(t.renderReferenceNote(card, 'd-discipleship-experience-section-12-church-history'), /<button type="button" class="ref-timestamp-btn" data-act="seek-video-reference"/);
+  win.matchMedia = () => ({ matches: false });
+
+  win.CciNative = { isNative: true };
+  assert.match(t.renderReferenceNote(card, 'd-discipleship-experience-section-12-church-history'), /<button type="button" class="ref-timestamp-btn" data-act="seek-video-reference"/);
+  win.CciNative = { isNative: false };
+
+  win.location.protocol = 'file:';
+  assert.match(t.renderReferenceNote(card, 'd-discipleship-experience-section-12-church-history'), /<button type="button" class="ref-timestamp-btn" data-act="seek-video-reference"/);
+  win.location.protocol = 'https:';
+
+  // Opening a reference tab routes with lessonRef=1, clears search params, and does not clobber storage/sync
+  const route = t.lessonVideoRouteFromSearch('?lessonVideo=section-12-baptism-i&lessonTime=92&lessonContext=What%20is%20justification%20by%20faith%3F&lessonRef=1');
+  assert.equal(route.referenceTab, true);
+  assert.equal(route.autoPlayVideo, true);
+  assert.equal(route.videoTime, 92);
+  assert.equal(route.lessonContext, 'What is justification by faith?');
+  win.location.hash = '#/video/d-discipleship-experience-section-12-church-history/0?t=92';
+  t.clearLessonVideoSearch('?lessonVideo=section-12-baptism-i&lessonTime=92&lessonRef=1');
+  assert.equal(replacedUrl, '/app/#/video/d-discipleship-experience-section-12-church-history/0?t=92');
+
+  const player = { currentTime: 105, duration: 500, readyState: 1, addEventListener() {}, play: () => Promise.resolve(), pause() {} };
+  doc.getElementById = id => id === 'lesson-video-player' ? player : elements[id];
+  t.setAccount({ status: () => ({ user: { id: 'u1' }, videoReady: true }) });
+  t.setS({ decks: [{ id: route.id, title: '(Section 12) Church History', cards: [card] }], progress: {}, watchHistory: {}, settings: {} });
+  t.setV(route);
+  t.render();
+  assert.match(elements.app.innerHTML, /From study: What is justification by faith\?/);
+  const checkpoint = t.activeCheckpoint();
+  assert.equal(typeof checkpoint, 'function');
+  const beforeCounts = t.counts();
+  checkpoint(true);
+  t.scheduleSync(true);
+  assert.deepEqual(t.counts(), beforeCounts);
+});

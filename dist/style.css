@@ -9580,6 +9580,11 @@ html[data-theme="dark"] .desktop-sidebar .desktop-nav-item.active:hover {
   transform: translateY(0);
 }
 
+.ref-timestamp-btn:focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 2px;
+}
+
 .ref-play-icon {
   font-size: 0.72em;
   line-height: 1;
