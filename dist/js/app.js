@@ -2335,7 +2335,7 @@
     var editions = [
       { id: 'core', name: 'CCI Discipleship', path: 'app/' },
       { id: 'podcast', name: 'Plug Podcast', path: 'plug-podcast/' },
-      { id: 'nationals', name: 'Discipleship Nationals', path: 'discipleship-nationals/' }
+      { id: 'nationals', name: 'D.Nationals', path: 'discipleship-nationals/' }
     ];
     var links = editions.filter(function (edition) { return edition.id !== current; }).map(function (edition) {
       return '<a class="study-switch" href="' + edition.path + '" aria-label="Switch to ' + edition.name + '">' +
