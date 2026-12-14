@@ -100,10 +100,10 @@ test('a lesson-number search remains consistent when Journey renders again after
 test('Journey offers the other study edition and omits the web link in the native app', () => {
   const fixture = journeyFixture();
   assert.match(fixture.html(), /href="plug-podcast\/" aria-label="Switch to Plug Podcast"/);
-  assert.match(fixture.html(), /href="discipleship-nationals\/" aria-label="Switch to Discipleship Nationals"/);
+  assert.match(fixture.html(), /href="discipleship-nationals\/" aria-label="Switch to D\.Nationals"/);
   fixture.ctx.podcast = {};
   assert.match(fixture.html(), /href="app\/" aria-label="Switch to CCI Discipleship"/);
-  assert.match(fixture.html(), /href="discipleship-nationals\/" aria-label="Switch to Discipleship Nationals"/);
+  assert.match(fixture.html(), /href="discipleship-nationals\/" aria-label="Switch to D\.Nationals"/);
   fixture.ctx.podcast = null;
   fixture.ctx.nationals = {};
   assert.match(fixture.html(), /href="app\/" aria-label="Switch to CCI Discipleship"/);
