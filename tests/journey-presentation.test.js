@@ -16,7 +16,7 @@ function journeyFixture() {
     ], progress: {}, onboarding: {}, pausedSession: null
   };
   let watching = null;
-  const ctx = { S, StudyLogic, views: {}, podcast: null, nationals: null, window: { location: { protocol: 'https:' } }, MobileStudy: require('../js/mobile-study.js'),
+  const ctx = { S, StudyLogic, views: {}, podcast: null, nationals: null, triumph30: null, window: { location: { protocol: 'https:' } }, MobileStudy: require('../js/mobile-study.js'),
     recentWatching: () => watching,
     prog: id => S.progress[id] || { cards: {} },
     homeFilter: '', esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
@@ -101,13 +101,21 @@ test('Journey offers the other study edition and omits the web link in the nativ
   const fixture = journeyFixture();
   assert.match(fixture.html(), /href="plug-podcast\/" aria-label="Switch to Plug Podcast"/);
   assert.match(fixture.html(), /href="discipleship-nationals\/" aria-label="Switch to D\.Nationals"/);
+  assert.match(fixture.html(), /href="triumph30\/" aria-label="Switch to Triumph30"/);
   fixture.ctx.podcast = {};
   assert.match(fixture.html(), /href="app\/" aria-label="Switch to CCI Discipleship"/);
   assert.match(fixture.html(), /href="discipleship-nationals\/" aria-label="Switch to D\.Nationals"/);
+  assert.match(fixture.html(), /href="triumph30\/" aria-label="Switch to Triumph30"/);
   fixture.ctx.podcast = null;
   fixture.ctx.nationals = {};
   assert.match(fixture.html(), /href="app\/" aria-label="Switch to CCI Discipleship"/);
   assert.match(fixture.html(), /href="plug-podcast\/" aria-label="Switch to Plug Podcast"/);
+  assert.match(fixture.html(), /href="triumph30\/" aria-label="Switch to Triumph30"/);
+  fixture.ctx.nationals = null;
+  fixture.ctx.triumph30 = {};
+  assert.match(fixture.html(), /href="app\/" aria-label="Switch to CCI Discipleship"/);
+  assert.match(fixture.html(), /href="plug-podcast\/" aria-label="Switch to Plug Podcast"/);
+  assert.match(fixture.html(), /href="discipleship-nationals\/" aria-label="Switch to D\.Nationals"/);
   fixture.ctx.window.CciNative = { isNative: true };
   assert.doesNotMatch(fixture.html(), /aria-label="Switch to/);
 });
