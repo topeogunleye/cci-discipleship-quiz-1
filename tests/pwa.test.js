@@ -26,8 +26,9 @@ test('web app manifest declares standalone install metadata and valid icon asset
 test('service worker uses versioned shell/deck caches and an offline navigation fallback', () => {
   const serviceWorker = read('service-worker.js');
   assert.match(serviceWorker, /CACHE_PREFIX\s*=\s*'cci-study-pwa-'/);
-  assert.match(serviceWorker, /CACHE_NAME\s*=\s*CACHE_PREFIX \+ 'v141'/);
+  assert.match(serviceWorker, /CACHE_NAME\s*=\s*CACHE_PREFIX \+ 'v142'/);
   assert.match(serviceWorker, /'discipleship-nationals\/'/);
+  assert.match(serviceWorker, /'triumph30\/'/);
   assert.match(serviceWorker, /decks\/manifest\.json/);
   assert.match(serviceWorker, /content\/devotionals\.json/);
   assert.match(serviceWorker, /content\/lesson-transcripts\.json/);
@@ -58,7 +59,8 @@ test('activation deletes previous app caches and deck assets absent from the cur
     [url('settings.json'), {}]
   ]);
   const cacheStore = new Map([
-    ['cci-study-pwa-v141', activeEntries],
+    ['cci-study-pwa-v142', activeEntries],
+    ['cci-study-pwa-v141', new Map()],
     ['cci-study-pwa-v140', new Map()],
     ['cci-study-pwa-v101', new Map()],
     ['cci-study-pwa-v100', new Map()],
@@ -128,7 +130,8 @@ test('activation deletes previous app caches and deck assets absent from the cur
 
   assert.equal(cacheStore.has('cci-study-pwa-v50'), false);
   assert.equal(cacheStore.has('cci-study-pwa-v51'), false);
-  assert.equal(cacheStore.has('cci-study-pwa-v141'), true);
+  assert.equal(cacheStore.has('cci-study-pwa-v142'), true);
+  assert.equal(cacheStore.has('cci-study-pwa-v141'), false);
   assert.equal(cacheStore.has('cci-study-pwa-v140'), false);
   assert.equal(cacheStore.has('cci-study-pwa-v101'), false);
   assert.equal(cacheStore.has('cci-study-pwa-v100'), false);
@@ -306,8 +309,13 @@ test('standalone dist package includes all PWA runtime assets', () => {
   assert.doesNotMatch(html, /<script\s+src=(?!"js\/supabase\.bundle\.js")|<link rel="stylesheet"(?! href="style\.css")/i);
   assert.match(html, /<script src="js\/supabase\.bundle\.js"><\/script>/);
   assert.match(html, /rel="manifest" href="manifest\.webmanifest"/);
+  assert.ok(fs.existsSync(path.join(dist, 'triumph30/index.html')));
+  const triumph30Html = fs.readFileSync(path.join(dist, 'triumph30/index.html'), 'utf8');
+  assert.match(triumph30Html, /id="triumph30-data"/);
+  assert.match(triumph30Html, /Hebrews 1 · Better Than Angels/);
+  assert.match(triumph30Html, /Hebrews 13 · Outside the Camp & Praise/);
   const worker = fs.readFileSync(path.join(dist, 'service-worker.js'), 'utf8');
-  assert.match(worker, /CACHE_NAME\s*=\s*CACHE_PREFIX \+ 'v141'/);
+  assert.match(worker, /CACHE_NAME\s*=\s*CACHE_PREFIX \+ 'v142'/);
   const coreBlock = worker.match(/const CORE_FILES = \[([\s\S]*?)\];/);
   assert.ok(coreBlock, 'Service worker defines its core precache files');
   const coreFiles = Array.from(coreBlock[1].matchAll(/'([^']+)'/g), match => match[1]);
@@ -321,5 +329,6 @@ test('standalone dist package includes all PWA runtime assets', () => {
   }
   const nativeWorker = fs.readFileSync(path.join(root, 'dist-native/service-worker.js'), 'utf8');
   assert.doesNotMatch(nativeWorker, /'discipleship-nationals\/'/);
+  assert.doesNotMatch(nativeWorker, /'triumph30\/'/);
   assert.equal(fs.readFileSync(path.join(root, 'dist-native/style.css'), 'utf8'), fs.readFileSync(path.join(dist, 'style.css'), 'utf8'));
 });

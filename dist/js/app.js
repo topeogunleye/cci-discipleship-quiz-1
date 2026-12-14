@@ -6,8 +6,10 @@
   var podcast = podcastData && podcastData.textContent ? JSON.parse(podcastData.textContent) : null;
   var nationalsData = document.getElementById('discipleship-nationals-data');
   var nationals = nationalsData && nationalsData.textContent ? JSON.parse(nationalsData.textContent) : null;
-  var standaloneEdition = !!(podcast || nationals);
-  var studyBrand = podcast ? 'Plug Podcast' : nationals ? 'Discipleship Nationals' : 'CCI Discipleship';
+  var triumph30Data = document.getElementById('triumph30-data');
+  var triumph30 = triumph30Data && triumph30Data.textContent ? JSON.parse(triumph30Data.textContent) : null;
+  var standaloneEdition = !!(podcast || nationals || triumph30);
+  var studyBrand = podcast ? 'Plug Podcast' : nationals ? 'Discipleship Nationals' : triumph30 ? 'Triumph30' : 'CCI Discipleship';
   function defaultStudyState() { return { decks: [], progress: {}, watchHistory: {}, settings: { theme: 'light', bibleVersion: 'APIBIBLE_NKJV', shuffle: false, showStreak: true, showDraftDevotionals: false }, onboarding: { completed: false, goal: 'habit', dailyMinutes: 5, sessionSize: 5, startingLessonId: null, startingTopic: 'soteriology', preferredTime: 'anytime', committed: false }, onboardingDraft: null, streak: { lastStreakDate: null }, devotions: { read: {}, saved: {}, carouselHiddenOn: null }, completedToday: {}, cloudSyncDeviceId: null, seeded: false, dataVersion: 0, pausedSession: null }; }
   var S = defaultStudyState();
   var STARTER_DECKS = [], DEVOTIONALS = [], LESSON_VIDEOS = [];
@@ -19,6 +21,9 @@
   } else if (nationals) {
     account = null;
     KEY = 'discipleship-nationals.study.v1';
+  } else if (triumph30) {
+    account = null;
+    KEY = 'triumph30.study.v1';
   }
   var browserLocalStorage = null, browserIndexedDB = null, animateRouteChange = false;
   var rocketScrollLock = null, rocketTriggerSelector = '#rocket-fab-btn';
@@ -26,7 +31,7 @@
   try { browserLocalStorage = window.localStorage; } catch (e) {}
   if (!browserLocalStorage) { try { if (typeof localStorage !== 'undefined') browserLocalStorage = localStorage; } catch (e) {} }
   try { browserIndexedDB = window.indexedDB; } catch (e) {}
-  var storageAdapter = Storage.createStorage({ indexedDB: browserIndexedDB, localStorage: browserLocalStorage, legacyKey: KEY, databaseName: podcast ? 'plug-podcast-study-data' : nationals ? 'discipleship-nationals-study-data' : undefined });
+  var storageAdapter = Storage.createStorage({ indexedDB: browserIndexedDB, localStorage: browserLocalStorage, legacyKey: KEY, databaseName: podcast ? 'plug-podcast-study-data' : nationals ? 'discipleship-nationals-study-data' : triumph30 ? 'triumph30-study-data' : undefined });
 
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var linkify = function (s) { return esc(s).replace(/https?:\/\/[^\s)]+/g, function (u) { return '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>'; }); };
@@ -1119,29 +1124,32 @@
     });
     return results;
   }
-  function podcastEpisodeUrl(d, timestamp) {
-    var videoId = podcast && d && podcast.episodes[d.title];
+  function youtubeWatchUrl(videoId, playlistId, timestamp) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '')) return '';
-    var url = 'https://www.youtube.com/watch?v=' + videoId + '&amp;list=' + podcast.playlistId;
+    var url = 'https://www.youtube.com/watch?v=' + videoId;
+    if (playlistId) url += '&amp;list=' + playlistId;
     if (/^\d{2}:[0-5]\d:[0-5]\d$/.test(timestamp || '')) {
       var parts = timestamp.split(':').map(Number);
       url += '&amp;t=' + (parts[0] * 3600 + parts[1] * 60 + parts[2]);
     }
     return url;
   }
+  function podcastEpisodeUrl(d, timestamp) {
+    var videoId = podcast && d && podcast.episodes[d.title];
+    return youtubeWatchUrl(videoId, podcast && podcast.playlistId, timestamp);
+  }
+  function triumph30SessionUrl(d, timestamp) {
+    var videoId = triumph30 && d && triumph30.episodes[d.title];
+    return youtubeWatchUrl(videoId, triumph30 && triumph30.playlistId, timestamp);
+  }
   function studySourceUrl(d, timestamp) {
     if (podcast) return podcastEpisodeUrl(d, timestamp);
+    if (triumph30) return triumph30SessionUrl(d, timestamp);
     var videoId = nationals && nationals.videoId;
-    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '')) return '';
-    var url = 'https://www.youtube.com/watch?v=' + videoId;
-    if (/^\d{2}:\d{2}:\d{2}$/.test(timestamp || '')) {
-      var parts = timestamp.split(':').map(Number);
-      url += '&amp;t=' + (parts[0] * 3600 + parts[1] * 60 + parts[2]);
-    }
-    return url;
+    return youtubeWatchUrl(videoId, '', timestamp);
   }
   function lessonVideoAppPath() {
-    if (nationals || podcast || typeof window === 'undefined' || !window.location) return '/app/';
+    if (nationals || podcast || triumph30 || typeof window === 'undefined' || !window.location) return '/app/';
     var pathname = String(window.location.pathname || '');
     if (!pathname) return '/app/';
     if (/^\/app(?:\/index\.html)?\/?$/i.test(pathname)) return '/app/';
@@ -1197,14 +1205,16 @@
     return '<span class="ref-supporting-sources"><strong>Supporting lesson video:</strong> <a class="ref-lesson-video-link" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer" aria-label="Open lesson video: ' + esc(linkLabel) + '">' + esc(linkLabel) + '</a></span>';
   }
   function renderReferenceNote(card, currentDeckId) {
-    var sourceTime = podcast && card && /(?:^| — )(\d{2}:[0-5]\d:[0-5]\d)$/.exec(card.ref || '');
+    var sourceTime = (podcast || triumph30) && card && /(?:^| — )(\d{2}:[0-5]\d:[0-5]\d)$/.exec(card.ref || '');
     var nationalsReference = nationals && card && /^Nationals video - (\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})(?:;\s*(.+))?$/.exec(card.ref || '');
     var timestamp = sourceTime ? sourceTime[1] : nationalsReference ? nationalsReference[1] : '';
     var episodeUrl = studySourceUrl(deck(currentDeckId), timestamp);
     if (episodeUrl) {
       var timeLabel = nationalsReference ? nationalsReference[1] + '-' + nationalsReference[2] : timestamp;
       var supportingSources = nationalsReference ? renderNationalsSupportingSource(nationalsReference[3], currentDeckId) : '';
-      return '<p class="card-note card-ref"><a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timeLabel) : 'Watch the source video on YouTube') + '</a>' + supportingSources + '</p>';
+      var sourceSegment = triumph30 && sourceTime && /^(.+?) — \d{2}:[0-5]\d:[0-5]\d$/.exec(card.ref || '');
+      var sourcePrefix = sourceSegment ? '<strong>' + esc(sourceSegment[1]) + ':</strong> ' : '';
+      return '<p class="card-note card-ref">' + sourcePrefix + '<a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timeLabel) : 'Watch the source video on YouTube') + '</a>' + supportingSources + '</p>';
     }
     if (!card || !card.ref) return '';
     var links = parseReferenceLinks(card.ref, currentDeckId);
@@ -2331,11 +2341,12 @@
   function renderStudySwitch() {
     var native = window.CciNative && window.CciNative.isNative;
     if (native || !window.location || !/^https?:$/.test(window.location.protocol)) return '';
-    var current = podcast ? 'podcast' : nationals ? 'nationals' : 'core';
+    var current = podcast ? 'podcast' : nationals ? 'nationals' : triumph30 ? 'triumph30' : 'core';
     var editions = [
       { id: 'core', name: 'CCI Discipleship', path: 'app/' },
       { id: 'podcast', name: 'Plug Podcast', path: 'plug-podcast/' },
-      { id: 'nationals', name: 'D.Nationals', path: 'discipleship-nationals/' }
+      { id: 'nationals', name: 'D.Nationals', path: 'discipleship-nationals/' },
+      { id: 'triumph30', name: 'Triumph30', path: 'triumph30/' }
     ];
     var links = editions.filter(function (edition) { return edition.id !== current; }).map(function (edition) {
       return '<a class="study-switch" href="' + edition.path + '" aria-label="Switch to ' + edition.name + '">' +
@@ -2921,13 +2932,13 @@
     return chapterHeader + '<header class="chapter-view-header ' + gradClass + '">' +
       '<div class="chapter-view-hero">' +
         '<h1 class="chapter-view-title">' + esc(parsed.topic) + '</h1>' +
-        '<p class="chapter-view-sub">' + (episodeUrl ? (podcast ? 'Apostle Stephanie Ike Okafor · Episode ' + secNum : 'Discipleship Nationals video') : plural(lessonVideosForDeck(d.id).length, 'recording')) + '</p>' +
+        '<p class="chapter-view-sub">' + (episodeUrl ? (podcast ? 'Apostle Stephanie Ike Okafor · Episode ' + secNum : triumph30 ? 'Apostle Emmanuel Iren · Morning Devotion' : 'Discipleship Nationals video') : plural(lessonVideosForDeck(d.id).length, 'recording')) + '</p>' +
       '</div>' +
       chapterSvgIllustration(secNum) +
     '</header>' +
     '<section class="chapter-recordings" aria-labelledby="chapter-video-title">' +
       '<h2 class="sr-only" id="chapter-video-title">Recordings</h2>' +
-      (episodeUrl ? '<div class="row"><a class="btn" href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (podcast ? 'Watch episode on YouTube' : 'Watch Nationals video on YouTube') + '</a><button type="button" class="btn primary" data-act="setup" data-mode="quiz" data-id="' + esc(d.id) + '">Take the quiz</button></div>' : lessonVideosForDeck(d.id).length ? '<div class="chapter-recording-list">' + lessonVideoGroups(lessonVideosForDeck(d.id), lessonVideoVisitRoute(d.id, lessonVideosForDeck(d.id)).videoIndex, true) + '</div><p class="sr-only">Current identifies the selected recording, separately from playback and mastery. Watching positions are saved on this device.</p>' : '<p class="meta">No recording is linked yet. You can still study with flashcards or take the lesson quiz.</p>') +
+      (episodeUrl ? '<div class="row"><a class="btn" href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (podcast ? 'Watch episode on YouTube' : triumph30 ? 'Watch session on YouTube' : 'Watch Nationals video on YouTube') + '</a><button type="button" class="btn primary" data-act="setup" data-mode="quiz" data-id="' + esc(d.id) + '">Take the quiz</button></div>' : lessonVideosForDeck(d.id).length ? '<div class="chapter-recording-list">' + lessonVideoGroups(lessonVideosForDeck(d.id), lessonVideoVisitRoute(d.id, lessonVideosForDeck(d.id)).videoIndex, true) + '</div><p class="sr-only">Current identifies the selected recording, separately from playback and mastery. Watching positions are saved on this device.</p>' : '<p class="meta">No recording is linked yet. You can still study with flashcards or take the lesson quiz.</p>') +
     '</section>' +
     compactPractice + '<details class="chapter-more-practice"><summary>More practice</summary><section class="chapter-timeline-section" aria-label="Study Steps">' +
       '<div class="timeline-intro">' +
@@ -3788,6 +3799,7 @@
         '<button type="button" class="quick-start-link" data-act="onboarding-browse">Browse lessons</button></div>' +
         (podcast ? '<p class="meta">Study Apostle Stephanie Ike Okafor’s 12 Plug Podcast episodes. Your progress is saved on this device.</p>' :
           nationals ? '<p class="meta">Study the Discipleship Nationals quiz rounds. Your progress is saved separately on this device.</p>' :
+          triumph30 ? '<p class="meta">Study Apostle Emmanuel Iren’s Hebrews 1–13 Bible Study and Prophetic Teaching series from Triumph30. Your progress is saved separately on this device.</p>' :
           '<aside class="quick-start-account"><div class="quick-start-account-heading">' + studyIcon('file-text') + '<strong>No account needed to practise.</strong></div><p>Sign in to sync progress and watch lessons.</p><p class="meta">Offline study is available after the app and study materials finish loading. Private videos and transcripts need sign-in and internet.</p></aside>') +
         renderStudySwitch() + '</section>';
     }
@@ -5818,7 +5830,7 @@
       standaloneEdition ? load() : removeRetiredLocalData().then(load),
       loadStarterText(),
       standaloneEdition ? [] : loadDevotionals(),
-      podcast ? [] : loadLessonVideos(),
+      (podcast || triumph30) ? [] : loadLessonVideos(),
       initializeAccount()
     ]).then(function (results) {
       var text = results[1];

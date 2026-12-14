@@ -77,9 +77,30 @@ fs.mkdirSync(path.join(outputDir, 'app'), { recursive: true });
 // Resolve shared assets at the same origin root. Accounts and browser storage
 // keep their existing origin/keys; the native package keeps its root app entry.
 fs.writeFileSync(path.join(outputDir, 'app', 'index.html'), html.replace('<head>', '<head>\n<base href="../">'));
+const scriptJson = value => JSON.stringify(value).replace(/</g, '\\u003c');
+const parseDecks = require('../js/parser.js').parseDecks;
+const STANDALONE_SCRIPTS = ['native-bridge.bundle.js', 'parser.js', 'study.js', 'storage.js', 'progress-sync.js', 'account.js', 'mobile-study.js', 'transcripts.js', 'app.js'];
+
+function buildStandaloneEdition({ slug, title, description, dataId, data, deckText }) {
+  const dir = path.join(outputDir, slug);
+  fs.mkdirSync(dir, { recursive: true });
+  let editionHtml = read('index.html')
+    .replace('<head>', '<head>\n<base href="../">')
+    .replace(/<meta name="description"[^>]+>/, `<meta name="description" content="${description}">`)
+    .replace('<title>Disciple — Study Decks</title>', `<title>${title}</title>`)
+    .replace('<link rel="manifest" href="manifest.webmanifest">', '')
+    .replace('<script src="js/supabase.bundle.js"></script>', '');
+  editionHtml = replaceOnce(editionHtml, '<script type="application/json" id="starter-fallback">""</script>',
+    `<script type="application/json" id="starter-fallback">${scriptJson(deckText)}</script>\n<script type="application/json" id="${dataId}">${scriptJson(data)}</script>`);
+  for (const file of STANDALONE_SCRIPTS) {
+    editionHtml = replaceOnce(editionHtml, `<script src="js/${file}"></script>`, `<script>\n${read('js/' + file)}\n</script>`);
+  }
+  fs.writeFileSync(path.join(dir, 'index.html'), editionHtml.replace(/[ \t]+$/gm, ''));
+}
+
 const podcastDeckText = read('curricula/plug-podcast/quiz.txt');
 const podcastEpisodes = JSON.parse(read('curricula/plug-podcast/episodes.json'));
-const podcastDecks = require('../js/parser.js').parseDecks(podcastDeckText);
+const podcastDecks = parseDecks(podcastDeckText);
 const podcastData = {
   playlistId: 'PLjFKP_xkron9INbBXPi2NxhB49Zvp57YT',
   episodes: Object.fromEntries(podcastEpisodes.map(([id, title], index) => [`(Section ${index + 1}) ${title}`, id]))
@@ -88,47 +109,49 @@ if (podcastDecks.errors.length || podcastDecks.decks.length !== podcastEpisodes.
     podcastDecks.decks.some(deck => !deck.questions.length || !/^[A-Za-z0-9_-]{11}$/.test(podcastData.episodes[deck.title] || ''))) {
   throw new Error('Plug Podcast decks must match the episode list and contain valid questions');
 }
-const podcastDir = path.join(outputDir, 'plug-podcast');
-fs.mkdirSync(podcastDir, { recursive: true });
-// Use the source shell so this edition only loads its own curriculum.
-let podcastHtml = read('index.html')
-  .replace('<head>', '<head>\n<base href="../">')
-  .replace(/<meta name="description"[^>]+>/, '<meta name="description" content="Study Apostle Stephanie Ike Okafor’s Plug Podcast with episode quizzes and flashcards.">')
-  .replace('<title>Disciple — Study Decks</title>', '<title>Plug Podcast — Study Quiz</title>')
-  .replace('<link rel="manifest" href="manifest.webmanifest">', '')
-  .replace('<script src="js/supabase.bundle.js"></script>', '');
-const scriptJson = value => JSON.stringify(value).replace(/</g, '\\u003c');
-podcastHtml = replaceOnce(podcastHtml, '<script type="application/json" id="starter-fallback">""</script>',
-  `<script type="application/json" id="starter-fallback">${scriptJson(podcastDeckText)}</script>\n<script type="application/json" id="plug-podcast-data">${scriptJson(podcastData)}</script>`);
-// Keep the podcast shell and its runtime in sync when an older service worker is active.
-for (const file of ['native-bridge.bundle.js', 'parser.js', 'study.js', 'storage.js', 'progress-sync.js', 'account.js', 'mobile-study.js', 'transcripts.js', 'app.js']) {
-  podcastHtml = replaceOnce(podcastHtml, `<script src="js/${file}"></script>`, `<script>\n${read('js/' + file)}\n</script>`);
-}
-fs.writeFileSync(path.join(podcastDir, 'index.html'), podcastHtml.replace(/[ \t]+$/gm, ''));
+buildStandaloneEdition({
+  slug: 'plug-podcast',
+  title: 'Plug Podcast — Study Quiz',
+  description: 'Study Apostle Stephanie Ike Okafor’s Plug Podcast with episode quizzes and flashcards.',
+  dataId: 'plug-podcast-data',
+  data: podcastData,
+  deckText: podcastDeckText
+});
 const nationalsDeckText = read('curricula/discipleship-nationals/quiz.txt');
 const nationalsEdition = JSON.parse(read('curricula/discipleship-nationals/edition.json'));
-const nationalsDecks = require('../js/parser.js').parseDecks(nationalsDeckText);
+const nationalsDecks = parseDecks(nationalsDeckText);
 if (nationalsDecks.errors.length || nationalsDecks.decks.length !== 3 ||
     nationalsDecks.decks[0].questions.length !== 32 || nationalsDecks.decks[1].questions.length !== 16 ||
     nationalsDecks.decks[2].questions.length !== 7 ||
     !/^[A-Za-z0-9_-]{11}$/.test(nationalsEdition.videoId || '')) {
   throw new Error('Discipleship Nationals must contain 32 Round 1, 16 Round 2, and 7 Theme Challenge questions and a valid video ID');
 }
-const nationalsData = { videoId: nationalsEdition.videoId };
-const nationalsDir = path.join(outputDir, 'discipleship-nationals');
-fs.mkdirSync(nationalsDir, { recursive: true });
-let nationalsHtml = read('index.html')
-  .replace('<head>', '<head>\n<base href="../">')
-  .replace(/<meta name="description"[^>]+>/, '<meta name="description" content="Study the Discipleship Nationals quiz rounds with multiple-choice questions and flashcards.">')
-  .replace('<title>Disciple — Study Decks</title>', '<title>Discipleship Nationals — Study Quiz</title>')
-  .replace('<link rel="manifest" href="manifest.webmanifest">', '')
-  .replace('<script src="js/supabase.bundle.js"></script>', '');
-nationalsHtml = replaceOnce(nationalsHtml, '<script type="application/json" id="starter-fallback">""</script>',
-  `<script type="application/json" id="starter-fallback">${scriptJson(nationalsDeckText)}</script>\n<script type="application/json" id="discipleship-nationals-data">${scriptJson(nationalsData)}</script>`);
-for (const file of ['native-bridge.bundle.js', 'parser.js', 'study.js', 'storage.js', 'progress-sync.js', 'account.js', 'mobile-study.js', 'transcripts.js', 'app.js']) {
-  nationalsHtml = replaceOnce(nationalsHtml, `<script src="js/${file}"></script>`, `<script>\n${read('js/' + file)}\n</script>`);
+buildStandaloneEdition({
+  slug: 'discipleship-nationals',
+  title: 'Discipleship Nationals — Study Quiz',
+  description: 'Study the Discipleship Nationals quiz rounds with multiple-choice questions and flashcards.',
+  dataId: 'discipleship-nationals-data',
+  data: { videoId: nationalsEdition.videoId },
+  deckText: nationalsDeckText
+});
+const triumph30DeckText = read('curricula/triumph30/quiz.txt');
+const triumph30Episodes = JSON.parse(read('curricula/triumph30/episodes.json'));
+const triumph30Decks = parseDecks(triumph30DeckText);
+const triumph30Data = {
+  episodes: Object.fromEntries(triumph30Episodes.map(([id, title], index) => [`(Section ${index + 1}) ${title}`, id]))
+};
+if (triumph30Decks.errors.length || triumph30Decks.decks.length !== triumph30Episodes.length ||
+    triumph30Decks.decks.some(deck => !deck.questions.length || !/^[A-Za-z0-9_-]{11}$/.test(triumph30Data.episodes[deck.title] || ''))) {
+  throw new Error('Triumph30 decks must match the episode list and contain valid questions');
 }
-fs.writeFileSync(path.join(nationalsDir, 'index.html'), nationalsHtml.replace(/[ \t]+$/gm, ''));
+buildStandaloneEdition({
+  slug: 'triumph30',
+  title: 'Triumph30 — Study Quiz',
+  description: 'Study Apostle Emmanuel Iren’s Hebrews 1–13 Bible Study and Prophetic Teaching series from Triumph30 with quizzes and flashcards.',
+  dataId: 'triumph30-data',
+  data: triumph30Data,
+  deckText: triumph30DeckText
+});
 for (const file of ['manifest.webmanifest', 'service-worker.js', 'offline.html', '404.html', 'robots.txt', 'sitemap.xml', 'favicon.ico', 'style.css', 'brand.css', '_headers']) {
   fs.copyFileSync(path.join(root, file), path.join(outputDir, file));
 }
@@ -155,6 +178,6 @@ fs.writeFileSync(path.join(nativeOutputDir, 'index.html'), html);
 const nativeManifest = JSON.parse(read('manifest.webmanifest'));
 nativeManifest.start_url = './';
 fs.writeFileSync(path.join(nativeOutputDir, 'manifest.webmanifest'), JSON.stringify(nativeManifest, null, 2) + '\n');
-fs.writeFileSync(path.join(nativeOutputDir, 'service-worker.js'), read('service-worker.js').replace(/^  '(?:app|plug-podcast|discipleship-nationals)\/',\r?\n/gm, ''));
+fs.writeFileSync(path.join(nativeOutputDir, 'service-worker.js'), read('service-worker.js').replace(/^  '(?:app|plug-podcast|discipleship-nationals|triumph30)\/',\r?\n/gm, ''));
 fs.writeFileSync(path.join(outputDir, 'offline.html'), read('offline.html').replace('href="./"', 'href="./app/"'));
-console.log(`Built public landing, core, Plug Podcast, Discipleship Nationals, and native apps (${Buffer.byteLength(html)} bytes)`);
+console.log(`Built public landing, core, Plug Podcast, Discipleship Nationals, Triumph30, and native apps (${Buffer.byteLength(html)} bytes)`);

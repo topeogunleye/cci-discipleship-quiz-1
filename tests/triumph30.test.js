@@ -1,0 +1,166 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const root = path.join(__dirname, '..');
+const parser = require(path.join(root, 'js', 'parser.js'));
+
+function toSeconds(ts) {
+  const [h, m, s] = ts.split(':').map(Number);
+  return h * 3600 + m * 60 + s;
+}
+
+function normalizeWords(text) {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+}
+
+test('Triumph30 Hebrews 1-13 curriculum is balanced, verified, and matches video metadata', () => {
+  const episodes = JSON.parse(fs.readFileSync(path.join(root, 'curricula', 'triumph30', 'episodes.json'), 'utf8'));
+  const deckText = fs.readFileSync(path.join(root, 'curricula', 'triumph30', 'quiz.txt'), 'utf8');
+  const parsed = parser.parseDecks(deckText);
+
+  assert.deepEqual(parsed.errors, [], 'Triumph30 quiz.txt must parse without errors');
+  assert.equal(episodes.length, 13, 'All 13 Hebrews commentary sessions must be present');
+  assert.equal(parsed.decks.length, 13, 'Quiz decks must match the 13 Hebrews chapters');
+
+  const expectedIds = [
+    '_bQAR8NL89M', 'F9mHuvqnZbw', 'Qt8nUXyll4o', 'KKa9iytFdjs', 'mOWf49gEnQA',
+    'qLt81bDkpKU', 'oMDdboL-dMc', 'AdkVlMnzj8c', '082E5_tJajI', '45cQEbyOzdo',
+    'sEWZTSaHtr8', 'Of0UkWHmzdc', 'mQN1TCLYWjk'
+  ];
+  const expectedWindows = [
+    ['00:24:38', '00:56:00'],
+    ['00:18:30', '00:51:25'],
+    ['00:19:17', '00:53:30'],
+    ['00:16:28', '00:37:00'],
+    ['00:20:30', '00:50:00'],
+    ['00:20:53', '00:53:10'],
+    ['00:22:49', '00:53:00'],
+    ['00:24:40', '00:50:00'],
+    ['00:22:41', '00:46:00'],
+    ['00:23:31', '01:03:10'],
+    ['00:18:09', '00:53:48'],
+    ['00:24:48', '00:59:00'],
+    ['00:19:13', '00:53:38']
+  ];
+
+  const overall = { A: 0, B: 0, C: 0, D: 0 };
+  const allQuestions = [];
+  let total = 0;
+  let totalProphetic = 0;
+  let longestCorrect = 0;
+
+  parsed.decks.forEach((deck, index) => {
+    const [videoId, title] = episodes[index];
+    const [minTs, maxTs] = expectedWindows[index];
+    assert.equal(videoId, expectedIds[index], `Hebrews ${index + 1} video ID must match verified stream`);
+    assert.equal(deck.title, `(Section ${index + 1}) ${title}`);
+    assert.ok(deck.questions.length >= 14, `${deck.title} must contain at least 14 questions`);
+
+    const counts = { A: 0, B: 0, C: 0, D: 0 };
+    let bibleStudyCount = 0;
+    let propheticCount = 0;
+
+    deck.questions.forEach(question => {
+      total++;
+      counts[question.answer]++;
+      overall[question.answer]++;
+
+      const refMatch = /^(Bible Study|Prophetic Teaching) — (\d{2}:[0-5]\d:[0-5]\d)$/.exec(question.ref);
+      assert.ok(refMatch, `${deck.title} (${question.id}) must carry a valid Bible Study or Prophetic Teaching timestamp: ${question.ref}`);
+      if (refMatch[1] === 'Bible Study') bibleStudyCount++;
+      else {
+        propheticCount++;
+        totalProphetic++;
+      }
+
+      const sec = toSeconds(refMatch[2]);
+      assert.ok(sec >= toSeconds(minTs) && sec <= toSeconds(maxTs),
+        `Hebrews ${index + 1} (${question.id}) timestamp ${refMatch[2]} must stay within ${minTs}–${maxTs}`);
+
+      const maxLen = Math.max(...question.options.map(opt => opt.length));
+      const answerIdx = ['A', 'B', 'C', 'D'].indexOf(question.answer);
+      if (question.options[answerIdx].length === maxLen) longestCorrect++;
+
+      question.options.forEach(opt => {
+        assert.doesNotMatch(opt, /\b(?:all|none) of the above\b/i);
+      });
+
+      allQuestions.push({ deck: deck.title, id: question.id, tokens: new Set(normalizeWords(question.question)) });
+    });
+
+    assert.ok(bibleStudyCount >= 10, `${deck.title} must include substantive Bible Study questions`);
+    assert.ok(propheticCount >= 1, `${deck.title} must include at least one in-window Prophetic Teaching question`);
+    for (const letter of ['A', 'B', 'C', 'D']) {
+      const pct = (counts[letter] / deck.questions.length) * 100;
+      assert.ok(pct > 0 && pct < 50, `${deck.title} letter ${letter} out of range: ${pct.toFixed(1)}%`);
+    }
+  });
+
+  assert.ok(totalProphetic >= 25, `Total Prophetic Teaching questions too low: ${totalProphetic}`);
+
+  for (const letter of ['A', 'B', 'C', 'D']) {
+    const pct = (overall[letter] / total) * 100;
+    assert.ok(pct >= 20 && pct <= 30, `Overall ${letter} percentage out of 20-30% band: ${pct.toFixed(1)}%`);
+  }
+  const longestPct = (longestCorrect / total) * 100;
+  assert.ok(longestPct <= 35, `Longest-option-correct rate too high: ${longestPct.toFixed(1)}%`);
+
+  for (let i = 0; i < allQuestions.length; i++) {
+    for (let j = i + 1; j < allQuestions.length; j++) {
+      const a = allQuestions[i].tokens;
+      const b = allQuestions[j].tokens;
+      const inter = [...a].filter(x => b.has(x)).length;
+      const union = new Set([...a, ...b]).size;
+      assert.ok(inter / union <= 0.8, `Near-duplicate questions: ${allQuestions[i].id} vs ${allQuestions[j].id}`);
+    }
+  }
+});
+
+test('built Triumph30 edition stays isolated from core study storage and renders timestamp links without playlist', () => {
+  const vm = require('node:vm');
+  const htmlPath = path.join(root, 'dist', 'triumph30', 'index.html');
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  assert.match(html, /<title>Triumph30 — Study Quiz<\/title>/);
+  assert.match(html, /<script type="application\/json" id="triumph30-data">/);
+  assert.doesNotMatch(html, /<script type="application\/json" id="plug-podcast-data">/);
+  assert.doesNotMatch(html, /<script type="application\/json" id="discipleship-nationals-data">/);
+  assert.doesNotMatch(html, /manifest\.webmanifest/);
+  assert.doesNotMatch(html, /supabase\.bundle\.js/);
+
+  const appSource = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
+  assert.match(appSource, /KEY = 'triumph30\.study\.v1'/);
+  assert.match(appSource, /triumph30 \? 'triumph30-study-data'/);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, 'dist', 'app', 'index.html'), 'utf8'), /<script[^>]*id="triumph30-data"/);
+
+  const episodes = JSON.parse(fs.readFileSync(path.join(root, 'curricula', 'triumph30', 'episodes.json'), 'utf8'));
+  const triumph30Data = {
+    episodes: Object.fromEntries(episodes.map(([id, title], index) => [`(Section ${index + 1}) ${title}`, id]))
+  };
+  const ctx = {
+    podcast: null,
+    nationals: null,
+    triumph30: triumph30Data,
+    V: {},
+    window: { location: { protocol: 'https:', origin: 'https://study.example' } },
+    deck: id => ({ id, title: `(Section 1) ${episodes[0][1]}` }),
+    parseReferenceLinks: () => [],
+    esc: s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  };
+  vm.createContext(ctx);
+  vm.runInContext(appSource.slice(appSource.indexOf('  function youtubeWatchUrl('), appSource.indexOf('  function nativeTicketUrl(')), ctx);
+
+  const bsHtml = ctx.renderReferenceNote({ id: 'q1', ref: 'Bible Study — 00:34:35' }, 'd-hebrews-1');
+  assert.match(bsHtml, /<strong>Bible Study:<\/strong>/);
+  assert.match(bsHtml, /href="https:\/\/www\.youtube\.com\/watch\?v=_bQAR8NL89M&amp;t=2075"/);
+  assert.doesNotMatch(bsHtml, /&amp;list=/);
+  assert.match(bsHtml, /Watch on YouTube at 00:34:35/);
+
+  const propHtml = ctx.renderReferenceNote({ id: 'q14', ref: 'Prophetic Teaching — 00:58:25' }, 'd-hebrews-1');
+  assert.match(propHtml, /<strong>Prophetic Teaching:<\/strong>/);
+  assert.match(propHtml, /href="https:\/\/www\.youtube\.com\/watch\?v=_bQAR8NL89M&amp;t=3505"/);
+  assert.match(propHtml, /Watch on YouTube at 00:58:25/);
+});
