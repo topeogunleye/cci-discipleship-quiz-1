@@ -11423,3 +11423,21 @@ html[data-theme="dark"] .builder-check .study-icon, html[data-theme="dark"] .bui
 @media (min-width: 768px) {
   .journey-study-switch { display: none; }
 }
+
+.journey-series-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 1280px;
+  margin: 0 auto 18px;
+}
+
+.series-filter-btn {
+  border-radius: 999px;
+}
+
+.series-filter-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
