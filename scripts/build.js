@@ -138,7 +138,9 @@ const triumph30DeckText = read('curricula/triumph30/quiz.txt');
 const triumph30Episodes = JSON.parse(read('curricula/triumph30/episodes.json'));
 const triumph30Decks = parseDecks(triumph30DeckText);
 const triumph30Data = {
-  episodes: Object.fromEntries(triumph30Episodes.map(([id, title], index) => [`(Section ${index + 1}) ${title}`, id]))
+  series: [...new Set(triumph30Episodes.map(([, , meta]) => meta && meta.series).filter(Boolean))],
+  episodes: Object.fromEntries(triumph30Episodes.map(([id, title], index) => [`(Section ${index + 1}) ${title}`, id])),
+  meta: Object.fromEntries(triumph30Episodes.map(([, title, meta], index) => [`(Section ${index + 1}) ${title}`, meta || {}]))
 };
 if (triumph30Decks.errors.length || triumph30Decks.decks.length !== triumph30Episodes.length ||
     triumph30Decks.decks.some(deck => !deck.questions.length || !/^[A-Za-z0-9_-]{11}$/.test(triumph30Data.episodes[deck.title] || ''))) {
@@ -147,7 +149,7 @@ if (triumph30Decks.errors.length || triumph30Decks.decks.length !== triumph30Epi
 buildStandaloneEdition({
   slug: 'triumph30',
   title: 'Triumph30 — Study Quiz',
-  description: 'Study Apostle Emmanuel Iren’s Hebrews 1–13 Bible Study and Prophetic Teaching series from Triumph30 with quizzes and flashcards.',
+  description: 'Study Triumph30 Morning Devotion Bible Study and Prophetic Teaching series (Hebrews 1–13 and 1 Samuel) with quizzes and flashcards.',
   dataId: 'triumph30-data',
   data: triumph30Data,
   deckText: triumph30DeckText

@@ -14,7 +14,7 @@
   var S = defaultStudyState();
   var STARTER_DECKS = [], DEVOTIONALS = [], LESSON_VIDEOS = [];
   var activeBiblePreview = null, biblePreviewCloseTimer = null, biblePreviewSequence = 0, biblePreviewRequestSequence = 0, biblePreviewRequest = null, suppressBiblePreviewFocus = null, suppressBiblePreviewHover = null;
-  var storageOk = true, storageMessage = '', storageBackend = 'loading', preserveStorage = false, saveQueue = Promise.resolve(), activeStorageOwnerId = null, requestedStorageOwnerId = null, guestProgressForImport = null, account = Account ? Account.create() : null, accountStatus = { configured: false, user: null, videoReady: false, videoSessionVersion: 0 }, accountBootReady = false, accountMessage = '', accountEmailDraft = '', accountBusy = false, accountSwitchQueue = Promise.resolve(), cloudSyncQueue = Promise.resolve(), cloudSyncTimer = null, lessonTranscriptCache = Object.create(null), lessonTranscriptRequests = Object.create(null), lastVideoSessionVersion = 0, V = { name: 'home' }, SEL = new Set(), pendingAsk = null, returnFocus = null, homeFilter = '', examTimer = null, waitingWorker = null, updateAvailable = false, updateDeferred = false, updateApplying = false, reloadForUpdate = false, rocketMenuOpen = false, IMP = { decks: [], errors: [], warnings: [], text: '', parsed: false, backup: null };
+  var storageOk = true, storageMessage = '', storageBackend = 'loading', preserveStorage = false, saveQueue = Promise.resolve(), activeStorageOwnerId = null, requestedStorageOwnerId = null, guestProgressForImport = null, account = Account ? Account.create() : null, accountStatus = { configured: false, user: null, videoReady: false, videoSessionVersion: 0 }, accountBootReady = false, accountMessage = '', accountEmailDraft = '', accountBusy = false, accountSwitchQueue = Promise.resolve(), cloudSyncQueue = Promise.resolve(), cloudSyncTimer = null, lessonTranscriptCache = Object.create(null), lessonTranscriptRequests = Object.create(null), lastVideoSessionVersion = 0, V = { name: 'home' }, SEL = new Set(), pendingAsk = null, returnFocus = null, homeFilter = '', seriesFilter = 'all', examTimer = null, waitingWorker = null, updateAvailable = false, updateDeferred = false, updateApplying = false, reloadForUpdate = false, rocketMenuOpen = false, IMP = { decks: [], errors: [], warnings: [], text: '', parsed: false, backup: null };
   if (podcast) {
     account = null;
     KEY = 'plug-podcast.study.v1';
@@ -1138,9 +1138,13 @@
     var videoId = podcast && d && podcast.episodes[d.title];
     return youtubeWatchUrl(videoId, podcast && podcast.playlistId, timestamp);
   }
+  function triumph30Meta(d) {
+    return triumph30 && triumph30.meta && d && triumph30.meta[d.title] ? triumph30.meta[d.title] : null;
+  }
   function triumph30SessionUrl(d, timestamp) {
     var videoId = triumph30 && d && triumph30.episodes[d.title];
-    return youtubeWatchUrl(videoId, triumph30 && triumph30.playlistId, timestamp);
+    var meta = triumph30Meta(d);
+    return youtubeWatchUrl(videoId, (meta && meta.playlistId) || (triumph30 && triumph30.playlistId), timestamp);
   }
   function studySourceUrl(d, timestamp) {
     if (podcast) return podcastEpisodeUrl(d, timestamp);
@@ -2796,6 +2800,14 @@
   views.journey = function () {
     var totalCards = S.decks.reduce(function (n, d) { return n + d.cards.length; }, 0);
     var journey = journeyProgress(), visibleCount = 0;
+    var currentSeries = typeof seriesFilter !== 'undefined' ? seriesFilter : 'all';
+    var seriesList = triumph30 && Array.isArray(triumph30.series) ? triumph30.series : [];
+    var activeSeries = currentSeries !== 'all' && seriesList.indexOf(currentSeries) >= 0 ? currentSeries : 'all';
+    var seriesCounts = Object.create(null);
+    S.decks.forEach(function (d) {
+      var m = typeof triumph30Meta === 'function' ? triumph30Meta(d) : null;
+      if (m && m.series) seriesCounts[m.series] = (seriesCounts[m.series] || 0) + 1;
+    });
     var rows = S.decks.map(function (d, index) {
       var p = prog(d.id);
       var entry = journey.entries[index];
@@ -2805,24 +2817,30 @@
       var parsed = MobileStudy.parseChapterTitle(d.title);
       var secNum = parsed.sectionNum || (index + 1);
       var gradClass = 'deck-grad-' + (((secNum - 1) % 12) + 1);
-      var hidden = homeFilter && (
+      var meta = typeof triumph30Meta === 'function' ? triumph30Meta(d) : null;
+      var deckSeries = meta && meta.series ? meta.series : '';
+      var seriesMismatch = activeSeries !== 'all' && deckSeries !== activeSeries;
+      var searchMismatch = homeFilter && (
         parsed.topic.toLowerCase().indexOf(homeFilter.toLowerCase()) < 0 &&
         d.title.toLowerCase().indexOf(homeFilter.toLowerCase()) < 0 &&
         ('section ' + (parsed.sectionNum || '')).indexOf(homeFilter.toLowerCase()) < 0 &&
         ('lesson ' + (parsed.sectionNum || '')).indexOf(homeFilter.toLowerCase()) < 0
       );
+      var hidden = !!(seriesMismatch || searchMismatch);
 
       if (!hidden) visibleCount++;
       var bestBadge = p.best ? '<span class="chapter-best-badge">Quiz best ' + p.best.pct + '%</span>' : '';
+      var speakerBadge = meta && meta.speaker && meta.speaker !== 'Apostle Emmanuel Iren' ? '<span class="chapter-best-badge chapter-speaker-badge">' + esc(meta.speaker) + '</span>' : '';
       var isCurrent = journey.current === entry, isNext = !journey.current && journey.next === entry;
       var stateLabel = entry.state === 'mastered' ? 'Mastered' : entry.state === 'started' ? 'In progress' : entry.state === 'empty' ? 'No study cards' : 'Ready to start';
       var positionLabel = isCurrent ? 'Current lesson' : isNext ? 'Start here' : '';
       var stateIcon = entry.state === 'mastered' ? 'check-circle' : isCurrent || isNext ? 'play-circle' : entry.state === 'started' ? 'clock' : 'file-text';
 
-      return '<article class="chapter-card journey-card ' + gradClass + (isCurrent || isNext ? ' journey-position' : '') + '" data-state="' + entry.state + '" data-deck-name="' + esc(parsed.topic.toLowerCase()) + '" data-id="' + esc(d.id) + '"' + (hidden ? ' hidden' : '') + '>' +
+      return '<article class="chapter-card journey-card ' + gradClass + (isCurrent || isNext ? ' journey-position' : '') + '" data-state="' + entry.state + '" data-series="' + esc(deckSeries) + '" data-deck-name="' + esc(parsed.topic.toLowerCase()) + '" data-id="' + esc(d.id) + '"' + (hidden ? ' hidden' : '') + '>' +
         '<div class="chapter-card-top">' +
           '<div class="chapter-badges">' +
             '<span class="chapter-sec-pill">' + (parsed.sectionNum ? 'Lesson ' + secNum : 'Custom deck') + '</span>' +
+            speakerBadge +
             bestBadge +
           '</div>' +
           '<span class="chapter-pct-desktop">' + pct + '%</span>' +
@@ -2850,6 +2868,13 @@
       '</article>';
     }).join('');
 
+    var seriesBar = seriesList.length > 1 ? '<div class="journey-series-filter" role="group" aria-label="Filter by Bible series">' +
+      '<button type="button" class="btn sm series-filter-btn" data-act="series-filter" data-series="all" aria-pressed="' + (activeSeries === 'all') + '">All (' + S.decks.length + ')</button>' +
+      seriesList.map(function (name) {
+        return '<button type="button" class="btn sm series-filter-btn" data-act="series-filter" data-series="' + esc(name) + '" aria-pressed="' + (activeSeries === name) + '">' + esc(name) + ' (' + (seriesCounts[name] || 0) + ')</button>';
+      }).join('') +
+    '</div>' : '';
+
     var empty = '<div class="empty"><h2>Welcome to CCI Study Decks</h2><p>Begin your discipleship journey. Add a deck from a text file or paste its content to start studying.</p><button class="btn primary sm" data-act="import" style="margin-top:14px">Add your first deck</button></div>';
 
     var nextLesson = journey.next && journey.next.deck;
@@ -2863,7 +2888,7 @@
         '<div><h1 id="journey-title" tabindex="-1">Journey</h1><p class="view-sub journey-subtitle-mobile">Discipleship lessons · ' + plural(S.decks.length, 'lesson') + ' · ' + plural(totalCards, 'card') + '</p><p class="view-sub journey-subtitle-desktop">Choose a lesson to explore.</p></div>' +
         '<button class="btn sm" data-act="import">Add deck</button>' +
       '</div>' +
-    '</header>' + '<div class="journey-study-switch">' + renderStudySwitch() + '</div>' + overview +
+    '</header>' + '<div class="journey-study-switch">' + renderStudySwitch() + '</div>' + overview + seriesBar +
     (S.decks.length ? '<div class="decks-section-bar">' +
       '<div class="home-tools">' +
         '<label class="sr-only" for="deck-search">Search lessons</label>' +
@@ -2932,7 +2957,7 @@
     return chapterHeader + '<header class="chapter-view-header ' + gradClass + '">' +
       '<div class="chapter-view-hero">' +
         '<h1 class="chapter-view-title">' + esc(parsed.topic) + '</h1>' +
-        '<p class="chapter-view-sub">' + (episodeUrl ? (podcast ? 'Apostle Stephanie Ike Okafor · Episode ' + secNum : triumph30 ? 'Apostle Emmanuel Iren · Morning Devotion' : 'Discipleship Nationals video') : plural(lessonVideosForDeck(d.id).length, 'recording')) + '</p>' +
+        '<p class="chapter-view-sub">' + (episodeUrl ? (podcast ? 'Apostle Stephanie Ike Okafor · Episode ' + secNum : triumph30 ? esc((triumph30Meta(d) && triumph30Meta(d).speaker) || 'Apostle Emmanuel Iren') + ' · Morning Devotion' : 'Discipleship Nationals video') : plural(lessonVideosForDeck(d.id).length, 'recording')) + '</p>' +
       '</div>' +
       chapterSvgIllustration(secNum) +
     '</header>' +
@@ -3799,7 +3824,7 @@
         '<button type="button" class="quick-start-link" data-act="onboarding-browse">Browse lessons</button></div>' +
         (podcast ? '<p class="meta">Study Apostle Stephanie Ike Okafor’s 12 Plug Podcast episodes. Your progress is saved on this device.</p>' :
           nationals ? '<p class="meta">Study the Discipleship Nationals quiz rounds. Your progress is saved separately on this device.</p>' :
-          triumph30 ? '<p class="meta">Study Apostle Emmanuel Iren’s Hebrews 1–13 Bible Study and Prophetic Teaching series from Triumph30. Your progress is saved separately on this device.</p>' :
+          triumph30 ? '<p class="meta">Study the Triumph30 Morning Devotion Bible Study and Prophetic Teaching series (Hebrews 1–13 and 1 Samuel). Your progress is saved separately on this device.</p>' :
           '<aside class="quick-start-account"><div class="quick-start-account-heading">' + studyIcon('file-text') + '<strong>No account needed to practise.</strong></div><p>Sign in to sync progress and watch lessons.</p><p class="meta">Offline study is available after the app and study materials finish loading. Private videos and transcripts need sign-in and internet.</p></aside>') +
         renderStudySwitch() + '</section>';
     }
@@ -4044,6 +4069,9 @@
     var pickerTrigger = keep && V.name === 'picker' && document.activeElement;
     var pickerFocus = pickerTrigger && pickerTrigger.getAttribute && /^picker-(multi|cover)$/.test(pickerTrigger.getAttribute('data-act'))
       ? { action: pickerTrigger.getAttribute('data-act'), id: pickerTrigger.getAttribute('data-id') } : null;
+    var seriesFocus = keep && V.name === 'journey' && document.activeElement && document.activeElement.getAttribute &&
+      document.activeElement.getAttribute('data-act') === 'series-filter'
+      ? document.activeElement.getAttribute('data-series') : '';
     var videoNavigationFocus = keep && V.name === 'lesson-video' && document.activeElement && document.activeElement.getAttribute
       ? document.activeElement.getAttribute('data-video-nav') : '';
     closeBiblePreview(false);
@@ -4126,6 +4154,12 @@
       }
     }
     if (videoNavigationFocus) restoreLessonVideoSelectionFocus(videoNavigationFocus);
+    if (seriesFocus) {
+      var seriesBtn = Array.from(app.querySelectorAll('.series-filter-btn')).find(function (btn) {
+        return btn.getAttribute('data-series') === seriesFocus;
+      });
+      if (seriesBtn) seriesBtn.focus({ preventScroll: true });
+    }
     if (V.name === 'picker' && !keep) {
       var pickerTitle = document.getElementById('picker-title');
       if (pickerTitle) pickerTitle.focus({ preventScroll: true });
@@ -4992,6 +5026,10 @@
       case 'open-chapter':
         if (V.name === 'journey') journeyReturnDeckId = t.dataset.id;
         go({ name: 'chapter', id: t.dataset.id }); break;
+      case 'series-filter':
+        seriesFilter = t.dataset.series || 'all';
+        render(true);
+        break;
       case 'lesson-detail-open': openLessonDetailSheet(t.dataset.id); break;
       case 'lesson-detail-prev':
       case 'lesson-detail-next': openLessonDetailSheet(t.dataset.id, a); break;
@@ -5639,7 +5677,8 @@
         var matchTitle = d && d.title.toLowerCase().indexOf(q) >= 0;
         var sectionNum = d && MobileStudy.parseChapterTitle(d.title).sectionNum;
         var matchNum = d && (('section ' + (sectionNum || '')).indexOf(q) >= 0 || ('lesson ' + (sectionNum || '')).indexOf(q) >= 0);
-        r.hidden = !!q && !matchTopic && !matchTitle && !matchNum;
+        var matchSeries = seriesFilter === 'all' || !r.dataset.series || r.dataset.series === seriesFilter;
+        r.hidden = !matchSeries || (!!q && !matchTopic && !matchTitle && !matchNum);
         if (!r.hidden) visible++;
       });
       var count = document.getElementById('deck-result-count'), none = document.getElementById('search-empty');
