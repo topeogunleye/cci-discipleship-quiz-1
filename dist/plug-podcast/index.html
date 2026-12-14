@@ -2766,13 +2766,14 @@
     });
   }
   function lessonVideoRouteFromSearch(search) {
-    var videoId = '', timeValue = '', contextValue = '';
+    var videoId = '', timeValue = '', contextValue = '', isReferenceTab = false;
     String(search || '').replace(/^\?/, '').split('&').forEach(function (parameter) {
       var separator = parameter.indexOf('=');
       var key = separator < 0 ? parameter : parameter.slice(0, separator);
       var value = separator < 0 ? '' : parameter.slice(separator + 1);
       if (key === 'lessonVideo') videoId = value;
       if (key === 'lessonTime') timeValue = value;
+      if (key === 'lessonRef' && value === '1') isReferenceTab = true;
       if (key === 'lessonContext') {
         try { contextValue = decodeURIComponent(value); } catch (_) { contextValue = ''; }
       }
@@ -2786,7 +2787,12 @@
     var videoIndex = deckVideos.findIndex(function (item) { return item.id === videoId; });
     if (videoIndex < 0) return null;
     if (contextValue.length > 160 || /[\u0000-\u001f\u007f]/.test(contextValue)) contextValue = '';
-    return { name: 'lesson-video', id: video.deckId, videoIndex: videoIndex, videoTime: time, lessonContext: contextValue };
+    var route = { name: 'lesson-video', id: video.deckId, videoIndex: videoIndex, videoTime: time, lessonContext: contextValue };
+    if (isReferenceTab) {
+      route.autoPlayVideo = true;
+      route.referenceTab = true;
+    }
+    return route;
   }
   function clearLessonVideoSearch(search) {
     if (!window.history || typeof window.history.replaceState !== 'function' || !window.location) return;
@@ -2794,7 +2800,7 @@
       if (!parameter) return false;
       var separator = parameter.indexOf('=');
       var key = separator < 0 ? parameter : parameter.slice(0, separator);
-      return key !== 'lessonVideo' && key !== 'lessonTime' && key !== 'lessonContext';
+      return key !== 'lessonVideo' && key !== 'lessonTime' && key !== 'lessonContext' && key !== 'lessonRef';
     });
     var targetUrl = (window.location.pathname || '') + (remaining.length ? '?' + remaining.join('&') : '') + (window.location.hash || '');
     window.history.replaceState(window.history.state || null, '', targetUrl);
@@ -3205,12 +3211,41 @@
     }
     return url;
   }
-  function lessonVideoHandoffUrl(video, timeSec, context) {
+  function lessonVideoAppPath() {
+    if (nationals || podcast || typeof window === 'undefined' || !window.location) return '/app/';
+    var pathname = String(window.location.pathname || '');
+    if (!pathname) return '/app/';
+    if (/^\/app(?:\/index\.html)?\/?$/i.test(pathname)) return '/app/';
+    return pathname.replace(/index\.html$/i, '') || '/';
+  }
+  function lessonVideoHandoffUrl(video, timeSec, context, isReferenceTab) {
     if (!video || !/^[A-Za-z0-9._-]{1,120}$/.test(video.id || '') || !/^d-[a-z0-9-]{1,120}$/.test(video.deckId || '') ||
         !Number.isFinite(timeSec) || timeSec < 0 || !window.location || !/^https?:$/.test(window.location.protocol) || !window.location.origin) return '';
-    var url = window.location.origin + '/app/?lessonVideo=' + encodeURIComponent(video.id) + '&lessonTime=' + Math.floor(timeSec);
+    var url = window.location.origin + lessonVideoAppPath() + '?lessonVideo=' + encodeURIComponent(video.id) + '&lessonTime=' + Math.floor(timeSec);
     if (context) url += '&lessonContext=' + encodeURIComponent(context);
+    if (isReferenceTab) url += '&lessonRef=1';
     return url;
+  }
+  function isStandaloneDisplayMode() {
+    try {
+      if (typeof window === 'undefined') return false;
+      if (window.navigator && window.navigator.standalone === true) return true;
+      if (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) return true;
+    } catch (e) {}
+    return false;
+  }
+  function shouldOpenVideoRefInNewTab() {
+    if (typeof window === 'undefined' || !window.location || !/^https?:$/.test(window.location.protocol || '') || !window.location.origin) return false;
+    if (window.CciNative && window.CciNative.isNative) return false;
+    if (isStandaloneDisplayMode()) return false;
+    if (V && (V.videoStudy || V.name === 'lesson-video')) return false;
+    return true;
+  }
+  function referenceContextText(card) {
+    if (!card || typeof card.question !== 'string') return '';
+    var text = card.question.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (text.length > 120) text = text.slice(0, 117).replace(/\s+$/, '') + '…';
+    return text;
   }
   function renderNationalsSupportingSource(source, currentDeckId) {
     if (!source) return '';
@@ -3248,6 +3283,8 @@
     if (!hasClickable) {
       return '<p class="card-note card-ref"><strong>Reference:</strong> ' + esc(card.ref) + '</p>';
     }
+    var openInNewTab = shouldOpenVideoRefInNewTab();
+    var refContext = openInNewTab ? referenceContextText(card) : '';
     var partsHtml = links.map(function (link) {
       if (!link.video || !link.timeStr) {
         return esc(link.raw);
@@ -3256,6 +3293,13 @@
       var displayRange = link.rangeStr || link.timeStr;
       var label = (link.video.title ? link.video.title + ' ' : '') + '· ' + displayRange;
       var timeDesc = 'Watch video from ' + link.timeStr + (link.endTimeStr ? ' to ' + link.endTimeStr : '');
+      var handoffUrl = openInNewTab ? lessonVideoHandoffUrl(link.video, preRollSec, refContext, true) : '';
+      if (handoffUrl) {
+        var linkTitle = timeDesc + ' (with 3s lead-in, opens in a new tab)';
+        return '<a class="ref-timestamp-btn" href="' + esc(handoffUrl) + '" target="_blank" rel="noopener noreferrer" data-video-id="' + esc(link.video.id) + '" data-time="' + preRollSec + '" aria-label="' + esc(timeDesc + ' (opens in a new tab)') + '" title="' + esc(linkTitle) + '">' +
+          '<span class="ref-play-icon" aria-hidden="true">▶</span> ' + esc(label) +
+        '</a>';
+      }
       var titleText = timeDesc + ' (with 3s lead-in)';
       return '<button type="button" class="ref-timestamp-btn" data-act="seek-video-reference" data-deck-id="' + esc(link.video.deckId) + '" data-video-id="' + esc(link.video.id) + '" data-time="' + preRollSec + '" aria-label="' + esc(timeDesc) + '" title="' + esc(titleText) + '">' +
         '<span class="ref-play-icon" aria-hidden="true">▶</span> ' + esc(label) +
@@ -3465,7 +3509,7 @@
     return V && (V.name === 'quiz' || V.name === 'flash' || (V.name === 'lesson-video' && !!V.videoStudy));
   }
   function scheduleCloudProgressSync(immediate) {
-    if (!account || !accountStatus.user || !navigator.onLine || preserveStorage) return;
+    if (!account || !accountStatus.user || !navigator.onLine || preserveStorage || (V && V.referenceTab)) return;
     if (immediate) {
       if (cloudSyncTimer) { window.clearTimeout(cloudSyncTimer); cloudSyncTimer = null; }
       syncCloudProgress();
@@ -5017,7 +5061,7 @@
       studyPageHeader(d.id, '<div class="watch-saved-session">' + savedSessionResumeButton() + '</div>') +
       '<div class="lesson-video-content"><div class="lesson-video-main">' +
       '<section class="lesson-video-frame' + (video && canStartPlayback ? '' : ' is-unavailable') + '" aria-label="Lesson video player">' + player + '</section>' +
-      '<header class="lesson-video-topbar watch-title-block"><h1 id="lesson-video-title" tabindex="-1"><span class="watch-lesson-context">' + esc(parsed.topic) + ' / </span>' + esc(title) + '</h1><h2 class="lesson-video-position" id="lesson-video-navigation-context" data-video-nav="lesson" tabindex="-1" aria-live="polite" aria-label="' + esc(contextLabel) + '">' + (video ? 'Video ' + (index + 1) + ' of ' + videos.length : 'No recordings') + '</h2>' + (lessonContext ? '<p class="lesson-video-source-context">Supporting quiz question: ' + esc(lessonContext) + '</p>' : '') + '</header>' +
+      '<header class="lesson-video-topbar watch-title-block"><h1 id="lesson-video-title" tabindex="-1"><span class="watch-lesson-context">' + esc(parsed.topic) + ' / </span>' + esc(title) + '</h1><h2 class="lesson-video-position" id="lesson-video-navigation-context" data-video-nav="lesson" tabindex="-1" aria-live="polite" aria-label="' + esc(contextLabel) + '">' + (video ? 'Video ' + (index + 1) + ' of ' + videos.length : 'No recordings') + '</h2>' + (lessonContext ? '<p class="lesson-video-source-context">' + (V.referenceTab ? 'From study: ' : 'Supporting quiz question: ') + esc(lessonContext) + '</p>' : '') + '</header>' +
       (video && canStartPlayback ? '<div class="lesson-video-feedback"><p role="status" aria-live="polite" aria-atomic="true"></p><button type="button" class="btn sm" hidden>Retry video</button></div>' : '') +
       '<aside class="lesson-video-side" aria-label="Videos and transcript" data-watch-tool="' + watchTool + '">' + toolTabs + transcriptPanel + videoNav + '</aside>' +
       (function () {
@@ -6086,6 +6130,7 @@
       var playbackVideo = lessonVideosForDeck(V.id)[Number.isInteger(V.videoIndex) ? V.videoIndex : 0];
       var lastPlaybackWrite = 0;
       activePlaybackCheckpoint = function (force) {
+        if (V && V.referenceTab) return;
         if (document.getElementById('lesson-video-player') !== renderedVideo || V.name !== 'lesson-video' || V.id !== playbackDeckId) return;
         if (savePlaybackPosition(playbackDeckId, playbackVideo, renderedVideo, playbackOwner) && (force || Date.now() - lastPlaybackWrite >= 15000)) {
           lastPlaybackWrite = Date.now();
