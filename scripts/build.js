@@ -149,7 +149,7 @@ if (triumph30Decks.errors.length || triumph30Decks.decks.length !== triumph30Epi
 buildStandaloneEdition({
   slug: 'triumph30',
   title: 'Triumph30 — Study Quiz',
-  description: 'Study Triumph30 Morning Devotion Bible Study and Prophetic Teaching series (Hebrews 1–13 and 1 Samuel) with quizzes and flashcards.',
+  description: 'Study Triumph30 Morning Devotion Bible Study and Prophetic Teaching series (Hebrews 1–13, 1 Samuel, and Genesis) with quizzes and flashcards.',
   dataId: 'triumph30-data',
   data: triumph30Data,
   deckText: triumph30DeckText
