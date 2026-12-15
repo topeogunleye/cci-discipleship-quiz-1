@@ -17,14 +17,14 @@ function normalizeWords(text) {
   return text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
 }
 
-test('Triumph30 Hebrews 1-13 and 1 Samuel curriculum is balanced, verified, and matches video metadata', () => {
+test('Triumph30 Hebrews 1-13, 1 Samuel, and Genesis curriculum is balanced, verified, and matches video metadata', () => {
   const episodes = JSON.parse(fs.readFileSync(path.join(root, 'curricula', 'triumph30', 'episodes.json'), 'utf8'));
   const deckText = fs.readFileSync(path.join(root, 'curricula', 'triumph30', 'quiz.txt'), 'utf8');
   const parsed = parser.parseDecks(deckText);
 
   assert.deepEqual(parsed.errors, [], 'Triumph30 quiz.txt must parse without errors');
-  assert.equal(episodes.length, 29, 'All 29 Triumph30 sessions (13 Hebrews + 16 1 Samuel) must be present');
-  assert.equal(parsed.decks.length, 29, 'Quiz decks must match all 29 Triumph30 sessions');
+  assert.equal(episodes.length, 44, 'All 44 Triumph30 sessions (13 Hebrews + 16 1 Samuel + 15 Genesis Batch 1) must be present');
+  assert.equal(parsed.decks.length, 44, 'Quiz decks must match all 44 Triumph30 sessions');
 
   const expectedIds = [
     '_bQAR8NL89M', 'F9mHuvqnZbw', 'Qt8nUXyll4o', 'KKa9iytFdjs', 'mOWf49gEnQA',
@@ -33,7 +33,10 @@ test('Triumph30 Hebrews 1-13 and 1 Samuel curriculum is balanced, verified, and 
     'bY1pWfZRJpM', 'jZrA6dQf6JA', 'HU5X02lBtMU', 'fmPqgw3dMo4', 'Fit-5njfhJM',
     'aO-2B2rjjVI', 'gBWGFZDSOzI', 'EPHuoFHlGww', 'IG1nmgIBIuc', 'KxTbMAKF6gY',
     'SSmqOvl39TM', '2pg7LAuKR0g', 'Ia3XOR6I3Y8', '5wckHK5wGhU', 'HgWZ3NJXzeM',
-    '1CnOTXZDZ78'
+    '1CnOTXZDZ78',
+    '1LgWxqgFrXQ', 'CCMvlLEkuY0', 'FXjLSWuwpHE', 'EZplesSy6AY', 'xO8YDgLS-mo',
+    'w7x4VfK5TG4', 'W2ir2VD5OVc', 'GH5roV8vQbo', '5vBHZ4c2I9Q', 'RXuFjR13jco',
+    'w0PRv2_nzAs', 'Y330yfb9wYw', 'eqfED3az0Xw', 'ZulS-IQ99jo', '5LK23iFzwKQ'
   ];
   const expectedWindows = [
     ['00:24:38', '00:56:00'],
@@ -64,7 +67,22 @@ test('Triumph30 Hebrews 1-13 and 1 Samuel curriculum is balanced, verified, and 
     ['00:00:00', '00:27:21'],
     ['00:00:00', '00:21:25'],
     ['00:00:00', '00:32:42'],
-    ['00:00:00', '00:25:16']
+    ['00:00:00', '00:25:16'],
+    ['00:38:51', '01:04:27'],
+    ['00:27:16', '01:04:38'],
+    ['00:21:26', '00:51:57'],
+    ['00:23:47', '00:46:57'],
+    ['00:24:58', '00:51:19'],
+    ['00:25:41', '00:54:27'],
+    ['00:26:31', '00:51:00'],
+    ['00:31:26', '00:55:07'],
+    ['00:19:53', '00:40:19'],
+    ['00:26:30', '00:48:30'],
+    ['00:31:44', '00:53:10'],
+    ['00:25:48', '00:51:35'],
+    ['00:24:21', '00:53:53'],
+    ['00:23:08', '00:47:06'],
+    ['00:20:38', '00:49:10']
   ];
 
   const overall = { A: 0, B: 0, C: 0, D: 0 };
@@ -76,15 +94,19 @@ test('Triumph30 Hebrews 1-13 and 1 Samuel curriculum is balanced, verified, and 
   parsed.decks.forEach((deck, index) => {
     const [videoId, title, meta] = episodes[index];
     const [minTs, maxTs] = expectedWindows[index];
-    const isSamuel = index >= 13;
+    const isSamuel = index >= 13 && index < 29;
+    const isGenesis = index >= 29;
     assert.equal(videoId, expectedIds[index], `Session ${index + 1} video ID must match verified stream`);
     assert.equal(deck.title, `(Section ${index + 1}) ${title}`);
     assert.ok(meta && typeof meta === 'object', `Session ${index + 1} must carry metadata`);
-    assert.equal(meta.series, isSamuel ? '1 Samuel' : 'Hebrews 1–13');
+    assert.equal(meta.series, isGenesis ? 'Genesis' : isSamuel ? '1 Samuel' : 'Hebrews 1–13');
     assert.equal(meta.speaker, index === 17 ? 'Pastor Bisola' : 'Apostle Emmanuel Iren');
     if (isSamuel) {
       assert.equal(meta.playlistId, 'PL9B1HM5dJGraEZhReUyQdfKbbFGuY9nJP');
       assert.ok(deck.questions.length >= 10, `${deck.title} must contain at least 10 questions`);
+    } else if (isGenesis) {
+      assert.ok(!meta.playlistId);
+      assert.ok(deck.questions.length >= 13, `${deck.title} must contain at least 13 questions`);
     } else {
       assert.ok(!meta.playlistId);
       assert.ok(deck.questions.length >= 14, `${deck.title} must contain at least 14 questions`);
@@ -122,15 +144,15 @@ test('Triumph30 Hebrews 1-13 and 1 Samuel curriculum is balanced, verified, and 
       allQuestions.push({ deck: deck.title, id: question.id, tokens: new Set(normalizeWords(question.question)) });
     });
 
-    assert.ok(bibleStudyCount >= (isSamuel ? 6 : 10), `${deck.title} must include substantive Bible Study questions`);
-    assert.ok(propheticCount >= 1, `${deck.title} must include at least one in-window Prophetic Teaching question`);
+    assert.ok(bibleStudyCount >= (isSamuel ? 6 : isGenesis ? 9 : 10), `${deck.title} must include substantive Bible Study questions`);
+    assert.ok(propheticCount >= (isGenesis ? 2 : 1), `${deck.title} must include in-window Prophetic Teaching questions`);
     for (const letter of ['A', 'B', 'C', 'D']) {
       const pct = (counts[letter] / deck.questions.length) * 100;
       assert.ok(pct > 0 && pct < 50, `${deck.title} letter ${letter} out of range: ${pct.toFixed(1)}%`);
     }
   });
 
-  assert.ok(totalProphetic >= 50, `Total Prophetic Teaching questions too low: ${totalProphetic}`);
+  assert.ok(totalProphetic >= 95, `Total Prophetic Teaching questions too low: ${totalProphetic}`);
 
   for (const letter of ['A', 'B', 'C', 'D']) {
     const pct = (overall[letter] / total) * 100;
@@ -176,7 +198,8 @@ test('built Triumph30 edition stays isolated, supports series filtering and Past
   };
   const deckMap = {
     'd-hebrews-1': { id: 'd-hebrews-1', title: `(Section 1) ${episodes[0][1]}` },
-    'd-1-samuel-5-6': { id: 'd-1-samuel-5-6', title: `(Section 18) ${episodes[17][1]}` }
+    'd-1-samuel-5-6': { id: 'd-1-samuel-5-6', title: `(Section 18) ${episodes[17][1]}` },
+    'd-genesis-1': { id: 'd-genesis-1', title: `(Section 30) ${episodes[29][1]}` }
   };
   const ctx = {
     podcast: null,
@@ -206,4 +229,10 @@ test('built Triumph30 edition stays isolated, supports series filtering and Past
   assert.match(samuelHtml, /<strong>Bible Study:<\/strong>/);
   assert.match(samuelHtml, /href="https:\/\/www\.youtube\.com\/watch\?v=Fit-5njfhJM&amp;list=PL9B1HM5dJGraEZhReUyQdfKbbFGuY9nJP&amp;t=88"/);
   assert.match(samuelHtml, /Watch on YouTube at 00:01:28/);
+
+  const genesisHtml = ctx.renderReferenceNote({ id: 'q1', ref: 'Bible Study — 00:44:07' }, 'd-genesis-1');
+  assert.match(genesisHtml, /<strong>Bible Study:<\/strong>/);
+  assert.match(genesisHtml, /href="https:\/\/www\.youtube\.com\/watch\?v=1LgWxqgFrXQ&amp;t=2647"/);
+  assert.doesNotMatch(genesisHtml, /&amp;list=/);
+  assert.match(genesisHtml, /Watch on YouTube at 00:44:07/);
 });
