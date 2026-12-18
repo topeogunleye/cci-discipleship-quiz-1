@@ -23,8 +23,8 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, and Genesis curriculum is balanced, veri
   const parsed = parser.parseDecks(deckText);
 
   assert.deepEqual(parsed.errors, [], 'Triumph30 quiz.txt must parse without errors');
-  assert.equal(episodes.length, 44, 'All 44 Triumph30 sessions (13 Hebrews + 16 1 Samuel + 15 Genesis Batch 1) must be present');
-  assert.equal(parsed.decks.length, 44, 'Quiz decks must match all 44 Triumph30 sessions');
+  assert.equal(episodes.length, 62, 'All 62 Triumph30 sessions (13 Hebrews + 16 1 Samuel + 33 Genesis) must be present');
+  assert.equal(parsed.decks.length, 62, 'Quiz decks must match all 62 Triumph30 sessions');
 
   const expectedIds = [
     '_bQAR8NL89M', 'F9mHuvqnZbw', 'Qt8nUXyll4o', 'KKa9iytFdjs', 'mOWf49gEnQA',
@@ -36,7 +36,11 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, and Genesis curriculum is balanced, veri
     '1CnOTXZDZ78',
     '1LgWxqgFrXQ', 'CCMvlLEkuY0', 'FXjLSWuwpHE', 'EZplesSy6AY', 'xO8YDgLS-mo',
     'w7x4VfK5TG4', 'W2ir2VD5OVc', 'GH5roV8vQbo', '5vBHZ4c2I9Q', 'RXuFjR13jco',
-    'w0PRv2_nzAs', 'Y330yfb9wYw', 'eqfED3az0Xw', 'ZulS-IQ99jo', '5LK23iFzwKQ'
+    'w0PRv2_nzAs', 'Y330yfb9wYw', 'eqfED3az0Xw', 'ZulS-IQ99jo', '5LK23iFzwKQ',
+    'hijfVmVspi0', 'Jifb0JN5Eys', 'sPIyYE8zk28', 'pO09I1ejxO0', 'FBgzV0YmUtY',
+    'xFctjRwkLuk', 'GhF0eQQfHzE', 's0oJqIXjuA8', 'T-SnEfhT3bk', 'VDdBhBLXRis',
+    'dyw1SFIoSMo', '64uxJ8aig48', 'mYNOmgEhEbg', 'tDIDHQHcK08', 'mypqXQZ1wFI',
+    'V9-WfO2TLHE', 'SafN3VmqOKo', 'gdeI_arx5m4'
   ];
   const expectedWindows = [
     ['00:24:38', '00:56:00'],
@@ -82,7 +86,25 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, and Genesis curriculum is balanced, veri
     ['00:25:48', '00:51:35'],
     ['00:24:21', '00:53:53'],
     ['00:23:08', '00:47:06'],
-    ['00:20:38', '00:49:10']
+    ['00:20:38', '00:49:10'],
+    ['00:21:16', '00:52:03'],
+    ['00:27:42', '00:57:43'],
+    ['00:25:07', '00:54:37'],
+    ['00:20:17', '00:53:40'],
+    ['00:25:57', '00:57:00'],
+    ['00:25:49', '00:49:20'],
+    ['00:21:46', '00:55:46'],
+    ['00:24:14', '00:55:10'],
+    { 'Part 1': ['00:23:06', '00:48:24'], 'Part 2': ['00:00:00', '00:09:46'] },
+    ['00:23:42', '00:59:40'],
+    ['00:29:52', '01:03:12'],
+    ['00:25:08', '01:00:00'],
+    ['00:25:03', '00:56:40'],
+    ['00:25:11', '01:00:56'],
+    ['00:19:35', '00:50:52'],
+    ['00:22:13', '01:03:15'],
+    ['00:19:14', '00:35:26'],
+    ['00:19:02', '00:40:07']
   ];
 
   const overall = { A: 0, B: 0, C: 0, D: 0 };
@@ -93,14 +115,16 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, and Genesis curriculum is balanced, veri
 
   parsed.decks.forEach((deck, index) => {
     const [videoId, title, meta] = episodes[index];
-    const [minTs, maxTs] = expectedWindows[index];
+    const windowSpec = expectedWindows[index];
     const isSamuel = index >= 13 && index < 29;
     const isGenesis = index >= 29;
     assert.equal(videoId, expectedIds[index], `Session ${index + 1} video ID must match verified stream`);
     assert.equal(deck.title, `(Section ${index + 1}) ${title}`);
     assert.ok(meta && typeof meta === 'object', `Session ${index + 1} must carry metadata`);
     assert.equal(meta.series, isGenesis ? 'Genesis' : isSamuel ? '1 Samuel' : 'Hebrews 1–13');
-    assert.equal(meta.speaker, index === 17 ? 'Pastor Bisola' : 'Apostle Emmanuel Iren');
+    assert.equal(meta.speaker, index === 17 ? 'Pastor Bisola' : (index === 60 || index === 61) ? 'Pastor Laju Iren' : 'Apostle Emmanuel Iren');
+    if (index === 52) assert.deepEqual(meta.parts, { 'Part 1': 'T-SnEfhT3bk', 'Part 2': 'sIVgoLXNs2g' });
+    else assert.ok(!meta.parts, `Session ${index + 1} must not carry multi-part metadata`);
     if (isSamuel) {
       assert.equal(meta.playlistId, 'PL9B1HM5dJGraEZhReUyQdfKbbFGuY9nJP');
       assert.ok(deck.questions.length >= 10, `${deck.title} must contain at least 10 questions`);
@@ -121,7 +145,7 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, and Genesis curriculum is balanced, veri
       counts[question.answer]++;
       overall[question.answer]++;
 
-      const refMatch = /^(Bible Study|Prophetic Teaching) — (\d{2}:[0-5]\d:[0-5]\d)$/.exec(question.ref);
+      const refMatch = /^(Bible Study|Prophetic Teaching)(?: \((Part [12])\))? — (\d{2}:[0-5]\d:[0-5]\d)$/.exec(question.ref);
       assert.ok(refMatch, `${deck.title} (${question.id}) must carry a valid Bible Study or Prophetic Teaching timestamp: ${question.ref}`);
       if (refMatch[1] === 'Bible Study') bibleStudyCount++;
       else {
@@ -129,9 +153,19 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, and Genesis curriculum is balanced, veri
         totalProphetic++;
       }
 
-      const sec = toSeconds(refMatch[2]);
+      const part = refMatch[2];
+      const ts = refMatch[3];
+      let minTs, maxTs;
+      if (Array.isArray(windowSpec)) {
+        assert.ok(!part, `Session ${index + 1} (${question.id}) must not reference a part`);
+        [minTs, maxTs] = windowSpec;
+      } else {
+        assert.ok(part && windowSpec[part], `Session ${index + 1} (${question.id}) must reference Part 1 or Part 2`);
+        [minTs, maxTs] = windowSpec[part];
+      }
+      const sec = toSeconds(ts);
       assert.ok(sec >= toSeconds(minTs) && sec <= toSeconds(maxTs),
-        `Session ${index + 1} (${question.id}) timestamp ${refMatch[2]} must stay within ${minTs}–${maxTs}`);
+        `Session ${index + 1} (${question.id}) timestamp ${ts} must stay within ${minTs}–${maxTs}`);
 
       const maxLen = Math.max(...question.options.map(opt => opt.length));
       const answerIdx = ['A', 'B', 'C', 'D'].indexOf(question.answer);
@@ -179,6 +213,8 @@ test('built Triumph30 edition stays isolated, supports series filtering and Past
   assert.match(html, /<title>Triumph30 — Study Quiz<\/title>/);
   assert.match(html, /<script type="application\/json" id="triumph30-data">/);
   assert.match(html, /Pastor Bisola/);
+  assert.match(html, /Pastor Laju Iren/);
+  assert.match(html, /sIVgoLXNs2g/);
   assert.match(html, /PL9B1HM5dJGraEZhReUyQdfKbbFGuY9nJP/);
   assert.doesNotMatch(html, /<script type="application\/json" id="plug-podcast-data">/);
   assert.doesNotMatch(html, /<script type="application\/json" id="discipleship-nationals-data">/);
@@ -199,7 +235,8 @@ test('built Triumph30 edition stays isolated, supports series filtering and Past
   const deckMap = {
     'd-hebrews-1': { id: 'd-hebrews-1', title: `(Section 1) ${episodes[0][1]}` },
     'd-1-samuel-5-6': { id: 'd-1-samuel-5-6', title: `(Section 18) ${episodes[17][1]}` },
-    'd-genesis-1': { id: 'd-genesis-1', title: `(Section 30) ${episodes[29][1]}` }
+    'd-genesis-1': { id: 'd-genesis-1', title: `(Section 30) ${episodes[29][1]}` },
+    'd-genesis-25': { id: 'd-genesis-25', title: `(Section 53) ${episodes[52][1]}` }
   };
   const ctx = {
     podcast: null,
@@ -235,4 +272,9 @@ test('built Triumph30 edition stays isolated, supports series filtering and Past
   assert.match(genesisHtml, /href="https:\/\/www\.youtube\.com\/watch\?v=1LgWxqgFrXQ&amp;t=2647"/);
   assert.doesNotMatch(genesisHtml, /&amp;list=/);
   assert.match(genesisHtml, /Watch on YouTube at 00:44:07/);
+
+  const part1Html = ctx.renderReferenceNote({ id: 'q1', ref: 'Bible Study (Part 1) — 00:30:23' }, 'd-genesis-25');
+  assert.match(part1Html, /href="https:\/\/www\.youtube\.com\/watch\?v=T-SnEfhT3bk&amp;t=1823"/);
+  const part2Html = ctx.renderReferenceNote({ id: 'q7', ref: 'Bible Study (Part 2) — 00:01:43' }, 'd-genesis-25');
+  assert.match(part2Html, /href="https:\/\/www\.youtube\.com\/watch\?v=sIVgoLXNs2g&amp;t=103"/);
 });
