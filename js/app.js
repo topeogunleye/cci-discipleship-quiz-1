@@ -1141,14 +1141,14 @@
   function triumph30Meta(d) {
     return triumph30 && triumph30.meta && d && triumph30.meta[d.title] ? triumph30.meta[d.title] : null;
   }
-  function triumph30SessionUrl(d, timestamp) {
-    var videoId = triumph30 && d && triumph30.episodes[d.title];
+  function triumph30SessionUrl(d, timestamp, partKey) {
     var meta = triumph30Meta(d);
+    var videoId = (meta && meta.parts && partKey && meta.parts[partKey]) || (triumph30 && d && triumph30.episodes[d.title]);
     return youtubeWatchUrl(videoId, (meta && meta.playlistId) || (triumph30 && triumph30.playlistId), timestamp);
   }
-  function studySourceUrl(d, timestamp) {
+  function studySourceUrl(d, timestamp, partKey) {
     if (podcast) return podcastEpisodeUrl(d, timestamp);
-    if (triumph30) return triumph30SessionUrl(d, timestamp);
+    if (triumph30) return triumph30SessionUrl(d, timestamp, partKey);
     var videoId = nationals && nationals.videoId;
     return youtubeWatchUrl(videoId, '', timestamp);
   }
@@ -1212,11 +1212,12 @@
     var sourceTime = (podcast || triumph30) && card && /(?:^| — )(\d{2}:[0-5]\d:[0-5]\d)$/.exec(card.ref || '');
     var nationalsReference = nationals && card && /^Nationals video - (\d{2}:\d{2}:\d{2})-(\d{2}:\d{2}:\d{2})(?:;\s*(.+))?$/.exec(card.ref || '');
     var timestamp = sourceTime ? sourceTime[1] : nationalsReference ? nationalsReference[1] : '';
-    var episodeUrl = studySourceUrl(deck(currentDeckId), timestamp);
+    var sourceSegment = triumph30 && sourceTime && /^(.+?) — \d{2}:[0-5]\d:[0-5]\d$/.exec(card.ref || '');
+    var partMatch = sourceSegment && /\((Part \d+)\)$/.exec(sourceSegment[1]);
+    var episodeUrl = studySourceUrl(deck(currentDeckId), timestamp, partMatch ? partMatch[1] : '');
     if (episodeUrl) {
       var timeLabel = nationalsReference ? nationalsReference[1] + '-' + nationalsReference[2] : timestamp;
       var supportingSources = nationalsReference ? renderNationalsSupportingSource(nationalsReference[3], currentDeckId) : '';
-      var sourceSegment = triumph30 && sourceTime && /^(.+?) — \d{2}:[0-5]\d:[0-5]\d$/.exec(card.ref || '');
       var sourcePrefix = sourceSegment ? '<strong>' + esc(sourceSegment[1]) + ':</strong> ' : '';
       return '<p class="card-note card-ref">' + sourcePrefix + '<a href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (timestamp ? 'Watch on YouTube at ' + esc(timeLabel) : 'Watch the source video on YouTube') + '</a>' + supportingSources + '</p>';
     }
@@ -2910,6 +2911,14 @@
     var parsed = MobileStudy.parseChapterTitle(d.title);
     var secNum = parsed.sectionNum || 1;
     var episodeUrl = studySourceUrl(d);
+    var chapterMeta = triumph30 ? triumph30Meta(d) : null;
+    var partKeys = chapterMeta && chapterMeta.parts && typeof chapterMeta.parts === 'object' ? Object.keys(chapterMeta.parts) : [];
+    var watchLinksHtml = partKeys.length
+      ? partKeys.map(function (partLabel) {
+          var partUrl = triumph30SessionUrl(d, '', partLabel);
+          return partUrl ? '<a class="btn" href="' + partUrl + '" target="_blank" rel="noopener noreferrer">Watch ' + esc(partLabel) + ' on YouTube</a>' : '';
+        }).join('')
+      : '<a class="btn" href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (podcast ? 'Watch episode on YouTube' : triumph30 ? 'Watch session on YouTube' : 'Watch Nationals video on YouTube') + '</a>';
     var gradClass = 'deck-grad-' + (((secNum - 1) % 12) + 1);
 
     var steps = MobileStudy.getChapterSteps(d, p, {
@@ -2963,7 +2972,7 @@
     '</header>' +
     '<section class="chapter-recordings" aria-labelledby="chapter-video-title">' +
       '<h2 class="sr-only" id="chapter-video-title">Recordings</h2>' +
-      (episodeUrl ? '<div class="row"><a class="btn" href="' + episodeUrl + '" target="_blank" rel="noopener noreferrer">' + (podcast ? 'Watch episode on YouTube' : triumph30 ? 'Watch session on YouTube' : 'Watch Nationals video on YouTube') + '</a><button type="button" class="btn primary" data-act="setup" data-mode="quiz" data-id="' + esc(d.id) + '">Take the quiz</button></div>' : lessonVideosForDeck(d.id).length ? '<div class="chapter-recording-list">' + lessonVideoGroups(lessonVideosForDeck(d.id), lessonVideoVisitRoute(d.id, lessonVideosForDeck(d.id)).videoIndex, true) + '</div><p class="sr-only">Current identifies the selected recording, separately from playback and mastery. Watching positions are saved on this device.</p>' : '<p class="meta">No recording is linked yet. You can still study with flashcards or take the lesson quiz.</p>') +
+      (episodeUrl ? '<div class="row">' + watchLinksHtml + '<button type="button" class="btn primary" data-act="setup" data-mode="quiz" data-id="' + esc(d.id) + '">Take the quiz</button></div>' : lessonVideosForDeck(d.id).length ? '<div class="chapter-recording-list">' + lessonVideoGroups(lessonVideosForDeck(d.id), lessonVideoVisitRoute(d.id, lessonVideosForDeck(d.id)).videoIndex, true) + '</div><p class="sr-only">Current identifies the selected recording, separately from playback and mastery. Watching positions are saved on this device.</p>' : '<p class="meta">No recording is linked yet. You can still study with flashcards or take the lesson quiz.</p>') +
     '</section>' +
     compactPractice + '<details class="chapter-more-practice"><summary>More practice</summary><section class="chapter-timeline-section" aria-label="Study Steps">' +
       '<div class="timeline-intro">' +
