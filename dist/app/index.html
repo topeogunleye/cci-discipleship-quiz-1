@@ -2919,21 +2919,26 @@
     return '<button type="button" class="lesson-video-segment recording-row' + (selected ? ' is-active' : '') + '" data-act="' + (chapter ? 'open-lesson-video' : 'lesson-video-select') + '" data-id="' + esc(deckId) + '" data-index="' + index + '"' + (selected ? ' aria-current="' + (chapter ? 'step' : 'true') + '"' : '') + ' aria-label="' + esc(recordingTitle(video.title) + ', ' + status + (selected && chapter ? ' selection' : '')) + '">' +
       '<span class="recording-row-number" aria-hidden="true">' + studyIcon('play-circle') + '</span><span class="recording-row-copy"><strong>' + esc(recordingTitle(video.title)) + '</strong><small>' + esc(duration) + '</small></span><span class="recording-row-status">' + esc(status) + '</span></button>';
   }
-  function studyPageHeader(backDeckId, extra, desktopActions) {
-    var backLabel = V.name === 'lesson-video' ? 'Back to lesson' : 'Back to Journey';
-    return '<header class="concept-header">' + (backDeckId ? '<button type="button" class="concept-back" data-act="' + (V.name === 'lesson-video' ? 'lesson-video-back' : 'nav-tab') + '" data-tab="journey" data-id="' + esc(backDeckId) + '" aria-label="' + backLabel + '">' + studyIcon('chevron-left') + '<span class="concept-back-label" aria-hidden="true">' + backLabel + '</span></button>' : '') +
-      (backDeckId ? '<strong class="concept-header-brand">' + studyBrand + '</strong>' : '<h1 class="concept-header-brand">' + studyBrand + '</h1>') +
+  function studyPageHeader(backDeckId, extra, desktopActions, backTarget) {
+    var target = backTarget || (V.name === 'lesson-video'
+      ? { act: 'lesson-video-back', label: 'Back to lesson', id: backDeckId }
+      : { act: 'nav-tab', tab: 'journey', label: 'Back to Journey', id: backDeckId });
+    var backLabel = target.label || 'Back to Journey';
+    var showBack = !!(backDeckId || backTarget);
+    return '<header class="concept-header">' + (showBack ? '<button type="button" class="concept-back" data-act="' + esc(target.act) + '"' + (target.tab ? ' data-tab="' + esc(target.tab) + '"' : '') + (target.id ? ' data-id="' + esc(target.id) + '"' : '') + ' aria-label="' + esc(backLabel) + '">' + studyIcon('chevron-left') + '<span class="concept-back-label" aria-hidden="true">' + esc(backLabel) + '</span></button>' : '') +
+      (showBack ? '<strong class="concept-header-brand">' + studyBrand + '</strong>' : '<h1 class="concept-header-brand">' + studyBrand + '</h1>') +
       (desktopActions || '') +
       '<details class="study-page-navigation"><summary aria-label="Open navigation">' + studyIcon('menu') + '</summary><div class="study-page-navigation-panel"><nav aria-label="Study navigation">' +
       ['home', 'journey', 'practice', 'progress', 'settings'].map(function (tab) {
-        var active = V.name === tab || (tab === 'journey' && (V.name === 'chapter' || V.name === 'lesson-video'));
+        var active = V.name === tab || (tab === 'journey' && (V.name === 'book' || V.name === 'chapter' || V.name === 'lesson-video'));
         return '<button type="button" data-act="nav-tab" data-tab="' + tab + '"' + (active ? ' aria-current="page"' : '') + '>' + tab.charAt(0).toUpperCase() + tab.slice(1) + '</button>';
       }).join('') + '</nav>' + (extra || '') + '</div></details></header>';
   }
   function compactSessionContext(session) {
     if (!session) return '';
     var ids = session.ids || [], d = deck(ids[0] || (session.cards && session.cards[0] && session.cards[0].deckId));
-    var label = ids.length > 1 ? ids.length + ' lessons' : (d ? MobileStudy.parseChapterTitle(d.title).topic : 'Saved study session');
+    var matchedBook = ids.length > 1 && typeof triumph30BookForIds === 'function' ? triumph30BookForIds(ids) : null;
+    var label = matchedBook ? matchedBook.title + ' (' + ids.length + ' sessions)' : ids.length > 1 ? ids.length + ' lessons' : (d ? MobileStudy.parseChapterTitle(d.title).topic : 'Saved study session');
     var videoId = session.opts && session.opts.videoId;
     var video = d && videoId ? lessonVideosForDeck(d.id).find(function (item) { return item.id === videoId; }) : null;
     return label + (video ? ' · ' + recordingTitle(video.title) : '');
@@ -3850,12 +3855,18 @@
   var pendingSessionStart = null, pendingSessionResume = null;
   function sessionScopeLabel(session) {
     var options = session.opts || {}, ids = session.ids || [];
+    var matchedBook = ids.length > 1 && typeof triumph30BookForIds === 'function' ? triumph30BookForIds(ids) : null;
     var labels = ids.map(function (id) { var d = deck(id); return d ? MobileStudy.parseChapterTitle(d.title).topic : 'Unavailable lesson'; });
-    var scope = labels.length ? labels.join(', ') : 'Selected questions';
+    var scope = matchedBook
+      ? matchedBook.title + ' (' + ids.length + ' sessions)'
+      : labels.length > 3
+        ? labels.slice(0, 2).join(', ') + ' +' + (labels.length - 2) + ' more'
+        : (labels.length ? labels.join(', ') : 'Selected questions');
     if (options.videoId) {
       var video = LESSON_VIDEOS.find(function (item) { return item.id === options.videoId; });
       scope += ' · Video: ' + (video ? video.title : 'Saved recording');
-    } else if (Object.prototype.hasOwnProperty.call(options, 'videoId') && options.videoId === null) scope += ids.length > 1 ? ' · Whole lessons' : ' · Whole lesson';
+    } else if (!matchedBook && Object.prototype.hasOwnProperty.call(options, 'videoId') && options.videoId === null) scope += ids.length > 1 ? ' · Whole lessons' : ' · Whole lesson';
+    else if (matchedBook && Object.prototype.hasOwnProperty.call(options, 'videoId') && options.videoId === null) scope += ' · Whole book';
     else if (!options.sessionScopeKey) scope += ' · Earlier saved session';
     var source = options.entryPoint === 'mixed-practice' ? 'Mixed practice' : { daily: 'Daily study', due: 'Scheduled review', weak: 'Weak spots', challenge: 'Challenge' }[options.studySource];
     var count = (session.cards || []).length;
@@ -4381,7 +4392,7 @@
     return '<span class="deck-topic">' + esc(title) + '</span>';
   }
 
-  var DISCIPLESHIP_TABS = ['home', 'journey', 'chapter', 'practice', 'progress', 'settings'];
+  var DISCIPLESHIP_TABS = ['home', 'journey', 'book', 'chapter', 'practice', 'progress', 'settings'];
   var MAIN_TABS = DISCIPLESHIP_TABS;
 
   function getStudyTimestamps() {
@@ -4436,7 +4447,7 @@
       { id: 'progress', label: 'Progress', icon: 'progress' },
       { id: 'settings', label: 'Settings', icon: 'settings' }
     ];
-    var activeTab = currentTab;
+    var activeTab = currentTab === 'book' || currentTab === 'chapter' ? 'journey' : currentTab;
     return '<nav class="bottom-tab-bar" aria-label="Main Navigation">' +
       tabs.map(function (tab) {
         var isActive = tab.id === activeTab;
@@ -4474,7 +4485,7 @@
       { id: 'progress', label: 'Progress', icon: 'progress' },
       { id: 'settings', label: 'Settings', icon: 'settings' }
     ];
-    var activeTab = currentTab === 'chapter' ? 'journey' : currentTab;
+    var activeTab = currentTab === 'book' || currentTab === 'chapter' ? 'journey' : currentTab;
     return '<aside class="desktop-sidebar">' +
       '<div class="desktop-logo"><span class="desktop-logo-name">' + studyBrand + '</span></div>' +
       renderStudySwitch() +
@@ -4545,7 +4556,7 @@
         ? dueCount + ' ' + (dueCount === 1 ? 'card is' : 'cards are') + ' scheduled for review today. Start with your ' + dailyFocusCount + '-card focus.'
         : (unmasteredCount > 0
           ? 'A ' + dailyFocusCount + '-card session from your library.'
-          : 'Outstanding! You have mastered all 12 lesson decks. Challenge yourself with a comprehensive exam.');
+          : 'Outstanding! You have mastered all ' + plural(hasTriumph30Books() ? triumph30BookEntries().books.length : S.decks.length, 'lesson') + '. Challenge yourself with a comprehensive exam.');
       var heroAction = (totalKnown >= totalCards && totalCards > 0) ? 'exam' : 'daily-study';
       var heroBtnText = heroAction === 'exam' ? 'Take Comprehensive Exam' : (dueCount > 0 ? 'Review Today’s Focus' : 'Study ' + dailyFocusCount + ' Cards');
       heroCard = '<section class="hero-card hero-today" aria-label="Today’s focus">' +
@@ -4703,39 +4714,67 @@
       '<div class="desktop-stat-card"><strong>' + totalCards.toLocaleString() + '</strong><span>In library</span></div>' +
     '</section>';
 
-    var nextLessons = S.decks.filter(function (d) {
-      return d.cards.some(function (c) { return !isMastered(d.id, c.id); });
-    });
-    if (!nextLessons.length) nextLessons = S.decks;
-    var desktopLessons = '<section class="desktop-lessons" aria-label="Next lessons">' +
-      '<div class="desktop-section-heading"><h2>Next lessons</h2><button type="button" class="home-view-all" data-act="nav-tab" data-tab="journey">View all lessons</button></div>' +
-      '<div class="desktop-lesson-grid">' +
-        nextLessons.slice(0, 3).map(function (d) {
-          var parsed = MobileStudy.parseChapterTitle(d.title);
-          var sectionNum = parsed.sectionNum || (S.decks.indexOf(d) + 1);
-          var mastered = d.cards.filter(function (c) { return isMastered(d.id, c.id); }).length;
-          var total = d.cards.length;
-          var pct = total ? Math.round(100 * mastered / total) : 0;
-          var gradient = 'deck-grad-' + (((sectionNum - 1) % 12) + 1);
-          return '<article class="desktop-lesson-card ' + gradient + '">' +
-            '<div class="desktop-lesson-card-top">' +
-              '<span class="desktop-lesson-section">' + sectionNum + '/12</span>' +
-              '<button type="button" class="chapter-icon-btn chapter-info-btn desktop-lesson-info-btn" data-act="lesson-detail-open" data-id="' + d.id + '" aria-label="Details for ' + esc(parsed.topic) + '" title="View deck details">' +
-                '<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>' +
+    var desktopLessons = (function () {
+      if (hasTriumph30Books()) {
+        var homeBooks = triumph30BookEntries().books;
+        var bookCards = homeBooks.filter(function (book) { return book.masteredCards < book.totalCards; });
+        if (!bookCards.length) bookCards = homeBooks;
+        return '<section class="desktop-lessons" aria-label="Next lessons">' +
+          '<div class="desktop-section-heading"><h2>Next lessons</h2><button type="button" class="home-view-all" data-act="nav-tab" data-tab="journey">View all lessons</button></div>' +
+          '<div class="desktop-lesson-grid">' +
+            bookCards.slice(0, 3).map(function (book) {
+              var gradient = 'deck-grad-' + (((book.lessonNum - 1) % 12) + 1);
+              return '<article class="desktop-lesson-card ' + gradient + '">' +
+                '<div class="desktop-lesson-card-top">' +
+                  '<span class="desktop-lesson-section">' + book.lessonNum + '/' + homeBooks.length + '</span>' +
+                '</div>' +
+                '<button type="button" class="desktop-lesson-open" data-act="open-book" data-id="' + esc(book.key) + '" aria-label="Open lesson ' + esc(book.title) + '">' +
+                  studyIcon('play-circle', 'home-lesson-icon') +
+                  '<span class="home-lesson-text">' +
+                  '<strong class="desktop-lesson-title">' + esc(book.title) + '</strong>' +
+                  '<span class="desktop-lesson-card-bottom"><span>' + plural(book.entries.length, 'recording') + ' · ' + plural(book.totalCards, 'card') + '</span> <strong>' + book.pct + '%</strong></span>' +
+                  '<span class="desktop-lesson-progress" role="progressbar" aria-label="' + esc(book.title) + ' mastery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + book.pct + '"><i style="width:' + book.pct + '%"></i></span>' +
+                  '</span>' +
+                '</button>' +
+              '</article>';
+            }).join('') +
+          '</div>' +
+        '</section>';
+      }
+      var nextLessons = S.decks.filter(function (d) {
+        return d.cards.some(function (c) { return !isMastered(d.id, c.id); });
+      });
+      if (!nextLessons.length) nextLessons = S.decks;
+      return '<section class="desktop-lessons" aria-label="Next lessons">' +
+        '<div class="desktop-section-heading"><h2>Next lessons</h2><button type="button" class="home-view-all" data-act="nav-tab" data-tab="journey">View all lessons</button></div>' +
+        '<div class="desktop-lesson-grid">' +
+          nextLessons.slice(0, 3).map(function (d) {
+            var parsed = MobileStudy.parseChapterTitle(d.title);
+            var sectionNum = parsed.sectionNum || (S.decks.indexOf(d) + 1);
+            var mastered = d.cards.filter(function (c) { return isMastered(d.id, c.id); }).length;
+            var total = d.cards.length;
+            var pct = total ? Math.round(100 * mastered / total) : 0;
+            var gradient = 'deck-grad-' + (((sectionNum - 1) % 12) + 1);
+            return '<article class="desktop-lesson-card ' + gradient + '">' +
+              '<div class="desktop-lesson-card-top">' +
+                '<span class="desktop-lesson-section">' + sectionNum + '/' + S.decks.length + '</span>' +
+                '<button type="button" class="chapter-icon-btn chapter-info-btn desktop-lesson-info-btn" data-act="lesson-detail-open" data-id="' + d.id + '" aria-label="Details for ' + esc(parsed.topic) + '" title="View deck details">' +
+                  '<svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>' +
+                '</button>' +
+              '</div>' +
+              '<button type="button" class="desktop-lesson-open" data-act="open-chapter" data-id="' + d.id + '" aria-label="Open lesson ' + esc(parsed.topic) + '">' +
+                studyIcon(lessonVideosForDeck(d.id).length ? 'play-circle' : 'copy', 'home-lesson-icon') +
+                '<span class="home-lesson-text">' +
+                '<strong class="desktop-lesson-title">' + esc(parsed.topic) + '</strong>' +
+                '<span class="desktop-lesson-card-bottom"><span>' + (lessonVideosForDeck(d.id).length ? plural(lessonVideosForDeck(d.id).length, 'recording') + ' · ' : '') + plural(total, 'card') + '</span> <strong>' + pct + '%</strong></span>' +
+                '<span class="desktop-lesson-progress" role="progressbar" aria-label="' + esc(parsed.topic) + ' mastery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></span>' +
+                '</span>' +
               '</button>' +
-            '</div>' +
-            '<button type="button" class="desktop-lesson-open" data-act="open-chapter" data-id="' + d.id + '" aria-label="Open lesson ' + esc(parsed.topic) + '">' +
-              studyIcon(lessonVideosForDeck(d.id).length ? 'play-circle' : 'copy', 'home-lesson-icon') +
-              '<span class="home-lesson-text">' +
-              '<strong class="desktop-lesson-title">' + esc(parsed.topic) + '</strong>' +
-              '<span class="desktop-lesson-card-bottom"><span>' + (lessonVideosForDeck(d.id).length ? plural(lessonVideosForDeck(d.id).length, 'recording') + ' · ' : '') + plural(total, 'card') + '</span> <strong>' + pct + '%</strong></span>' +
-              '<span class="desktop-lesson-progress" role="progressbar" aria-label="' + esc(parsed.topic) + ' mastery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></span>' +
-              '</span>' +
-            '</button>' +
-          '</article>';
-        }).join('') +
-      '</div>' +
-    '</section>';
+            '</article>';
+          }).join('') +
+        '</div>' +
+      '</section>';
+    })();
 
     var nextRecordings = nextRecordingChoices(watching);
     if (nextRecordings.length) {
@@ -4870,7 +4909,241 @@
     }
   }
 
-  var journeyReturnDeckId = null;
+  var journeyReturnDeckId = null, journeyReturnBookKey = null, bookReturnDeckId = null;
+  var TRIUMPH30_BOOK_NOTES = {
+    '1 Samuel': 'Missing from the @t30devotion First Samuel playlist: chapters 8, 9, and 19.',
+    'Genesis': 'Missing from the @t30devotion archive: Genesis 10 and Genesis 40 had no livestream recordings.'
+  };
+  function hasTriumph30Books() {
+    return !!(triumph30 && Array.isArray(triumph30.series) && triumph30.series.length);
+  }
+  function triumph30BookKey(name) {
+    return 'book-' + String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  }
+  function triumph30DeckMeta(d) {
+    return triumph30 && triumph30.meta && d && triumph30.meta[d.title] ? triumph30.meta[d.title] : null;
+  }
+  function deckMatchesQuery(d, query) {
+    if (!query) return true;
+    var parsed = MobileStudy.parseChapterTitle(d.title);
+    var meta = triumph30DeckMeta(d);
+    var q = query.toLowerCase();
+    return parsed.topic.toLowerCase().indexOf(q) >= 0 ||
+      d.title.toLowerCase().indexOf(q) >= 0 ||
+      ('section ' + (parsed.sectionNum || '')).indexOf(q) >= 0 ||
+      ('lesson ' + (parsed.sectionNum || '')).indexOf(q) >= 0 ||
+      !!(meta && meta.speaker && meta.speaker.toLowerCase().indexOf(q) >= 0) ||
+      !!(meta && meta.series && meta.series.toLowerCase().indexOf(q) >= 0);
+  }
+  function triumph30BookEntries() {
+    var journey = journeyProgress();
+    var seriesList = hasTriumph30Books() ? triumph30.series : [];
+    var bySeries = Object.create(null);
+    var customEntries = [];
+    seriesList.forEach(function (name) { bySeries[name] = []; });
+    journey.entries.forEach(function (entry) {
+      var meta = triumph30DeckMeta(entry.deck);
+      var series = meta && meta.series ? meta.series : '';
+      if (series && Object.prototype.hasOwnProperty.call(bySeries, series)) bySeries[series].push(entry);
+      else customEntries.push(entry);
+    });
+    var books = seriesList.map(function (name, idx) {
+      var entries = bySeries[name] || [];
+      var decks = entries.map(function (e) { return e.deck; });
+      var deckIds = decks.map(function (d) { return d.id; });
+      var totalCards = 0, masteredCards = 0, masteredSessions = 0, started = false, lastSeen = 0;
+      var speakers = [], seenSpeakers = Object.create(null);
+      entries.forEach(function (entry) {
+        totalCards += entry.total;
+        masteredCards += entry.mastered;
+        if (entry.state === 'mastered') masteredSessions++;
+        if (entry.state === 'started' || entry.state === 'mastered') started = true;
+        if (entry.lastSeen > lastSeen) lastSeen = entry.lastSeen;
+        var m = triumph30DeckMeta(entry.deck);
+        var sp = (m && m.speaker) || 'Apostle Emmanuel Iren';
+        if (!seenSpeakers[sp]) { seenSpeakers[sp] = true; speakers.push(sp); }
+      });
+      var pct = totalCards ? Math.round(100 * masteredCards / totalCards) : 0;
+      var state = totalCards && masteredCards === totalCards ? 'mastered' : started ? 'started' : totalCards ? 'ready' : 'empty';
+      var activeEntry = (journey.current && deckIds.indexOf(journey.current.deck.id) >= 0 && journey.current)
+        || (journey.next && deckIds.indexOf(journey.next.deck.id) >= 0 && journey.next)
+        || entries.find(function (e) { return e.total && e.state !== 'mastered'; })
+        || entries[0] || null;
+      return {
+        key: triumph30BookKey(name),
+        index: idx,
+        lessonNum: idx + 1,
+        title: name,
+        entries: entries,
+        decks: decks,
+        deckIds: deckIds,
+        totalCards: totalCards,
+        masteredCards: masteredCards,
+        pct: pct,
+        masteredSessions: masteredSessions,
+        state: state,
+        speakers: speakers,
+        guestSpeakers: speakers.filter(function (s) { return s !== 'Apostle Emmanuel Iren'; }),
+        note: TRIUMPH30_BOOK_NOTES[name] || '',
+        continueEntry: activeEntry
+      };
+    });
+    var activeBook = books.find(function (b) { return journey.current && b.deckIds.indexOf(journey.current.deck.id) >= 0; }) || null;
+    var nextBook = activeBook
+      || books.find(function (b) { return journey.next && b.deckIds.indexOf(journey.next.deck.id) >= 0; })
+      || books.find(function (b) { return b.totalCards && b.state !== 'mastered'; })
+      || null;
+    return {
+      journey: journey,
+      books: books,
+      customEntries: customEntries,
+      masteredBooks: books.filter(function (b) { return b.state === 'mastered'; }).length,
+      currentBook: activeBook,
+      nextBook: nextBook
+    };
+  }
+  function triumph30BookByKey(key) {
+    if (!key || !hasTriumph30Books()) return null;
+    return triumph30BookEntries().books.find(function (b) { return b.key === key; }) || null;
+  }
+  function triumph30BookForDeck(deckOrId) {
+    if (!hasTriumph30Books()) return null;
+    var d = typeof deckOrId === 'string' ? S.decks.find(function (item) { return item.id === deckOrId; }) : deckOrId;
+    var meta = triumph30DeckMeta(d);
+    return meta && meta.series ? triumph30BookByKey(triumph30BookKey(meta.series)) : null;
+  }
+  function triumph30BookForIds(ids) {
+    if (!hasTriumph30Books() || !Array.isArray(ids) || !ids.length) return null;
+    return triumph30BookEntries().books.find(function (b) {
+      return b.deckIds.length === ids.length && b.deckIds.every(function (id) { return ids.indexOf(id) >= 0; });
+    }) || null;
+  }
+  function triumph30SearchMatchRow(entry, book) {
+    var d = entry.deck;
+    var parsed = MobileStudy.parseChapterTitle(d.title);
+    var meta = triumph30DeckMeta(d);
+    var guestBadge = meta && meta.speaker && meta.speaker !== 'Apostle Emmanuel Iren'
+      ? '<span class="chapter-best-badge chapter-speaker-badge">' + esc(meta.speaker) + '</span>' : '';
+    var pct = entry.total ? Math.round(100 * entry.mastered / entry.total) : 0;
+    return '<button type="button" class="book-search-row" data-act="open-chapter" data-id="' + esc(d.id) + '" aria-label="Open ' + esc(parsed.topic) + ' inside ' + esc(book.title) + '">' +
+      '<span class="book-search-copy">' +
+        '<span class="book-search-badges"><span class="chapter-sec-pill">' + esc(book.title) + '</span>' + guestBadge + '</span>' +
+        '<strong>' + esc(parsed.topic) + '</strong>' +
+        '<small>' + entry.mastered + ' / ' + entry.total + ' cards mastered · ' + pct + '%</small>' +
+      '</span>' +
+      studyIcon('chevron-right') +
+    '</button>';
+  }
+  function renderTriumph30SearchMatches(bookState, query) {
+    var q = String(query || '').trim();
+    if (!q) return { count: 0, html: '' };
+    var matches = [];
+    bookState.books.forEach(function (book) {
+      book.entries.forEach(function (entry) {
+        if (deckMatchesQuery(entry.deck, q)) matches.push({ entry: entry, book: book });
+      });
+    });
+    return {
+      count: matches.length,
+      html: matches.length
+        ? '<div class="journey-search-matches-head"><h2>Matching sessions</h2><span>' + matches.length + ' ' + (matches.length === 1 ? 'session' : 'sessions') + '</span></div>' +
+          '<div class="journey-search-match-list">' + matches.map(function (m) { return triumph30SearchMatchRow(m.entry, m.book); }).join('') + '</div>'
+        : ''
+    };
+  }
+  function renderTriumph30Journey(totalCards) {
+    var bookState = triumph30BookEntries();
+    var journey = bookState.journey;
+    var books = bookState.books;
+    var customEntries = bookState.customEntries;
+    var query = String(homeFilter || '').trim().toLowerCase();
+    var visibleLessons = 0;
+
+    var bookRows = books.map(function (book) {
+      var directMatch = book.title.toLowerCase().indexOf(query) >= 0 ||
+        ('lesson ' + book.lessonNum).indexOf(query) >= 0 ||
+        book.speakers.some(function (s) { return s.toLowerCase().indexOf(query) >= 0; });
+      var chapterMatch = book.entries.some(function (entry) { return deckMatchesQuery(entry.deck, query); });
+      var hidden = !!(query && !directMatch && !chapterMatch);
+      if (!hidden) visibleLessons++;
+      var gradClass = 'deck-grad-' + (((book.lessonNum - 1) % 12) + 1);
+      var speakerBadges = book.guestSpeakers.map(function (sp) {
+        return '<span class="chapter-best-badge chapter-speaker-badge">' + esc('with ' + sp) + '</span>';
+      }).join('');
+      var isCurrent = bookState.currentBook && bookState.currentBook.key === book.key;
+      var isNext = !bookState.currentBook && bookState.nextBook && bookState.nextBook.key === book.key;
+      var stateLabel = book.state === 'mastered' ? 'Mastered' : book.state === 'started' ? 'In progress' : book.state === 'empty' ? 'No study cards' : 'Ready to start';
+      var positionLabel = isCurrent ? 'Current lesson' : isNext ? 'Start here' : '';
+      var stateIcon = book.state === 'mastered' ? 'check-circle' : isCurrent || isNext ? 'play-circle' : book.state === 'started' ? 'clock' : 'file-text';
+      return '<article class="chapter-card journey-card journey-book-card ' + gradClass + (isCurrent || isNext ? ' journey-position' : '') + '" data-state="' + book.state + '" data-book-key="' + esc(book.key) + '"' + (hidden ? ' hidden' : '') + '>' +
+        '<div class="chapter-card-top">' +
+          '<div class="chapter-badges">' +
+            '<span class="chapter-sec-pill">Lesson ' + book.lessonNum + '</span>' +
+            speakerBadges +
+          '</div>' +
+          '<span class="chapter-pct-desktop">' + book.pct + '%</span>' +
+        '</div>' +
+        '<button class="chapter-card-main-hit" data-act="open-book" data-id="' + esc(book.key) + '" aria-label="Open ' + esc(book.title) + ', ' + plural(book.entries.length, 'recording') + '" aria-describedby="book-state-' + book.lessonNum + ' book-count-' + book.lessonNum + '"' + (isCurrent ? ' aria-current="step"' : '') + '>' +
+          '<span class="journey-title-row"><h2 class="chapter-title">' + esc(book.title) + '</h2>' + studyIcon('chevron-right') + '</span>' +
+          '<span class="journey-state" id="book-state-' + book.lessonNum + '">' + studyIcon(stateIcon) + (positionLabel ? '<strong>' + positionLabel + '</strong><span aria-hidden="true"> · </span>' : '') + '<span>' + stateLabel + ' · ' + plural(book.entries.length, 'recording') + '</span></span>' +
+          '<div class="chapter-card-bottom">' +
+            '<div class="chapter-progress-info">' +
+              '<span class="chapter-count" id="book-count-' + book.lessonNum + '">' + book.masteredCards + ' / ' + book.totalCards + ' cards mastered · ' + book.masteredSessions + '/' + book.entries.length + ' sessions</span>' +
+              '<span class="chapter-pct">' + book.pct + '%</span>' +
+            '</div>' +
+            '<div class="deck-progress chapter-progress-bar" role="progressbar" aria-label="' + esc(book.title) + ' mastery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + book.pct + '" aria-valuetext="' + book.masteredCards + ' of ' + book.totalCards + ' study cards mastered"><i style="width:' + book.pct + '%"></i></div>' +
+          '</div>' +
+        '</button>' +
+        chapterSvgIllustration(book.lessonNum) +
+      '</article>';
+    }).join('');
+
+    var customRows = customEntries.map(function (entry) {
+      var d = entry.deck, index = journey.entries.indexOf(entry);
+      var hidden = !!(query && !deckMatchesQuery(d, query));
+      if (!hidden) visibleLessons++;
+      var parsed = MobileStudy.parseChapterTitle(d.title);
+      var p = prog(d.id);
+      var pct = entry.total ? Math.round(100 * entry.mastered / entry.total) : 0;
+      var bestBadge = p.best ? '<span class="chapter-best-badge">Quiz best ' + p.best.pct + '%</span>' : '';
+      return '<article class="chapter-card journey-card deck-grad-' + ((index % 12) + 1) + '" data-state="' + entry.state + '" data-deck-name="' + esc(parsed.topic.toLowerCase()) + '" data-id="' + esc(d.id) + '"' + (hidden ? ' hidden' : '') + '>' +
+        '<div class="chapter-card-top"><div class="chapter-badges"><span class="chapter-sec-pill">Custom deck</span>' + bestBadge + '</div><span class="chapter-pct-desktop">' + pct + '%</span></div>' +
+        '<button class="chapter-card-main-hit" data-act="open-chapter" data-id="' + esc(d.id) + '"><span class="journey-title-row"><h2 class="chapter-title">' + esc(parsed.topic) + '</h2>' + studyIcon('chevron-right') + '</span>' +
+        '<div class="chapter-card-bottom"><div class="chapter-progress-info"><span class="chapter-count">' + entry.mastered + ' / ' + entry.total + ' cards mastered</span><span class="chapter-pct">' + pct + '%</span></div>' +
+        '<div class="deck-progress chapter-progress-bar" role="progressbar" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div></div></button>' +
+      '</article>';
+    }).join('');
+
+    var searchMatches = renderTriumph30SearchMatches(bookState, query);
+    var totalLessons = books.length + customEntries.length;
+    var masteredTotal = bookState.masteredBooks + customEntries.filter(function (e) { return e.state === 'mastered'; }).length;
+    var featuredBook = bookState.nextBook;
+    var featuredChapter = featuredBook && featuredBook.continueEntry
+      ? MobileStudy.parseChapterTitle(featuredBook.continueEntry.deck.title).topic : '';
+    var overview = books.length ? '<section class="journey-overview" aria-label="Your journey progress"><div class="journey-overview-icon" aria-hidden="true">' + studyIcon(featuredBook ? 'play-circle' : 'check-circle') + '</div><div class="journey-overview-copy"><p>' + masteredTotal + ' of ' + totalLessons + ' lessons mastered</p>' +
+      '<h2>' + (featuredBook ? (bookState.currentBook ? 'Continue: ' : 'Start: ') + esc(featuredBook.title) : 'Every study card mastered') + '</h2><span>' + (featuredChapter ? esc(featuredChapter) + ' · ' : '') + 'Based on study cards.</span></div>' +
+      (featuredBook ? '<button type="button" class="btn primary" data-act="open-book" data-id="' + esc(featuredBook.key) + '">' + (bookState.currentBook ? 'Continue' : 'Explore') + studyIcon('chevron-right') + '</button>' : '') + '</section>' : '';
+    var countText = query && searchMatches.count
+      ? visibleLessons + ' ' + (visibleLessons === 1 ? 'lesson' : 'lessons') + ' · ' + searchMatches.count + ' ' + (searchMatches.count === 1 ? 'session' : 'sessions')
+      : visibleLessons + ' ' + (visibleLessons === 1 ? 'lesson' : 'lessons');
+
+    return '<header class="view-header journey-header">' +
+      '<div class="row spread">' +
+        '<div><h1 id="journey-title" tabindex="-1">Journey</h1><p class="view-sub journey-subtitle-mobile">Discipleship lessons · ' + plural(totalLessons, 'lesson') + ' · ' + plural(S.decks.length, 'session') + ' · ' + plural(totalCards, 'card') + '</p><p class="view-sub journey-subtitle-desktop">' + plural(totalLessons, 'lesson') + ' · ' + plural(S.decks.length, 'session') + ' · ' + plural(totalCards, 'card') + '. Choose a lesson to explore.</p></div>' +
+        '<button class="btn sm" data-act="import">Add deck</button>' +
+      '</div>' +
+    '</header>' + '<div class="journey-study-switch">' + renderStudySwitch() + '</div>' + overview +
+    '<div class="decks-section-bar">' +
+      '<div class="home-tools">' +
+        '<label class="sr-only" for="deck-search">Search books, chapters, speakers, or topics</label>' +
+        '<input id="deck-search" type="search" placeholder="Search books, chapters, speakers, or topics…" value="' + esc(homeFilter) + '" autocomplete="off">' +
+        '<span class="meta" id="deck-result-count" role="status" aria-live="polite">' + esc(countText) + '</span>' +
+      '</div>' +
+      '<p class="search-empty' + (visibleLessons ? '' : ' on') + '" id="search-empty">No lessons match. Try a book name, chapter number, speaker, or topic.</p>' +
+    '</div>' +
+    '<div class="chapter-grid journey-grid journey-book-grid">' + bookRows + customRows + '</div>' +
+    '<section class="journey-search-matches" id="journey-search-matches" aria-label="Matching sessions"' + (searchMatches.count ? '' : ' hidden') + '>' + searchMatches.html + '</section>';
+  }
   function journeyProgress() {
     var entries = S.decks.map(function (d) {
       var p = S.progress[d.id] || {}, records = p.cards || {}, lastSeen = 0;
@@ -4905,6 +5178,7 @@
 
   views.journey = function () {
     var totalCards = S.decks.reduce(function (n, d) { return n + d.cards.length; }, 0);
+    if (hasTriumph30Books()) return renderTriumph30Journey(totalCards);
     var journey = journeyProgress(), visibleCount = 0;
     var currentSeries = typeof seriesFilter !== 'undefined' ? seriesFilter : 'all';
     var seriesList = triumph30 && Array.isArray(triumph30.series) ? triumph30.series : [];
@@ -5063,10 +5337,12 @@
     var weakStep = steps.find(function (step) { return step.id === 'weak'; });
     var compactPractice = '<section class="chapter-practice-summary" aria-label="Lesson practice"><button type="button" class="chapter-practice-entry" data-act="setup" data-mode="flash" data-id="' + esc(d.id) + '">' + studyIcon('copy') + '<span><strong>Flashcards</strong><small>' + esc(flashStep ? flashStep.meta : '') + '</small></span>' + studyIcon('chevron-right') + '</button>' +
       '<button type="button" class="review-weak-spots" data-act="chapter-weak" data-id="' + esc(d.id) + '"' + (weakStep && weakStep.state === 'empty' ? ' disabled aria-describedby="chapter-weak-empty"' : '') + '>Review weak spots</button>' + (weakStep && weakStep.state === 'empty' ? '<p id="chapter-weak-empty" class="sr-only">No weak spots yet. Attempt a quiz to identify questions to review.</p>' : '') + '</section>';
+    var chapterBook = triumph30BookForDeck(d);
     var chapterHeader = studyPageHeader(
       d.id,
       '<button type="button" class="btn" data-act="chapter-info" data-id="' + esc(d.id) + '">Lesson information</button><button type="button" class="btn" data-act="chapter-menu" data-id="' + esc(d.id) + '">Manage lesson</button><p>' + total + ' questions · ' + mastered + ' mastered (' + pct + '%)</p>',
-      '<div class="chapter-desktop-actions"><button type="button" class="btn sm ghost" data-act="chapter-info" data-id="' + esc(d.id) + '">Lesson information</button><button type="button" class="btn sm ghost" data-act="chapter-menu" data-id="' + esc(d.id) + '">Manage lesson</button></div>'
+      '<div class="chapter-desktop-actions"><button type="button" class="btn sm ghost" data-act="chapter-info" data-id="' + esc(d.id) + '">Lesson information</button><button type="button" class="btn sm ghost" data-act="chapter-menu" data-id="' + esc(d.id) + '">Manage lesson</button></div>',
+      chapterBook ? { act: 'open-book', id: chapterBook.key, label: 'Back to ' + chapterBook.title } : null
     );
     return chapterHeader + '<header class="chapter-view-header ' + gradClass + '">' +
       '<div class="chapter-view-hero">' +
@@ -5086,6 +5362,88 @@
       '</div>' +
       '<div class="chapter-timeline">' + timelineHtml + '</div>' +
     '</section></details>';
+  };
+
+  function bookWeakCards(book) {
+    var items = [];
+    book.decks.forEach(function (d) {
+      var cardsMap = prog(d.id).cards || {};
+      d.cards.forEach(function (c) { items.push({ deckId: d.id, card: c, record: cardsMap[c.id] }); });
+    });
+    return StudyLogic.weakSpots(items, 10);
+  }
+
+  views.book = function () {
+    var book = triumph30BookByKey(V.id);
+    if (!book) return '<div class="empty"><h2>Book lesson not found</h2><button class="btn primary sm" data-act="nav-tab" data-tab="journey">Back to Journey</button></div>';
+    var gradClass = 'deck-grad-' + (((book.lessonNum - 1) % 12) + 1);
+    var weakCount = bookWeakCards(book).length;
+    var speakersText = book.speakers.length > 1 ? book.speakers.join(' & ') : (book.speakers[0] || 'Apostle Emmanuel Iren');
+    var header = studyPageHeader(
+      book.key,
+      '<p>' + plural(book.entries.length, 'session') + ' · ' + plural(book.totalCards, 'card') + ' · ' + book.pct + '% mastered</p>',
+      '',
+      { act: 'nav-tab', tab: 'journey', id: book.key, label: 'Back to Journey' }
+    );
+    var rows = book.entries.map(function (entry, idx) {
+      var d = entry.deck;
+      var parsed = MobileStudy.parseChapterTitle(d.title);
+      var p = prog(d.id);
+      var pct = entry.total ? Math.round(100 * entry.mastered / entry.total) : 0;
+      var meta = triumph30DeckMeta(d);
+      var speakerBadge = meta && meta.speaker && meta.speaker !== 'Apostle Emmanuel Iren'
+        ? '<span class="chapter-best-badge chapter-speaker-badge">' + esc(meta.speaker) + '</span>' : '';
+      var bestBadge = p.best ? '<span class="chapter-best-badge">Quiz best ' + p.best.pct + '%</span>' : '';
+      var partKeys = meta && meta.parts && typeof meta.parts === 'object' ? Object.keys(meta.parts) : [];
+      var watchLinks = partKeys.length
+        ? partKeys.map(function (partLabel) {
+            var partUrl = triumph30SessionUrl(d, '', partLabel);
+            return partUrl ? '<a class="btn sm ghost" href="' + partUrl + '" target="_blank" rel="noopener noreferrer">Watch ' + esc(partLabel) + '</a>' : '';
+          }).join('')
+        : (function () {
+            var url = studySourceUrl(d);
+            return url ? '<a class="btn sm ghost" href="' + url + '" target="_blank" rel="noopener noreferrer">Watch</a>' : '';
+          })();
+      return '<article class="book-recording-item' + (entry.state === 'mastered' ? ' is-mastered' : '') + '" data-id="' + esc(d.id) + '">' +
+        '<button type="button" class="book-recording-main" data-act="open-chapter" data-id="' + esc(d.id) + '" aria-label="Open ' + esc(parsed.topic) + ', ' + entry.mastered + ' of ' + entry.total + ' cards mastered">' +
+          '<span class="book-recording-index" aria-hidden="true">' + (entry.state === 'mastered' ? '✓' : (idx + 1)) + '</span>' +
+          '<span class="book-recording-copy">' +
+            '<strong>' + esc(parsed.topic) + '</strong>' +
+            '<span class="book-recording-meta">' + entry.mastered + ' / ' + entry.total + ' cards mastered (' + pct + '%)' + speakerBadge + bestBadge + '</span>' +
+          '</span>' +
+          studyIcon('chevron-right') +
+        '</button>' +
+        '<div class="book-recording-actions" role="group" aria-label="Actions for ' + esc(parsed.topic) + '">' +
+          watchLinks +
+          '<button type="button" class="btn sm" data-act="setup" data-mode="flash" data-id="' + esc(d.id) + '">Flashcards</button>' +
+          '<button type="button" class="btn sm primary" data-act="setup" data-mode="quiz" data-id="' + esc(d.id) + '">Quiz</button>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+
+    return header + '<header class="chapter-view-header ' + gradClass + '">' +
+      '<div class="chapter-view-hero">' +
+        '<p class="book-hero-eyebrow">Lesson ' + book.lessonNum + ' · ' + plural(book.entries.length, 'recording') + '</p>' +
+        '<h1 class="chapter-view-title" id="book-title" tabindex="-1">' + esc(book.title) + '</h1>' +
+        '<p class="chapter-view-sub">' + esc(speakersText) + ' · ' + plural(book.totalCards, 'card') + ' · ' + book.pct + '% mastered</p>' +
+        '<div class="deck-progress book-hero-progress" role="progressbar" aria-label="' + esc(book.title) + ' mastery" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + book.pct + '"><i style="width:' + book.pct + '%"></i></div>' +
+      '</div>' +
+      chapterSvgIllustration(book.lessonNum) +
+    '</header>' +
+    '<section class="chapter-recordings book-practice-section" aria-label="Whole-book study">' +
+      '<div class="chapter-recordings-heading"><h2>Whole-book practice</h2><span>' + book.masteredCards + ' / ' + book.totalCards + ' cards mastered</span></div>' +
+      '<div class="book-practice-bar">' +
+        '<button type="button" class="btn primary" data-act="setup-book" data-mode="quiz" data-id="' + esc(book.key) + '">Take whole-book quiz</button>' +
+        '<button type="button" class="btn" data-act="setup-book" data-mode="flash" data-id="' + esc(book.key) + '">Whole-book flashcards</button>' +
+        '<button type="button" class="btn" data-act="book-weak" data-id="' + esc(book.key) + '"' + (weakCount ? '' : ' disabled') + '>Review weak spots' + (weakCount ? ' (' + weakCount + ')' : '') + '</button>' +
+        '<button type="button" class="btn ghost" data-act="book-exam" data-id="' + esc(book.key) + '">Timed exam</button>' +
+      '</div>' +
+    '</section>' +
+    '<section class="chapter-recordings" aria-labelledby="book-recordings-title">' +
+      '<div class="chapter-recordings-heading"><h2 id="book-recordings-title">Recordings &amp; chapters</h2><span>' + plural(book.entries.length, 'session') + ' · ' + book.masteredSessions + ' mastered</span></div>' +
+      '<div class="chapter-recording-list book-recording-list">' + rows + '</div>' +
+      (book.note ? '<p class="chapter-recordings-note">' + esc(book.note) + '</p>' : '') +
+    '</section>';
   };
 
   views['lesson-video'] = function () {
@@ -5171,6 +5529,7 @@
   function practiceLessonLabel(d) {
     var parsed = MobileStudy.parseChapterTitle(d.title);
     var topic = parsed.sectionNum === 11 && parsed.topic === "Believers' Authority/Charisma" ? 'Authority & Charisma' : parsed.topic;
+    if (hasTriumph30Books() && triumph30BookForDeck(d)) return topic || d.title;
     return parsed.sectionNum ? 'Lesson ' + parsed.sectionNum + ' · ' + topic : d.title;
   }
   // Builder drafts live in the route, never in learner progress or preferences.
@@ -5220,10 +5579,28 @@
   views.practice = function () {
     var p = practiceSelection();
     var saved = S.pausedSession;
-    var selectedCards = p.mixed || p.allSelected
-      ? '<li class="builder-selected-card"><span class="builder-icon">' + studyIcon(p.mixed ? 'target' : 'list') + '</span><div><strong>' + (p.mixed ? 'Mixed practice' : 'All lessons') + '</strong><small>' + (p.mixed ? p.mode === 'exam' ? 'Due and weak questions' : 'Due, missed and new questions' : plural(p.selected.length, 'lesson')) + '</small></div><span class="builder-check">' + studyIcon('check-circle') + '<span class="sr-only">Selected</span></span></li>'
-      : p.selected.slice(0, 2).map(practiceSelectedCard).join('');
-    var more = !p.mixed && !p.allSelected && p.selected.length > 2 ? '<details class="builder-selected-more"><summary>' + (p.selected.length - 2) + ' more selected lessons</summary><ul class="builder-selected-list">' + p.selected.slice(2).map(practiceSelectedCard).join('') + '</ul></details>' : '';
+    var selectedCards = '';
+    var more = '';
+    if (p.mixed || p.allSelected) {
+      selectedCards = '<li class="builder-selected-card"><span class="builder-icon">' + studyIcon(p.mixed ? 'target' : 'list') + '</span><div><strong>' + (p.mixed ? 'Mixed practice' : 'All lessons') + '</strong><small>' + (p.mixed ? p.mode === 'exam' ? 'Due and weak questions' : 'Due, missed and new questions' : plural(p.selected.length, hasTriumph30Books() ? 'session' : 'lesson')) + '</small></div><span class="builder-check">' + studyIcon('check-circle') + '<span class="sr-only">Selected</span></span></li>';
+    } else if (hasTriumph30Books()) {
+      var bookStateP = triumph30BookEntries();
+      var summaryItems = [], coveredIds = Object.create(null);
+      bookStateP.books.forEach(function (book) {
+        var availBook = book.decks.filter(function (d) { return d.cards.length; });
+        var selInBook = availBook.filter(function (d) { return SEL.has(d.id); });
+        if (availBook.length && selInBook.length === availBook.length) {
+          availBook.forEach(function (d) { coveredIds[d.id] = true; });
+          summaryItems.push('<li class="builder-selected-card deck-grad-' + (((book.lessonNum - 1) % 12) + 1) + '"><span class="builder-icon">' + studyIcon('file-text') + '</span><div><strong>' + esc(book.title) + '</strong><small>Whole book · ' + plural(selInBook.length, 'session') + '</small></div><span class="builder-check">' + studyIcon('check-circle') + '<span class="sr-only">Selected</span></span></li>');
+        }
+      });
+      p.selected.forEach(function (d) { if (!coveredIds[d.id]) summaryItems.push(practiceSelectedCard(d)); });
+      selectedCards = summaryItems.slice(0, 2).join('');
+      more = summaryItems.length > 2 ? '<details class="builder-selected-more"><summary>' + (summaryItems.length - 2) + ' more selected</summary><ul class="builder-selected-list">' + summaryItems.slice(2).join('') + '</ul></details>' : '';
+    } else {
+      selectedCards = p.selected.slice(0, 2).map(practiceSelectedCard).join('');
+      more = p.selected.length > 2 ? '<details class="builder-selected-more"><summary>' + (p.selected.length - 2) + ' more selected lessons</summary><ul class="builder-selected-list">' + p.selected.slice(2).map(practiceSelectedCard).join('') + '</ul></details>' : '';
+    }
     var settings = p.fixed ? '<p class="builder-round-note">A fixed round of up to 10 ' + (p.mode === 'flash' ? 'cards' : 'questions') + ', prioritising due, missed and new material.</p>'
       : '<div class="builder-settings-grid">' + (p.mode !== 'flash' ? '<label class="field"><span>Question count</span><select id="practice-count">' + practiceCountOptions(p) + '</select></label>' : '<label class="check builder-shuffle"><input id="practice-shuffle" type="checkbox"' + (p.options.shuffle ? ' checked' : '') + '> Shuffle cards</label>') +
         (p.mode === 'exam' ? '<label class="field"><span>Time limit <span class="sr-only">in minutes</span></span><span class="builder-minutes"><input id="practice-minutes" type="number" min="1" max="180" step="1" value="' + esc(p.options.minutes) + '" aria-describedby="practice-time-error" aria-invalid="' + !p.validTime + '"><span aria-hidden="true">min</span></span></label>' : '') + '</div>' +
@@ -5250,10 +5627,41 @@
     var available = S.decks.filter(function (d) { return d.cards.length; });
     var every = available.length > 0 && available.every(function (d) { return ids.indexOf(d.id) >= 0; });
     var unit = V.practiceMode === 'flash' ? 'card' : 'question';
-    openModal('<div class="scrim" data-act="close"></div><section class="sheet practice-builder-sheet builder-coverage-sheet" role="dialog" aria-modal="true" aria-labelledby="builder-coverage-title"><header><h2 id="builder-coverage-title">Choose lessons</h2><button type="button" class="btn" data-act="close">Cancel</button></header><p>Choose one lesson, several, all, or a mixed review.</p><label class="check builder-multi"><input type="checkbox" id="practice-coverage-multi"' + (draft.multi ? ' checked' : '') + '> Select several lessons</label><div class="builder-scope-choices"><button type="button" class="btn" data-act="practice-draft-scope" data-id="all" aria-pressed="' + every + '"' + (available.length ? '' : ' disabled') + '>All lessons</button><button type="button" class="btn" data-act="practice-draft-scope" data-id="mixed" aria-pressed="' + draft.mixed + '"' + (available.length ? '' : ' disabled') + '>Mixed practice</button></div><div class="builder-lesson-options">' + S.decks.map(function (d) {
+    function optionHtml(d) {
       var checked = !draft.mixed && ids.indexOf(d.id) >= 0 && (draft.multi || ids.length === 1);
       return '<label class="builder-lesson-option' + (!d.cards.length ? ' is-unavailable' : '') + '"><input type="' + (draft.multi ? 'checkbox' : 'radio') + '" name="practice-coverage" data-practice-lesson="' + esc(d.id) + '"' + (checked ? ' checked' : '') + (d.cards.length ? '' : ' disabled') + '><span><strong>' + esc(practiceLessonLabel(d)) + '</strong><small>' + (d.cards.length ? plural(d.cards.length, unit) : 'No cards yet') + '</small></span></label>';
-    }).join('') + (S.decks.length ? '' : '<p>No study cards yet.</p>') + '</div><footer><p role="status" aria-live="polite">' + (draft.mixed ? 'Mixed practice' : every ? 'All lessons' : plural(ids.length, 'lesson') + ' selected') + '</p><button type="button" class="btn primary" data-act="practice-use-lessons"' + (!draft.mixed && !ids.length ? ' disabled' : '') + '>Use lessons</button></footer></section>', { preserveReturnFocus: !!preserve, focusSelector: focusSelector || '#practice-coverage-multi' });
+    }
+    var optionsHtml = '';
+    if (hasTriumph30Books()) {
+      var bookState = triumph30BookEntries();
+      if (!draft.openBooks) {
+        draft.openBooks = Object.create(null);
+        var anySelectedBook = false;
+        bookState.books.forEach(function (book) {
+          var hasSel = book.deckIds.some(function (id) { return ids.indexOf(id) >= 0; });
+          if (hasSel) { draft.openBooks[book.key] = true; anySelectedBook = true; }
+        });
+        if (!anySelectedBook && bookState.books[0]) draft.openBooks[bookState.books[0].key] = true;
+      }
+      optionsHtml = bookState.books.map(function (book) {
+        var availIds = book.decks.filter(function (d) { return d.cards.length; }).map(function (d) { return d.id; });
+        var selCount = availIds.filter(function (id) { return ids.indexOf(id) >= 0; }).length;
+        var allBookSelected = availIds.length > 0 && selCount === availIds.length;
+        var isOpen = !!draft.openBooks[book.key];
+        return '<details class="builder-book-group" data-book="' + esc(book.key) + '"' + (isOpen ? ' open' : '') + '>' +
+          '<summary>' +
+            '<span><strong>Lesson ' + book.lessonNum + ' · ' + esc(book.title) + '</strong><small>' + (draft.mixed ? plural(availIds.length, 'session') : selCount + ' / ' + availIds.length + ' selected') + ' · ' + plural(book.totalCards, unit) + '</small></span>' +
+          '</summary>' +
+          '<div class="builder-book-body">' +
+            (draft.multi && availIds.length ? '<button type="button" class="btn sm builder-book-toggle" data-act="practice-draft-book" data-id="' + esc(book.key) + '">' + (allBookSelected ? 'Deselect entire book' : 'Select entire book (' + availIds.length + ')') + '</button>' : '') +
+            '<div class="builder-book-options">' + book.decks.map(optionHtml).join('') + '</div>' +
+          '</div>' +
+        '</details>';
+      }).join('') + bookState.customEntries.map(function (entry) { return optionHtml(entry.deck); }).join('');
+    } else {
+      optionsHtml = S.decks.map(optionHtml).join('');
+    }
+    openModal('<div class="scrim" data-act="close"></div><section class="sheet practice-builder-sheet builder-coverage-sheet" role="dialog" aria-modal="true" aria-labelledby="builder-coverage-title"><header><h2 id="builder-coverage-title">Choose lessons</h2><button type="button" class="btn" data-act="close">Cancel</button></header><p>Choose one lesson, several, all, or a mixed review.</p><label class="check builder-multi"><input type="checkbox" id="practice-coverage-multi"' + (draft.multi ? ' checked' : '') + '> Select several lessons</label><div class="builder-scope-choices"><button type="button" class="btn" data-act="practice-draft-scope" data-id="all" aria-pressed="' + every + '"' + (available.length ? '' : ' disabled') + '>All lessons</button><button type="button" class="btn" data-act="practice-draft-scope" data-id="mixed" aria-pressed="' + draft.mixed + '"' + (available.length ? '' : ' disabled') + '>Mixed practice</button></div><div class="builder-lesson-options">' + optionsHtml + (S.decks.length ? '' : '<p>No study cards yet.</p>') + '</div><footer><p role="status" aria-live="polite">' + (draft.mixed ? 'Mixed practice' : every ? 'All lessons' : plural(ids.length, hasTriumph30Books() ? 'session' : 'lesson') + ' selected') + '</p><button type="button" class="btn primary" data-act="practice-use-lessons"' + (!draft.mixed && !ids.length ? ' disabled' : '') + '>Use lessons</button></footer></section>', { preserveReturnFocus: !!preserve, focusSelector: focusSelector || '#practice-coverage-multi' });
     var currentSheet = modal.querySelector('.builder-coverage-sheet');
     if (currentSheet && preserve) currentSheet.scrollTop = previousScroll;
   }
@@ -5288,7 +5696,7 @@
       ? '<aside class="note backup-reminder" role="status" aria-labelledby="backup-reminder-title-p"><div><b id="backup-reminder-title-p">Back up now?</b><p>Keep a copy of your decks and study progress safe.</p></div><div class="row"><button class="btn sm primary" data-act="backup">Back up now</button><button class="btn sm ghost" data-act="backup-dismiss">Dismiss</button></div></aside>'
       : '';
 
-    var deckRows = S.decks.map(function (d) {
+    function chapterProgressRow(d) {
       var p = prog(d.id);
       var mastered = d.cards.filter(function (c) { return isMastered(d.id, c.id); }).length;
       var pct = d.cards.length ? Math.round(100 * mastered / d.cards.length) : 0;
@@ -5301,7 +5709,29 @@
         '</div>' +
         '<div class="deck-progress" role="progressbar" aria-label="' + esc(parsed.topic) + '" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div>' +
       '</li>';
-    }).join('');
+    }
+    var lessonStatCount = S.decks.length;
+    var deckRows = '';
+    if (hasTriumph30Books()) {
+      var progressBooks = triumph30BookEntries();
+      lessonStatCount = progressBooks.books.length + progressBooks.customEntries.length;
+      deckRows = progressBooks.books.map(function (book) {
+        return '<li class="progress-deck-item progress-book-item">' +
+          '<details class="progress-book-details">' +
+            '<summary>' +
+              '<div class="progress-deck-head">' +
+                '<strong>Lesson ' + book.lessonNum + ' · ' + esc(book.title) + '</strong>' +
+                '<span class="meta">' + book.pct + '% · ' + book.masteredCards + ' / ' + book.totalCards + ' cards · ' + book.masteredSessions + '/' + book.entries.length + ' sessions</span>' +
+              '</div>' +
+              '<div class="deck-progress" role="progressbar" aria-label="' + esc(book.title) + '" aria-valuenow="' + book.pct + '"><i style="width:' + book.pct + '%"></i></div>' +
+            '</summary>' +
+            '<ul class="progress-book-chapters">' + book.decks.map(chapterProgressRow).join('') + '</ul>' +
+          '</details>' +
+        '</li>';
+      }).join('') + progressBooks.customEntries.map(function (entry) { return chapterProgressRow(entry.deck); }).join('');
+    } else {
+      deckRows = S.decks.map(chapterProgressRow).join('');
+    }
 
     return '<header class="view-header">' +
       '<h1>Progress &amp; Stats</h1>' +
@@ -5309,7 +5739,7 @@
     '</header>' +
     backupReminder +
     '<div class="statline">' +
-      '<div class="stat"><b>' + S.decks.length + '</b><span>Lessons</span></div>' +
+      '<div class="stat"><b>' + lessonStatCount + '</b><span>Lessons</span></div>' +
       '<div class="stat"><b>' + totalCards + '</b><span>Cards</span></div>' +
       '<div class="stat"><b>' + masterPct + '%</b><span>Mastered</span></div>' +
       '<div class="stat stat-due"><b>' + dueCount + '</b><span>Scheduled review</span></div>' +
@@ -6259,12 +6689,24 @@
       if (onboardingTitle && onboardingTitle.focus) onboardingTitle.focus({ preventScroll: true });
     }
     if (V.name === 'journey' && !keep) {
+      var journeyBookTarget = journeyReturnBookKey && Array.from(app.querySelectorAll('.journey-book-card [data-act="open-book"]')).find(function (button) { return button.dataset.id === journeyReturnBookKey; });
+      journeyReturnBookKey = null;
       var journeyTarget = journeyReturnDeckId && Array.from(app.querySelectorAll('.journey-card [data-act="open-chapter"]')).find(function (button) { return button.dataset.id === journeyReturnDeckId; });
       journeyReturnDeckId = null;
-      if (journeyTarget) journeyTarget.focus();
+      if (journeyBookTarget) journeyBookTarget.focus();
+      else if (journeyTarget) journeyTarget.focus();
       else {
         var journeyTitle = document.getElementById('journey-title');
         if (journeyTitle) journeyTitle.focus({ preventScroll: true });
+      }
+    }
+    if (V.name === 'book' && !keep) {
+      var bookChapterTarget = bookReturnDeckId && Array.from(app.querySelectorAll('.book-recording-item [data-act="open-chapter"]')).find(function (button) { return button.dataset.id === bookReturnDeckId; });
+      bookReturnDeckId = null;
+      if (bookChapterTarget) bookChapterTarget.focus();
+      else {
+        var bookTitle = document.getElementById('book-title');
+        if (bookTitle) bookTitle.focus({ preventScroll: true });
       }
     }
     if (videoNavigationFocus) restoreLessonVideoSelectionFocus(videoNavigationFocus);
@@ -6297,6 +6739,8 @@
       case 'settings':
       case 'import':
         return '#/' + v.name;
+      case 'book':
+        return '#/book/' + encodeURIComponent(v.id || '');
       case 'chapter':
         return '#/chapter/' + encodeURIComponent(v.id || '');
       case 'lesson-video': {
@@ -6369,6 +6813,8 @@
       case 'settings':
       case 'account':
         return { name: 'settings' };
+      case 'book':
+        return segments[1] ? { name: 'book', id: segments[1] } : { name: 'journey' };
       case 'chapter':
       case 'deck':
         return segments[1] ? { name: 'chapter', id: segments[1] } : { name: 'journey' };
@@ -6530,8 +6976,8 @@
   }
 
   /* ---------- sessions ---------- */
-  function setup(mode, id, videoId) {
-    var ids = id === '*' ? (SEL.size ? Array.from(SEL) : S.decks.map(function (d) { return d.id; })) : [id];
+  function setup(mode, id, videoId, scopeTitle) {
+    var ids = Array.isArray(id) ? id.slice() : id === '*' ? (SEL.size ? Array.from(SEL) : S.decks.map(function (d) { return d.id; })) : [id];
     if (!ids.length) ids = S.decks.map(function (d) { return d.id; });
     var returnToVideo = null;
     if (V.name === 'lesson-video') {
@@ -6561,6 +7007,14 @@
       returnToVideo: returnToVideo
     };
     var q = mode === 'quiz';
+    var totalCards = videoCards.length || (function () {
+      var count = 0;
+      ids.forEach(function (deckId) {
+        var d = deck(deckId);
+        if (d && d.cards) count += d.cards.length;
+      });
+      return count;
+    })();
     var scopeNote = '';
     if (returnToVideo && ids.length === 1) {
       var targetDeck = deck(ids[0]);
@@ -6580,16 +7034,10 @@
             ' · ' + targetDeck.cards.length + ' ' + (targetDeck.cards.length === 1 ? 'question' : 'questions') + '</p>';
         }
       }
-
+    } else if (scopeTitle) {
+      scopeNote = '<p class="note" style="margin-top:4px;margin-bottom:var(--space-md);">' +
+        esc(scopeTitle) + ' · ' + plural(ids.length, 'session') + ' · ' + plural(totalCards, q ? 'question' : 'card') + '</p>';
     }
-    var totalCards = videoCards.length || (function () {
-      var count = 0;
-      ids.forEach(function (deckId) {
-        var d = deck(deckId);
-        if (d && d.cards) count += d.cards.length;
-      });
-      return count;
-    })();
     var questionCountOptions = (function () {
       var opts = ['<option value="0">All ' + (totalCards ? totalCards + ' ' : '') + (q ? 'questions' : 'cards') + '</option>'];
       var counts = totalCards <= 10
@@ -6645,9 +7093,12 @@
     }
     var baseMinutes = Number.isFinite(defaultMinutes) && defaultMinutes > 0 ? defaultMinutes : 30;
     var baseCount = selectedCount || total;
+    var examBook = triumph30BookForIds(selectedIds);
     var scopeText;
     if (mixed) {
       scopeText = 'Questions will come from due and weak cards.';
+    } else if (examBook) {
+      scopeText = 'Questions will come from ' + examBook.title + ' (' + plural(selectedIds.length, 'session') + ').';
     } else if (selectedIds.length === 1) {
       var selectedDeck = deck(selectedIds[0]);
       scopeText = 'Questions will come from ' + (selectedDeck ? MobileStudy.parseChapterTitle(selectedDeck.title).topic : 'the selected lesson') + '.';
@@ -7137,9 +7588,29 @@
     }
     switch (a) {
       case 'home': closeModal(); go({ name: 'home' }); break;
+      case 'open-book':
+        if (V.name === 'journey') journeyReturnBookKey = t.dataset.id;
+        go({ name: 'book', id: t.dataset.id }); break;
       case 'open-chapter':
         if (V.name === 'journey') journeyReturnDeckId = t.dataset.id;
+        else if (V.name === 'book') bookReturnDeckId = t.dataset.id;
         go({ name: 'chapter', id: t.dataset.id }); break;
+      case 'setup-book':
+        var targetSetupBook = triumph30BookByKey(t.dataset.id);
+        if (targetSetupBook && targetSetupBook.deckIds.length) setup(t.dataset.mode, targetSetupBook.deckIds, null, targetSetupBook.title);
+        break;
+      case 'book-weak':
+        var targetWeakBook = triumph30BookByKey(t.dataset.id);
+        if (targetWeakBook) {
+          var bookWeaks = bookWeakCards(targetWeakBook);
+          if (!bookWeaks.length) { toast('No weak spots in this book yet. Practice questions first!'); return; }
+          begin('quiz', shuffle(bookWeaks), { unk: false, limit: 0, shuf: true, saveBest: false }, targetWeakBook.deckIds);
+        }
+        break;
+      case 'book-exam':
+        var targetExamBook = triumph30BookByKey(t.dataset.id);
+        if (targetExamBook && targetExamBook.deckIds.length) setupExam(targetExamBook.deckIds, false, 20, 30);
+        break;
       case 'series-filter':
         seriesFilter = t.dataset.series || 'all';
         render(true);
@@ -7509,6 +7980,24 @@
         V.practiceCoverage.ids = t.dataset.id === 'all' ? S.decks.filter(function (d) { return d.cards.length; }).map(function (d) { return d.id; }) : [];
         openPracticeCoverage('[data-act="practice-draft-scope"][data-id="' + t.dataset.id + '"]', true);
         break;
+      case 'practice-draft-book':
+        if (!V.practiceCoverage) break;
+        var draftBook = triumph30BookByKey(t.dataset.id);
+        if (!draftBook) break;
+        var availBookIds = draftBook.decks.filter(function (d) { return d.cards.length; }).map(function (d) { return d.id; });
+        var allInDraft = availBookIds.length > 0 && availBookIds.every(function (id) { return V.practiceCoverage.ids.indexOf(id) >= 0; });
+        V.practiceCoverage.mixed = false;
+        V.practiceCoverage.openBooks = V.practiceCoverage.openBooks || Object.create(null);
+        V.practiceCoverage.openBooks[draftBook.key] = true;
+        if (allInDraft) {
+          V.practiceCoverage.ids = V.practiceCoverage.ids.filter(function (id) { return availBookIds.indexOf(id) < 0; });
+        } else {
+          availBookIds.forEach(function (id) {
+            if (V.practiceCoverage.ids.indexOf(id) < 0) V.practiceCoverage.ids.push(id);
+          });
+        }
+        openPracticeCoverage('[data-act="practice-draft-book"][data-id="' + draftBook.key + '"]', true);
+        break;
       case 'practice-use-lessons':
         if (!V.practiceCoverage) break;
         SEL = new Set(V.practiceCoverage.ids);
@@ -7785,6 +8274,38 @@
       app.querySelectorAll('.crow').forEach(function (r) { r.hidden = !!f && r.dataset.text.indexOf(f) < 0; });
     } else if (e.target.id === 'deck-search') {
       homeFilter = e.target.value.trim(); var q = homeFilter.toLowerCase(), visible = 0;
+      if (hasTriumph30Books()) {
+        var bookState = triumph30BookEntries();
+        app.querySelectorAll('.journey-book-card[data-book-key]').forEach(function (r) {
+          var book = bookState.books.find(function (b) { return b.key === r.dataset.bookKey; });
+          if (!book) return;
+          var directMatch = !q || book.title.toLowerCase().indexOf(q) >= 0 ||
+            ('lesson ' + book.lessonNum).indexOf(q) >= 0 ||
+            book.speakers.some(function (s) { return s.toLowerCase().indexOf(q) >= 0; });
+          var chapterMatch = book.entries.some(function (entry) { return deckMatchesQuery(entry.deck, q); });
+          r.hidden = !!q && !directMatch && !chapterMatch;
+          if (!r.hidden) visible++;
+        });
+        app.querySelectorAll('.chapter-card[data-deck-name]').forEach(function (r) {
+          var d = deck(r.dataset.id);
+          r.hidden = !!(q && (!d || !deckMatchesQuery(d, q)));
+          if (!r.hidden) visible++;
+        });
+        var searchMatches = renderTriumph30SearchMatches(bookState, q);
+        var matchesEl = document.getElementById('journey-search-matches');
+        if (matchesEl) {
+          matchesEl.innerHTML = searchMatches.html;
+          matchesEl.hidden = !searchMatches.count;
+        }
+        var bCount = document.getElementById('deck-result-count'), bNone = document.getElementById('search-empty');
+        if (bCount) {
+          bCount.textContent = q && searchMatches.count
+            ? visible + ' ' + (visible === 1 ? 'lesson' : 'lessons') + ' · ' + searchMatches.count + ' ' + (searchMatches.count === 1 ? 'session' : 'sessions')
+            : visible + ' ' + (visible === 1 ? 'lesson' : 'lessons');
+        }
+        if (bNone) bNone.classList.toggle('on', visible === 0);
+        return;
+      }
       app.querySelectorAll('.chapter-card[data-deck-name], .deck[data-deck-name]').forEach(function (r) {
         var matchTopic = r.dataset.deckName && r.dataset.deckName.indexOf(q) >= 0;
         var d = deck(r.dataset.id);
@@ -7802,6 +8323,11 @@
   });
   document.addEventListener('toggle', function (e) {
     if (e.target.id === 'practice-more' && V.name === 'practice') { V.practiceMore = e.target.open; return; }
+    if (e.target.classList && e.target.classList.contains('builder-book-group') && V.name === 'practice' && V.practiceCoverage) {
+      V.practiceCoverage.openBooks = V.practiceCoverage.openBooks || Object.create(null);
+      if (e.target.dataset && e.target.dataset.book) V.practiceCoverage.openBooks[e.target.dataset.book] = e.target.open;
+      return;
+    }
     var details = e.target && e.target.matches && e.target.matches('.lesson-transcript') ? e.target : null;
     if (!details || !details.open || details.dataset.loading === 'true' || details.dataset.loaded === 'true') return;
     details.dataset.loading = 'true';
