@@ -240,7 +240,10 @@ test('built Triumph30 edition stays isolated, supports series filtering and Past
   const appSource = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
   assert.match(appSource, /KEY = 'triumph30\.study\.v1'/);
   assert.match(appSource, /triumph30 \? 'triumph30-study-data'/);
-  assert.match(appSource, /journey-series-filter/);
+  assert.match(appSource, /journey-book-grid/);
+  assert.match(appSource, /book-recording-list/);
+  assert.match(appSource, /builder-book-group/);
+  assert.match(appSource, /progress-book-details/);
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'dist', 'app', 'index.html'), 'utf8'), /<script[^>]*id="triumph30-data"/);
 
   const episodes = JSON.parse(fs.readFileSync(path.join(root, 'curricula', 'triumph30', 'episodes.json'), 'utf8'));
@@ -329,4 +332,115 @@ test('Genesis Batch 3 keeps approved source windows, transcript anchors, and bal
     });
   });
   ranks.forEach(n => assert.ok(n / 195 >= 0.20 && n / 195 <= 0.30, 'Answer length ranks: ' + ranks));
+});
+
+test('Triumph30 Book Hubs group Hebrews, 1 Samuel, and Genesis under 3 Lessons while preserving chapter decks, search, Practice, and Progress', () => {
+  const vm = require('node:vm');
+  const episodes = JSON.parse(fs.readFileSync(path.join(root, 'curricula', 'triumph30', 'episodes.json'), 'utf8'));
+  const deckText = fs.readFileSync(path.join(root, 'curricula', 'triumph30', 'quiz.txt'), 'utf8');
+  const parsed = parser.parseDecks(deckText);
+  const triumph30Data = {
+    series: [...new Set(episodes.map(([, , meta]) => meta && meta.series).filter(Boolean))],
+    episodes: Object.fromEntries(episodes.map(([id, title], index) => [`(Section ${index + 1}) ${title}`, id])),
+    meta: Object.fromEntries(episodes.map(([, title, meta], index) => [`(Section ${index + 1}) ${title}`, meta || {}]))
+  };
+  const appSource = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
+  const handlers = {};
+  let dialogHtml = '';
+  const elements = {
+    app: { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] },
+    modal: { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] },
+    toast: { textContent: '', className: '' },
+    'triumph30-data': { textContent: JSON.stringify(triumph30Data) }
+  };
+  const win = {
+    location: { protocol: 'https:', origin: 'https://study.example', pathname: '/triumph30/', search: '', hash: '' },
+    history: { pushState() {}, replaceState() {} },
+    addEventListener() {},
+    DeckParser: parser,
+    StudyStorage: require(path.join(root, 'js', 'storage.js')),
+    CCITranscripts: require(path.join(root, 'js', 'transcripts.js')),
+    MobileStudy: require(path.join(root, 'js', 'mobile-study.js')),
+    StudyLogic: require(path.join(root, 'js', 'study.js')),
+    CCIAccount: null,
+    innerHeight: 844,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    scrollTo: () => {},
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    indexedDB: null
+  };
+  const doc = {
+    body: { appendChild: n => n, removeChild: n => n },
+    getElementById: id => elements[id] || null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener(name, fn) { (handlers[name] ||= []).push(fn); },
+    activeElement: null,
+    documentElement: { clientWidth: 1280, setAttribute() {}, removeAttribute() {} },
+    contains: () => true
+  };
+  const wrapped = appSource.replace('  boot();', `
+    render = function () {};
+    openModal = function (html) { window._t30.dialog = html; };
+    window._t30 = {
+      S: S,
+      setV: v => { V = v; },
+      setFilter: q => { homeFilter = q; },
+      views: views,
+      openPracticeCoverage: openPracticeCoverage,
+      Routing: Routing,
+      dialog: '',
+      SEL: SEL,
+      triumph30Books: triumph30BookEntries
+    };
+  `);
+  vm.runInNewContext(wrapped, { window: win, document: doc, URL, setTimeout: () => 0, clearTimeout() {} });
+  const t30 = win._t30;
+  t30.S.decks = parsed.decks.map((d, i) => ({
+    id: 'd-' + d.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+    title: d.title,
+    cards: d.questions.map((q, j) => ({ id: 'q' + (j + 1), question: q.question, options: q.options, answer: q.answer, ref: q.ref, explanation: q.explanation, bible: q.bible }))
+  }));
+
+  t30.setV({ name: 'journey' });
+  const journeyHtml = t30.views.journey();
+  assert.match(journeyHtml, /3 lessons · 77 sessions · 1076 cards/);
+  assert.match(journeyHtml, />Hebrews 1–13</);
+  assert.match(journeyHtml, />1 Samuel</);
+  assert.match(journeyHtml, />Genesis</);
+  assert.match(journeyHtml, /with Pastor Bisola/);
+  assert.match(journeyHtml, /with Pastor Laju Iren/);
+  assert.equal((journeyHtml.match(/class="chapter-card journey-card journey-book-card/g) || []).length, 3);
+
+  t30.setFilter('Genesis 25');
+  const searchHtml = t30.views.journey();
+  assert.match(searchHtml, /Matching sessions/);
+  assert.match(searchHtml, /The Rehoboth Principle/);
+
+  t30.setV({ name: 'book', id: 'book-genesis' });
+  const genesisHtml = t30.views.book();
+  assert.match(genesisHtml, /Take whole-book quiz/);
+  assert.match(genesisHtml, /Whole-book flashcards/);
+  assert.match(genesisHtml, /Watch Part 1/);
+  assert.match(genesisHtml, /Watch Part 2/);
+  assert.match(genesisHtml, /Pastor Laju Iren/);
+  assert.match(genesisHtml, /Genesis 10 and Genesis 40/);
+
+  const parsedBookRoute = t30.Routing.hashToView('#/book/book-genesis');
+  assert.equal(parsedBookRoute.name, 'book');
+  assert.equal(parsedBookRoute.id, 'book-genesis');
+  assert.equal(t30.Routing.viewToHash({ name: 'book', id: 'book-genesis' }), '#/book/book-genesis');
+
+  t30.setV({ name: 'progress' });
+  const progressHtml = t30.views.progress();
+  assert.match(progressHtml, /<b>3<\/b><span>Lessons<\/span>/);
+  assert.match(progressHtml, /progress-book-details/);
+
+  t30.setV({ name: 'practice', practiceMode: 'quiz', practiceMulti: true });
+  t30.openPracticeCoverage();
+  assert.match(t30.dialog, /builder-book-group/);
+  assert.match(t30.dialog, /Select entire book \(13\)/);
 });
