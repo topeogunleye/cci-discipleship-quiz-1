@@ -23,8 +23,8 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, Genesis, and Psalms curriculum is balanc
   const parsed = parser.parseDecks(deckText);
 
   assert.deepEqual(parsed.errors, [], 'Triumph30 quiz.txt must parse without errors');
-  assert.equal(episodes.length, 91, 'All 91 Triumph30 sessions (13 Hebrews + 16 1 Samuel + 48 Genesis + 14 Psalms) must be present');
-  assert.equal(parsed.decks.length, 91, 'Quiz decks must match all 91 Triumph30 sessions');
+  assert.equal(episodes.length, 92, 'All 92 Triumph30 sessions (13 Hebrews + 16 1 Samuel + 48 Genesis + 15 Psalms) must be present');
+  assert.equal(parsed.decks.length, 92, 'Quiz decks must match all 92 Triumph30 sessions');
 
   const expectedIds = [
     '_bQAR8NL89M', 'F9mHuvqnZbw', 'Qt8nUXyll4o', 'KKa9iytFdjs', 'mOWf49gEnQA',
@@ -42,7 +42,8 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, Genesis, and Psalms curriculum is balanc
     'dyw1SFIoSMo', '64uxJ8aig48', 'mYNOmgEhEbg', 'tDIDHQHcK08', 'mypqXQZ1wFI',
     'V9-WfO2TLHE', 'SafN3VmqOKo', 'gdeI_arx5m4',
     'yx_IBGlgCOY', '7yAbKUA3ucU', 'YcxDpBjpNhc', '2i3aHXInxUU', 'RKLu98KiaSk', 'EeHWeR-eM3M', 'ohO8hePDKqk', 'iGbR8f_68N8', 'Z7mOZXputzk', 'c4KdOwaq_Ms', 'YG-_RyQdots', 'F2AXGty2TpI', 'kVUPlTEzA9A', 'UsNuVm31-ZQ', '3nGwpRWsBxs',
-    "2w6nu0E6nRE", "FZMcy4mKteo", "9Hxcb4HyqEE", "I0O4UY650Oo", "s4K4I1xTqLA", "jp6v_FeeeRo", "ePloUKPw0X0", "RIy6phE3iNI", "6toLB9V4qvw", "Yn15GTbz1KU", "BBd2l_b3e_M", "RcPWPeHx-Q0", "D96FIM5xH4c", "KCpHj06hK8o"
+    "2w6nu0E6nRE", "FZMcy4mKteo", "9Hxcb4HyqEE", "I0O4UY650Oo", "s4K4I1xTqLA", "jp6v_FeeeRo", "ePloUKPw0X0", "RIy6phE3iNI", "6toLB9V4qvw", "Yn15GTbz1KU", "BBd2l_b3e_M", "RcPWPeHx-Q0", "D96FIM5xH4c", "KCpHj06hK8o",
+    "IcqQ0bIpAzs"
   ];
   const expectedWindows = [
     ['00:24:38', '00:56:00'],
@@ -135,7 +136,8 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, Genesis, and Psalms curriculum is balanc
     ["00:25:25","00:45:28"],
     ["00:25:31","00:48:51"],
     ["00:26:50","00:56:56"],
-    ["00:25:28","00:56:07"]
+    ["00:25:28","00:56:07"],
+    ["00:24:50","00:43:00"]
   ];
 
   const overall = { A: 0, B: 0, C: 0, D: 0 };
@@ -154,7 +156,12 @@ test('Triumph30 Hebrews 1-13, 1 Samuel, Genesis, and Psalms curriculum is balanc
     assert.equal(deck.title, `(Section ${index + 1}) ${title}`);
     assert.ok(meta && typeof meta === 'object', `Session ${index + 1} must carry metadata`);
     assert.equal(meta.series, isPsalm ? 'Psalms' : isGenesis ? 'Genesis' : isSamuel ? '1 Samuel' : 'Hebrews 1–13');
-    assert.equal(meta.speaker, isPsalm ? require('./fixtures/triumph30-psalms-batch1.json')[index - 77].speaker : index === 17 ? 'Pastor Bisola' : (index === 60 || index === 61) ? 'Pastor Laju Iren' : 'Apostle Emmanuel Iren');
+    const expectedSpeaker = isPsalm
+      ? (index >= 91
+        ? require('./fixtures/triumph30-psalm24.json')[index - 91].speaker
+        : require('./fixtures/triumph30-psalms-batch1.json')[index - 77].speaker)
+      : index === 17 ? 'Pastor Bisola' : (index === 60 || index === 61) ? 'Pastor Laju Iren' : 'Apostle Emmanuel Iren';
+    assert.equal(meta.speaker, expectedSpeaker);
     if (index === 52) assert.deepEqual(meta.parts, { 'Part 1': 'T-SnEfhT3bk', 'Part 2': 'sIVgoLXNs2g' });
     else assert.ok(!meta.parts, `Session ${index + 1} must not carry multi-part metadata`);
     if (isSamuel) {
@@ -423,7 +430,7 @@ test('Triumph30 Book Hubs group Hebrews, 1 Samuel, Genesis, and Psalms under 4 L
 
   t30.setV({ name: 'journey' });
   const journeyHtml = t30.views.journey();
-  assert.match(journeyHtml, /4 lessons · 91 sessions · 1258 cards/);
+  assert.match(journeyHtml, /4 lessons · 92 sessions · 1271 cards/);
   assert.match(journeyHtml, />Hebrews 1–13</);
   assert.match(journeyHtml, />1 Samuel</);
   assert.match(journeyHtml, />Genesis</);
@@ -495,4 +502,99 @@ test('Selected Psalms keep approved source windows, transcript anchors, and bala
     });
   });
   ranks.forEach(n => assert.ok(n / 182 >= 0.20 && n / 182 <= 0.30, 'Answer length ranks: ' + ranks));
+});
+
+test('Psalm 24 keeps approved source window, transcript anchors, and balanced question design', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const fixture = require('./fixtures/triumph30-psalm24.json');
+  const episodes = require('../curricula/triumph30/episodes.json');
+  const rawQuiz = fs.readFileSync(path.join(__dirname, '..', 'curricula', 'triumph30', 'quiz.txt'), 'utf8');
+
+  assert.equal(fixture.length, 1);
+  const entry = fixture[0];
+  assert.equal(episodes[91][0], entry.id);
+  assert.equal(episodes[91][2].series, 'Psalms');
+  assert.equal(episodes[91][2].speaker, entry.speaker);
+
+  const toSec = (hms) => {
+    const parts = hms.split(':').map(Number);
+    return parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts[0] * 60 + parts[1];
+  };
+  const tokenize = (s) => new Set((s.toLowerCase().match(/[a-z0-9']+/g) || []));
+  const jaccard = (a, b) => {
+    let inter = 0;
+    for (const tok of a) if (b.has(tok)) inter++;
+    const union = a.size + b.size - inter;
+    return union === 0 ? 0 : inter / union;
+  };
+
+  const marker = 'DECK: (Section 92)';
+  const idx92 = rawQuiz.indexOf(marker);
+  assert.ok(idx92 > 0, 'Section 92 deck must exist in quiz.txt');
+  const priorText = rawQuiz.slice(0, idx92);
+  const sec92Text = rawQuiz.slice(idx92);
+
+  const priorPrompts = [...priorText.matchAll(/^Q\d+\.\s+(.+)$/gm)].map(m => tokenize(m[1]));
+  const blocks = sec92Text.trim().split(/\r?\n(?=Q\d+\.)/).filter(b => /^Q\d+\./.test(b));
+  assert.equal(blocks.length, 13);
+  assert.equal(blocks.length, entry.evidence.length);
+
+  const minSec = toSec(entry.window[0]);
+  const maxSec = toSec(entry.window[1]);
+  const keys = { A: 0, B: 0, C: 0, D: 0 };
+  const ranks = [0, 0, 0, 0];
+  let ptCount = 0;
+  const localPrompts = [];
+
+  blocks.forEach((block, i) => {
+    const lines = block.split(/\r?\n/);
+    const prompt = lines.find(l => /^Q\d+\.\s+/.test(l)).replace(/^Q\d+\.\s+/, '');
+    const opts = ['A', 'B', 'C', 'D'].map(L => lines.find(l => l.startsWith(L + '. ')).slice(3));
+    const ans = lines.find(l => l.startsWith('ANSWER: ')).slice(8).trim();
+    const exp = lines.find(l => l.startsWith('EXPLANATION: ')).slice(13);
+    const ref = lines.find(l => l.startsWith('REF: ')).slice(5);
+    const bible = lines.find(l => l.startsWith('BIBLE: '));
+
+    assert.ok(bible && bible.length > 7, `Q${i + 1} must include BIBLE reference`);
+    assert.ok(['A', 'B', 'C', 'D'].includes(ans), `Q${i + 1} invalid answer key`);
+    keys[ans]++;
+    if (ref.startsWith('Prophetic Teaching')) ptCount++;
+
+    const ev = entry.evidence[i];
+    assert.equal(ev.question, i + 1);
+    const tsMatch = ref.match(/(\d{2}:\d{2}:\d{2})$/);
+    assert.ok(tsMatch, `Q${i + 1} must include HH:MM:SS timestamp in REF`);
+    const refSec = toSec(tsMatch[1]);
+    assert.equal(refSec, ev.refSeconds);
+    assert.ok(refSec >= minSec && refSec <= maxSec, `Q${i + 1} outside approved window`);
+    assert.ok(Math.abs(refSec - ev.cueSeconds) <= 15, `Q${i + 1} cue delta exceeded 15s`);
+
+    [prompt, ...opts, exp].forEach(txt => {
+      assert.doesNotMatch(txt, /[*`]|->/, `No raw markdown or ASCII arrow in Q${i + 1}`);
+      const stripped = txt.replace(/\b(?:[1-3]\s+)?[A-Z][a-z]+\s+\d+:\d+\b/g, '');
+      assert.doesNotMatch(stripped, /\b\d{1,2}:\d{2}(?::\d{2})?\b/, `Leaked timestamp in Q${i + 1}`);
+    });
+    opts.forEach(opt => {
+      assert.doesNotMatch(opt, /\b(all|none) of the above\b|\bboth [a-d] and [a-d]\b/i, `Disallowed composite option in Q${i + 1}`);
+    });
+
+    const ansIdx = 'ABCD'.indexOf(ans);
+    const ansLen = opts[ansIdx].length;
+    const rank = opts.filter((o, idx) => idx !== ansIdx && o.length < ansLen).length;
+    ranks[rank]++;
+
+    const tokPrompt = tokenize(prompt);
+    priorPrompts.forEach((p, j) => {
+      assert.ok(jaccard(tokPrompt, p) <= 0.75, `Q${i + 1} too similar to prior Q${j + 1}`);
+    });
+    localPrompts.forEach((p, j) => {
+      assert.ok(jaccard(tokPrompt, p) <= 0.75, `Q${i + 1} too similar to local Q${j + 1}`);
+    });
+    localPrompts.push(tokPrompt);
+  });
+
+  ['A', 'B', 'C', 'D'].forEach(k => assert.ok(keys[k] >= 3, `Unbalanced key ${k}: ${keys[k]}`));
+  ranks.forEach(n => assert.ok(n >= 2 && n <= 4, 'Psalm 24 answer length ranks: ' + ranks));
+  assert.equal(ptCount, 2);
 });
