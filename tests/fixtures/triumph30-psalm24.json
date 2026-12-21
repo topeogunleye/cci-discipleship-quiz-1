@@ -1,0 +1,78 @@
+[
+  {
+    "psalm": 24,
+    "id": "IcqQ0bIpAzs",
+    "speaker": "Apostle Emmanuel Iren",
+    "window": [
+      "00:24:50",
+      "00:43:00"
+    ],
+    "evidence": [
+      {
+        "question": 1,
+        "refSeconds": 1582,
+        "cueSeconds": 1582
+      },
+      {
+        "question": 2,
+        "refSeconds": 1650,
+        "cueSeconds": 1650
+      },
+      {
+        "question": 3,
+        "refSeconds": 1667,
+        "cueSeconds": 1667
+      },
+      {
+        "question": 4,
+        "refSeconds": 1776,
+        "cueSeconds": 1776
+      },
+      {
+        "question": 5,
+        "refSeconds": 1824,
+        "cueSeconds": 1824
+      },
+      {
+        "question": 6,
+        "refSeconds": 1864,
+        "cueSeconds": 1864
+      },
+      {
+        "question": 7,
+        "refSeconds": 1964,
+        "cueSeconds": 1964
+      },
+      {
+        "question": 8,
+        "refSeconds": 2079,
+        "cueSeconds": 2079
+      },
+      {
+        "question": 9,
+        "refSeconds": 2118,
+        "cueSeconds": 2118
+      },
+      {
+        "question": 10,
+        "refSeconds": 2244,
+        "cueSeconds": 2244
+      },
+      {
+        "question": 11,
+        "refSeconds": 2334,
+        "cueSeconds": 2334
+      },
+      {
+        "question": 12,
+        "refSeconds": 2367,
+        "cueSeconds": 2367
+      },
+      {
+        "question": 13,
+        "refSeconds": 2551,
+        "cueSeconds": 2551
+      }
+    ]
+  }
+]
