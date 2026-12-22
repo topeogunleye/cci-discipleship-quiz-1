@@ -30,3 +30,4 @@ ios/**/*.xcuserdatad/
 !/screenshots/README.md
 /design-reference/*
 !/design-reference/README.md
+.pipeline-out/

@@ -1,8 +1,8 @@
 {
   "name": "cci-discipleship-study",
-  "version": "1.0.0",
+  "version": "2.0.0-alpha.0",
   "private": true,
-  "description": "Offline CCI discipleship study app for web, iOS and Android",
+  "description": "Offline CCI discipleship study app for web, iOS and Android (DiscipleOS v2 monorepo; v1 app preserved)",
   "scripts": {
     "build:bridge": "esbuild js/native-bridge.mjs --bundle --minify --platform=browser --format=iife --outfile=js/native-bridge.bundle.js",
     "build:supabase": "esbuild js/supabase-entry.js --bundle --minify --platform=browser --format=iife --global-name=Supabase --outfile=js/supabase.bundle.js",
@@ -14,8 +14,14 @@
     "android:open": "cap open android",
     "ios:open": "cap open ios",
     "test": "node --test",
-    "dev": "npm run build && wrangler pages dev dist --port 8000"
+    "dev": "npm run build && wrangler pages dev dist --port 8000",
+    "legacy:test": "node --test",
+    "pipeline": "npm run build -w @discipleos/content-pipeline && node packages/content-pipeline/dist/cli.js --repo .",
+    "pipeline:test": "npm run test -w @discipleos/content-pipeline"
   },
+  "workspaces": [
+    "packages/*"
+  ],
   "dependencies": {
     "@capacitor/android": "8.4.3",
     "@capacitor/app": "8.1.2",
