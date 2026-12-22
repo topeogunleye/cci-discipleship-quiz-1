@@ -17,7 +17,8 @@
     "dev": "npm run build && wrangler pages dev dist --port 8000",
     "legacy:test": "node --test",
     "pipeline": "npm run build -w @discipleos/content-pipeline && node packages/content-pipeline/dist/cli.js --repo .",
-    "pipeline:test": "npm run test -w @discipleos/content-pipeline"
+    "pipeline:test": "npm run test -w @discipleos/content-pipeline",
+    "tutor:ingest": "npm run build -w @discipleos/content-pipeline && node packages/content-pipeline/dist/ingest-cli.js --repo ."
   },
   "workspaces": [
     "packages/*"

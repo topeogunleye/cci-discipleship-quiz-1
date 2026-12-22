@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "bin": {
-    "content-pipeline": "dist/cli.js"
+    "content-pipeline": "dist/cli.js",
+    "ingest-tutor-chunks": "dist/ingest-cli.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
