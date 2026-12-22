@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const tutor = require('../functions/_lib/tutor.cjs');
 
@@ -11,6 +12,28 @@ const REPO = path.resolve(__dirname, '..');
 const MANIFEST_PATH = path.join(REPO, '.pipeline-out/manifest.json');
 const ENRICHED_PATH = path.join(REPO, '.pipeline-out/tutor-chunks-enriched.json');
 const MIGRATION_PATH = path.join(REPO, 'supabase/migrations/20261222000000_tutor_content_chunks.sql');
+
+if (!fs.existsSync(MANIFEST_PATH)) {
+  execFileSync(
+    process.execPath,
+    [path.join(REPO, 'packages/content-pipeline/dist/cli.js'), '--repo', REPO],
+    { cwd: REPO, stdio: 'pipe' },
+  );
+}
+if (!fs.existsSync(ENRICHED_PATH)) {
+  execFileSync(
+    process.execPath,
+    [
+      path.join(REPO, 'packages/content-pipeline/dist/ingest-cli.js'),
+      '--repo',
+      REPO,
+      '--provider',
+      'local-hash',
+      '--dry-run',
+    ],
+    { cwd: REPO, stdio: 'pipe' },
+  );
+}
 
 const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, 'utf8'));
 const enriched = JSON.parse(fs.readFileSync(ENRICHED_PATH, 'utf8'));
