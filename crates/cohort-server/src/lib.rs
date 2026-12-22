@@ -22,7 +22,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, RwLock};
@@ -90,8 +90,8 @@ impl AppState {
 
     async fn create_room(&self, body: CreateRoom) -> Result<(String, String), (StatusCode, String)> {
         let name = body.name.trim();
-        if name.is_empty() || name.len() > 80 {
-            return Err((StatusCode::BAD_REQUEST, "name must be 1..80 chars".into()));
+        if name.is_empty() || name.chars().count() > 80 || name.chars().any(|c| c.is_control()) {
+            return Err((StatusCode::BAD_REQUEST, "name must be 1..80 printable chars".into()));
         }
         if body.questions.is_empty() || body.questions.len() > 100 {
             return Err((StatusCode::BAD_REQUEST, "questions must be 1..100".into()));
@@ -99,19 +99,28 @@ impl AppState {
         let question_ms = body.question_ms.unwrap_or(20_000).clamp(500, 120_000);
         let reveal_ms = body.reveal_ms.unwrap_or(5_000).clamp(250, 60_000);
         for (i, q) in body.questions.iter().enumerate() {
-            if q.id.len() > 64 || q.text.len() > 2000 {
-                return Err((StatusCode::BAD_REQUEST, format!("question {i}: id/text too long")));
+            if q.id.trim().is_empty()
+                || q.id.len() > 64
+                || q.id.chars().any(|c| c.is_control())
+                || q.text.trim().is_empty()
+                || q.text.len() > 2000
+            {
+                return Err((StatusCode::BAD_REQUEST, format!("question {i}: invalid id/text")));
             }
             if !(2..=6).contains(&q.options.len()) {
                 return Err((StatusCode::BAD_REQUEST, format!("question {i}: needs 2..=6 options")));
             }
-            if q.options.iter().any(|o| o.len() > 500) {
-                return Err((StatusCode::BAD_REQUEST, format!("question {i}: option too long")));
+            if q.options.iter().any(|o| o.trim().is_empty() || o.len() > 500) {
+                return Err((StatusCode::BAD_REQUEST, format!("question {i}: invalid option")));
             }
             if q.answer_index as usize >= q.options.len() {
                 return Err((StatusCode::BAD_REQUEST, format!("question {i}: answer_index out of range")));
             }
-            if q.reference.as_ref().map(|r| r.len() > 200).unwrap_or(false) {
+            if q.reference
+                .as_ref()
+                .map(|r| r.len() > 200 || r.chars().any(|c| c.is_control()))
+                .unwrap_or(false)
+            {
                 return Err((StatusCode::BAD_REQUEST, format!("question {i}: reference too long")));
             }
         }
@@ -171,11 +180,43 @@ fn err_text(code: &str, message: impl Into<String>) -> String {
     serde_json::to_string(&err(code, message)).expect("serialize ServerMsg")
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn parse_client_msg(text: &str) -> Option<ClientMsg> {
+    let value: Value = serde_json::from_str(text).ok()?;
+    let key_count = value.as_object()?.len();
+    let msg: ClientMsg = serde_json::from_value(value).ok()?;
+    let expected_keys = match msg {
+        ClientMsg::Answer { .. } => 3,
+        _ => 1,
+    };
+    (key_count == expected_keys).then_some(msg)
+}
+
+fn valid_session_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 /// Read `sub` and `exp` from a Supabase-style JWT payload without verifying
 /// the signature — verification is delegated to Supabase (edge/RPS). The
 /// server only uses identity for optional attribution.
 fn jwt_subject(token: Option<&str>) -> Option<String> {
-    let payload_b64 = token?.split('.').nth(1)?;
+    let mut parts = token?.split('.');
+    let _header = parts.next()?;
+    let payload_b64 = parts.next()?;
+    let _sig = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
     let decoded = base64_url_decode(payload_b64)?;
     let v: Value = serde_json::from_slice(&decoded).ok()?;
     let exp = v.get("exp").and_then(|e| e.as_i64()).unwrap_or(i64::MAX);
@@ -187,18 +228,29 @@ fn jwt_subject(token: Option<&str>) -> Option<String> {
 
 fn base64_url_decode(input: &str) -> Option<Vec<u8>> {
     const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if input.len() % 4 == 1 {
+        return None;
+    }
     let mut s = input.replace('-', "+").replace('_', "/");
     while s.len() % 4 != 0 {
         s.push('=');
     }
     let mut out = Vec::with_capacity(s.len() * 3 / 4);
-    for chunk in s.as_bytes().chunks(4) {
+    let chunks = s.as_bytes().chunks_exact(4);
+    let last_idx = chunks.len().saturating_sub(1);
+    for (idx, chunk) in chunks.enumerate() {
         let mut vals = [0u8; 4];
         let mut pad = 0;
         for (i, &b) in chunk.iter().enumerate() {
             if b == b'=' {
+                if idx != last_idx || i < 2 {
+                    return None;
+                }
                 pad += 1;
             } else {
+                if pad > 0 {
+                    return None;
+                }
                 vals[i] = TABLE.iter().position(|&t| t == b)? as u8;
             }
         }
@@ -266,7 +318,9 @@ async fn ws_route(
     if !state.allow(&ip, "ws", CONNECT_LIMIT).await {
         return (StatusCode::TOO_MANY_REQUESTS, "rate_limited").into_response();
     }
-    ws.on_upgrade(move |socket| handle_socket(socket, state, code))
+    ws.max_message_size(MAX_WS_PAYLOAD * 4)
+        .max_frame_size(MAX_WS_PAYLOAD * 4)
+        .on_upgrade(move |socket| handle_socket(socket, state, code))
 }
 
 /// Sliding 1-second window rate limiter for inbound WS messages.
@@ -295,12 +349,27 @@ impl WsRateLimiter {
 }
 
 async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, code: String) {
-    // Handshake: first frame must be a JoinMsg within 10 s.
-    let first = match tokio::time::timeout(Duration::from_secs(10), socket.next()).await {
-        Ok(Some(Ok(Message::Text(t)))) => t,
-        _ => {
-            let _ = socket.close().await;
-            return;
+    // Handshake: first text frame must be a JoinMsg within 10 s.
+    let handshake_deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let first = loop {
+        match tokio::time::timeout_at(handshake_deadline, socket.next()).await {
+            Ok(Some(Ok(Message::Text(t)))) => break t,
+            Ok(Some(Ok(Message::Ping(p)))) => {
+                if socket.send(Message::Pong(p)).await.is_err() {
+                    return;
+                }
+            }
+            Ok(Some(Ok(Message::Binary(_)))) => {
+                let _ = socket
+                    .send(Message::Text(err_text("unsupported_frame", "binary frames are not supported")))
+                    .await;
+                let _ = socket.close().await;
+                return;
+            }
+            _ => {
+                let _ = socket.close().await;
+                return;
+            }
         }
     };
     if first.len() > MAX_WS_PAYLOAD {
@@ -317,10 +386,20 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, code: String
         }
     };
     let display_name = join.display_name.trim();
-    if display_name.is_empty() || display_name.chars().count() > 40 {
-        let _ = socket.send(Message::Text(err_text("invalid_name", "display_name must be 1..40 chars"))).await;
+    if display_name.is_empty()
+        || display_name.chars().count() > 40
+        || display_name.chars().any(|c| c.is_control())
+    {
+        let _ = socket.send(Message::Text(err_text("invalid_name", "display_name must be 1..40 printable chars"))).await;
         let _ = socket.close().await;
         return;
+    }
+    if let Some(ref sid) = join.session_id {
+        if !valid_session_id(sid) {
+            let _ = socket.send(Message::Text(err_text("join_rejected", "invalid_session_id"))).await;
+            let _ = socket.close().await;
+            return;
+        }
     }
     let _subject = jwt_subject(join.token.as_deref());
 
@@ -331,12 +410,15 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, code: String
     };
 
     // Reject a host-token join that doesn't match the room's host token.
-    let is_host = join.host_token.as_deref() == Some(handle.host_token.as_str());
-    if join.host_token.is_some() && !is_host {
-        let _ = socket.send(Message::Text(err_text("bad_host_token", "host token mismatch"))).await;
-        let _ = socket.close().await;
-        return;
-    }
+    let is_host = match join.host_token.as_deref() {
+        Some(t) if constant_time_eq(t.as_bytes(), handle.host_token.as_bytes()) => true,
+        Some(_) => {
+            let _ = socket.send(Message::Text(err_text("bad_host_token", "host token mismatch"))).await;
+            let _ = socket.close().await;
+            return;
+        }
+        None => false,
+    };
 
     // --- Step 2: register with the room actor -------------------------------
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<ServerMsg>();
@@ -344,6 +426,7 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, code: String
     if handle.tx.send(RoomCommand::Attach {
         session_id: join.session_id.clone(),
         display_name: display_name.to_string(),
+        is_host,
         tx: out_tx.clone(),
         reply: attach_tx,
     })
@@ -365,20 +448,14 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, code: String
         }
     };
     let session_id = attach.session_id;
+    let conn_id = attach.conn_id;
 
     if socket.send(Message::Text(serde_json::to_string(&ServerMsg::Joined {
         session_id: session_id.clone(),
-        you: protocol::PlayerView {
-            session_id: session_id.clone(),
-            display_name: display_name.to_string(),
-            score: 0, // authoritative score arrives in the RoomState snapshot next
-            connected: true,
-            is_host,
-            answered: false,
-        },
+        you: attach.you,
         reconnected: attach.reconnected,
     }).expect("serialize"))).await.is_err() {
-        let _ = handle.tx.send(RoomCommand::Disconnect { session_id });
+        let _ = handle.tx.send(RoomCommand::Disconnect { session_id, conn_id });
         return;
     }
     // Snapshot restores exact phase, timer offset, and score on reconnect.
@@ -414,12 +491,12 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, code: String
                             let _ = socket.send(Message::Text(err_text("rate_limited", "slow down"))).await;
                             continue;
                         }
-                        match serde_json::from_str::<ClientMsg>(&text) {
-                            Ok(ClientMsg::Ping) => {
+                        match parse_client_msg(&text) {
+                            Some(ClientMsg::Ping) => {
                                 let _ = socket.send(Message::Text(serde_json::to_string(&ServerMsg::Pong).unwrap())).await;
                             }
-                            Ok(ClientMsg::Leave) => break,
-                            Ok(ClientMsg::Answer { question_index, choice, .. }) => {
+                            Some(ClientMsg::Leave) => break,
+                            Some(ClientMsg::Answer { question_index, choice }) => {
                                 let (tx, rx) = oneshot::channel();
                                 let _ = handle.tx.send(RoomCommand::Answer {
                                     session_id: session_id.clone(),
@@ -431,7 +508,7 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, code: String
                                     let _ = socket.send(Message::Text(err_text("answer_rejected", e))).await;
                                 }
                             }
-                            Ok(client) => {
+                            Some(client) => {
                                 let Some(action) = control_action_of(&client) else { continue };
                                 let (tx, rx) = oneshot::channel();
                                 let _ = handle.tx.send(RoomCommand::Control {
@@ -443,21 +520,30 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>, code: String
                                     let _ = socket.send(Message::Text(err_text("control_rejected", e))).await;
                                 }
                             }
-                            Err(_) => {
+                            None => {
                                 let _ = socket.send(Message::Text(err_text("invalid_json", "unrecognized message"))).await;
                             }
                         }
                     }
                     Some(Ok(Message::Ping(payload))) => {
-                        let _ = socket.send(Message::Pong(payload)).await;
+                        if limiter.allow() {
+                            let _ = socket.send(Message::Pong(payload)).await;
+                        }
                     }
-                    Some(Ok(_)) => {} // binary/pong frames ignored
-                    Some(Err(_)) | None => break,
+                    Some(Ok(Message::Binary(_))) => {
+                        if limiter.allow() {
+                            let _ = socket
+                                .send(Message::Text(err_text("unsupported_frame", "binary frames are not supported")))
+                                .await;
+                        }
+                    }
+                    Some(Ok(Message::Pong(_))) => {}
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                 }
             }
         }
     }
-    let _ = handle.tx.send(RoomCommand::Disconnect { session_id });
+    let _ = handle.tx.send(RoomCommand::Disconnect { session_id, conn_id });
     let _ = socket.close().await;
 }
 
@@ -473,6 +559,7 @@ fn control_action_of(msg: &ClientMsg) -> Option<ControlAction> {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct FlushBody {
     /// Optional Supabase table to upsert into; the server forwards the
     /// finalized summary as JSON. When unset (or Supabase isn't configured)

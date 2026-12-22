@@ -139,10 +139,10 @@ async fn twenty_clients_join_answer_disconnect_reconnect_and_finish() {
     let host_token = created["host_token"].as_str().unwrap().to_string();
     assert_eq!(code.len(), 6, "join code must be 6 chars");
 
-    // --- Host joins first (first session is host) ------------------------
+    // --- Host joins first ------------------------------------------------
     let (mut host, host_joined) = connect(addr, &code, "Host", Some(&host_token), None).await;
     assert_eq!(host_joined["reconnected"], false);
-    let host_sid = host_joined["session_id"].as_str().unwrap().to_string();
+    assert_eq!(host_joined["you"]["is_host"], true);
 
     // Host receives its snapshot (lobby) before others arrive.
     let host_snap = recv_until(&mut host, |v| v["type"] == "room_state").await;
@@ -360,4 +360,95 @@ async fn rejects_oversized_payloads_bad_json_and_non_host_control() {
     send_json(&mut host, json!({"type": "host_start"})).await;
     let q = recv_until(&mut host, |v| v["type"] == "question").await;
     assert_eq!(q["index"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn host_token_identification_and_strict_message_validation() {
+    let (addr, _state) = start_server().await;
+    let client = reqwest::Client::new();
+
+    // REST validation: empty question text or blank option rejected.
+    let bad_room = client
+        .post(format!("http://{addr}/api/rooms"))
+        .json(&json!({
+            "name": "Bad Room",
+            "questions": [{
+                "id": "q1",
+                "text": "   ",
+                "options": ["A", "B"],
+                "answer_index": 0
+            }]
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad_room.status(), 400);
+
+    let created: Value = client
+        .post(format!("http://{addr}/api/rooms"))
+        .json(&json!({"name": "Host Token Room", "questions": test_questions(1)}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let code = created["code"].as_str().unwrap();
+    let host_token = created["host_token"].as_str().unwrap();
+
+    // Unknown field on JoinMsg is rejected.
+    let (mut raw_unknown, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/rooms/{code}")).await.unwrap();
+    send_json(&mut raw_unknown, json!({"display_name": "Mallory", "is_host": true})).await;
+    assert_eq!(recv_json(&mut raw_unknown).await["code"], "invalid_json");
+
+    // Control characters in display_name are rejected.
+    let (mut raw_ctrl, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/rooms/{code}")).await.unwrap();
+    send_json(&mut raw_ctrl, json!({"display_name": "Bad\nName"})).await;
+    assert_eq!(recv_json(&mut raw_ctrl).await["code"], "invalid_name");
+
+    // Malformed session_id is rejected with join_rejected.
+    let (mut raw_sid, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/rooms/{code}")).await.unwrap();
+    send_json(&mut raw_sid, json!({"display_name": "Alice", "session_id": "bad/id!"})).await;
+    assert_eq!(recv_json(&mut raw_sid).await["code"], "join_rejected");
+
+    // Bad host_token is rejected.
+    let (mut raw_bad_tok, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/rooms/{code}")).await.unwrap();
+    send_json(&mut raw_bad_tok, json!({"display_name": "FakeHost", "host_token": "wrong"})).await;
+    assert_eq!(recv_json(&mut raw_bad_tok).await["code"], "bad_host_token");
+
+    // Learner joins BEFORE host: must NOT become host!
+    let (mut learner, learner_joined) = connect(addr, code, "Early Learner", None, None).await;
+    assert_eq!(learner_joined["you"]["is_host"], false);
+    let _ = recv_until(&mut learner, |v| v["type"] == "room_state").await;
+
+    send_json(&mut learner, json!({"type": "host_start"})).await;
+    assert_eq!(recv_until(&mut learner, |v| v["type"] == "error").await["code"], "control_rejected");
+
+    // Unknown field on ClientMsg and binary frames are rejected.
+    send_json(&mut learner, json!({"type": "ping", "extra": 1})).await;
+    assert_eq!(recv_until(&mut learner, |v| v["type"] == "error").await["code"], "invalid_json");
+    learner.send(WsMessage::Binary(vec![1, 2, 3])).await.unwrap();
+    assert_eq!(recv_until(&mut learner, |v| v["type"] == "error").await["code"], "unsupported_frame");
+
+    // Real host joins AFTER learner with host_token: recognized as host.
+    let (mut host, host_joined) = connect(addr, code, "Real Host", Some(host_token), None).await;
+    assert_eq!(host_joined["you"]["is_host"], true);
+    let host_sid = host_joined["session_id"].as_str().unwrap().to_string();
+    let _ = recv_until(&mut host, |v| v["type"] == "room_state").await;
+
+    // Learner cannot hijack the host session by reconnecting with host's session_id without host_token.
+    let (mut hijack, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws/rooms/{code}")).await.unwrap();
+    send_json(&mut hijack, json!({"display_name": "Hijacker", "session_id": host_sid})).await;
+    assert_eq!(recv_json(&mut hijack).await["code"], "join_rejected");
+
+    // Real host starts the game, and early learner can answer while host cannot.
+    send_json(&mut host, json!({"type": "host_start"})).await;
+    assert_eq!(recv_until(&mut host, |v| v["type"] == "question").await["index"], 0);
+    assert_eq!(recv_until(&mut learner, |v| v["type"] == "question").await["index"], 0);
+
+    send_json(&mut host, json!({"type": "answer", "question_index": 0, "choice": 1})).await;
+    assert_eq!(recv_until(&mut host, |v| v["type"] == "error").await["code"], "answer_rejected");
+
+    send_json(&mut learner, json!({"type": "answer", "question_index": 0, "choice": 1})).await;
+    assert_eq!(recv_until(&mut learner, |v| v["type"] == "answer_accepted").await["question_index"], 0);
 }

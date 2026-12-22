@@ -29,6 +29,8 @@ pub enum RoomCommand {
     Attach {
         session_id: Option<String>,
         display_name: String,
+        /// Verified host privilege from the room's host token.
+        is_host: bool,
         /// Outbound channel for this connection; the actor holds it until the
         /// socket drops.
         tx: mpsc::UnboundedSender<ServerMsg>,
@@ -46,7 +48,7 @@ pub enum RoomCommand {
         reply: oneshot::Sender<Result<(), String>>,
     },
     /// Socket closed (possibly a transient mobile drop).
-    Disconnect { session_id: String },
+    Disconnect { session_id: String, conn_id: u64 },
     /// Send an authoritative RoomState snapshot to one connection (join /
     /// reconnect restores exact phase, timer offset, and score).
     Snapshot { session_id: String },
@@ -57,7 +59,9 @@ pub enum RoomCommand {
 #[derive(Debug)]
 pub struct AttachOk {
     pub session_id: String,
+    pub conn_id: u64,
     pub reconnected: bool,
+    pub you: PlayerView,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +109,9 @@ struct Player {
     display_name: String,
     score: i64,
     tx: Option<mpsc::UnboundedSender<ServerMsg>>,
+    /// Generation id of the currently attached socket; prevents a stale
+    /// socket's Disconnect from tearing down a newer reconnected socket.
+    conn_id: u64,
     /// Set when the socket drops; drives grace-window eviction.
     disconnected_at: Option<Instant>,
     correct_count: u32,
@@ -129,10 +136,14 @@ pub struct RoomActor {
     pub room_name: String,
     question_ms: u64,
     reveal_ms: u64,
+    reconnect_grace: Duration,
     questions: Vec<QuestionSpec>,
     players: HashMap<String, Player>,
-    /// Insertion order for deterministic listing; first entry is the host.
+    /// Insertion order for deterministic listing.
     order: Vec<String>,
+    /// Session ID authenticated with the room's host token.
+    host_sid: Option<String>,
+    next_conn_id: u64,
     phase: Phase,
     current_index: Option<u32>,
     paused: bool,
@@ -165,9 +176,12 @@ impl RoomActor {
             room_name,
             question_ms,
             reveal_ms,
+            reconnect_grace: RECONNECT_GRACE,
             questions,
             players: HashMap::new(),
             order: vec![],
+            host_sid: None,
+            next_conn_id: 0,
             phase: Phase::Lobby,
             current_index: None,
             paused: false,
@@ -182,11 +196,36 @@ impl RoomActor {
         }
     }
 
+    /// Override the reconnect grace window (primarily for deterministic tests).
+    pub fn with_reconnect_grace(mut self, grace: Duration) -> Self {
+        self.reconnect_grace = grace;
+        self
+    }
+
     /// Spawn the actor task; returns its command channel.
     pub fn spawn(self) -> mpsc::UnboundedSender<RoomCommand> {
         let (tx, rx) = mpsc::unbounded_channel();
         tokio::spawn(self.run(rx));
         tx
+    }
+
+    /// Earliest instant the actor must wake up: either the active phase
+    /// deadline or the next disconnected player's grace-window expiry.
+    fn next_wakeup(&self) -> Option<Instant> {
+        let eviction_deadline = if self.phase == Phase::Ended {
+            None
+        } else {
+            self.players
+                .values()
+                .filter_map(|p| p.disconnected_at.map(|t| t + self.reconnect_grace))
+                .min()
+        };
+        match (self.phase_deadline, eviction_deadline) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        }
     }
 
     async fn run(mut self, mut rx: mpsc::UnboundedReceiver<RoomCommand>) {
@@ -195,7 +234,7 @@ impl RoomActor {
                 Command(Option<RoomCommand>),
                 Deadline,
             }
-            let wake = match self.phase_deadline {
+            let wake = match self.next_wakeup() {
                 Some(deadline) => {
                     tokio::select! {
                         cmd = rx.recv() => Wake::Command(cmd),
@@ -214,8 +253,8 @@ impl RoomActor {
 
     async fn on_command(&mut self, cmd: RoomCommand) {
         match cmd {
-            RoomCommand::Attach { session_id, display_name, tx, reply } => {
-                let _ = reply.send(self.attach(session_id, &display_name, tx));
+            RoomCommand::Attach { session_id, display_name, is_host, tx, reply } => {
+                let _ = reply.send(self.attach(session_id, &display_name, is_host, tx));
             }
             RoomCommand::Answer { session_id, question_index, choice, reply } => {
                 let _ = reply.send(self.answer(&session_id, question_index, choice));
@@ -223,7 +262,7 @@ impl RoomActor {
             RoomCommand::Control { session_id, action, reply } => {
                 let _ = reply.send(self.control(&session_id, action));
             }
-            RoomCommand::Disconnect { session_id } => self.disconnect(&session_id),
+            RoomCommand::Disconnect { session_id, conn_id } => self.disconnect(&session_id, conn_id),
             RoomCommand::Snapshot { session_id } => self.send_snapshot(&session_id),
             RoomCommand::Summary { reply } => {
                 let _ = reply.send(self.finalized_summary());
@@ -233,7 +272,9 @@ impl RoomActor {
 
     async fn on_deadline(&mut self) {
         let now = Instant::now();
-        self.evict_expired(now);
+        if self.phase != Phase::Ended {
+            self.evict_expired(now);
+        }
         if self.paused {
             self.phase_deadline = None;
             return;
@@ -241,7 +282,9 @@ impl RoomActor {
         match self.phase {
             Phase::Question if self.phase_deadline.map(|d| now >= d).unwrap_or(false) => self.reveal_now(),
             Phase::Reveal if self.phase_deadline.map(|d| now >= d).unwrap_or(false) => self.begin_question_or_end(),
-            _ => self.phase_deadline = None,
+            Phase::Lobby | Phase::Ended => self.phase_deadline = None,
+            // Woke up early for a grace-window eviction; keep phase_deadline intact.
+            _ => {}
         }
     }
 
@@ -251,7 +294,7 @@ impl RoomActor {
             .iter()
             .filter(|(_, p)| {
                 p.disconnected_at
-                    .map(|t| now.duration_since(t) > RECONNECT_GRACE)
+                    .map(|t| now.duration_since(t) >= self.reconnect_grace)
                     .unwrap_or(false)
             })
             .map(|(sid, _)| sid.clone())
@@ -259,61 +302,107 @@ impl RoomActor {
         for sid in expired {
             if let Some(p) = self.players.remove(&sid) {
                 tracing::info!(room = %self.code, sid = %sid, name = %p.display_name, "evicted after reconnect grace window");
+                if self.host_sid.as_deref() == Some(sid.as_str()) {
+                    self.host_sid = None;
+                }
+                self.order.retain(|s| s != &sid);
+                self.broadcast(ServerMsg::PlayerLeft {
+                    session_id: sid,
+                    display_name: p.display_name,
+                });
             }
-            self.order.retain(|s| s != &sid);
         }
     }
 
     fn host_sid(&self) -> Option<&str> {
-        self.order.first().map(|s| s.as_str())
+        self.host_sid.as_deref()
+    }
+
+    fn next_conn_id(&mut self) -> u64 {
+        self.next_conn_id += 1;
+        self.next_conn_id
     }
 
     fn attach(
         &mut self,
         session_id: Option<String>,
         display_name: &str,
+        is_host: bool,
         tx: mpsc::UnboundedSender<ServerMsg>,
     ) -> Result<AttachOk, String> {
+        if self.phase != Phase::Ended {
+            self.evict_expired(Instant::now());
+        }
         if let Some(sid) = session_id {
             // Reconnect: restore this session's score/phase context. The score
             // and counts were never lost — they live in the actor, and the
             // client receives a full RoomState snapshot right after Joined.
-            match self.players.get_mut(&sid) {
-                Some(p) => {
-                    p.tx = Some(tx);
-                    p.disconnected_at = None;
-                    Ok(AttachOk { session_id: sid, reconnected: true })
-                }
-                None => Err("session_not_found".into()),
+            let session_is_host = self.host_sid.as_deref() == Some(sid.as_str());
+            if !self.players.contains_key(&sid) {
+                return Err("session_not_found".into());
             }
+            if session_is_host && !is_host {
+                return Err("host_token_required".into());
+            }
+            if !session_is_host && is_host {
+                return Err("session_not_host".into());
+            }
+            let conn_id = self.next_conn_id();
+            let answered = self.answers.entries.contains_key(&sid);
+            let p = self.players.get_mut(&sid).expect("checked contains_key");
+            p.tx = Some(tx);
+            p.conn_id = conn_id;
+            p.disconnected_at = None;
+            let you = p.view(&sid, answered, session_is_host);
+            Ok(AttachOk { session_id: sid, conn_id, reconnected: true, you })
         } else {
             if self.phase == Phase::Ended {
                 return Err("room_ended".into());
             }
-            if self.players.len() >= 200 {
+            if is_host {
+                if let Some(existing_sid) = self.host_sid.clone() {
+                    let connected = self
+                        .players
+                        .get(&existing_sid)
+                        .and_then(|p| p.tx.as_ref())
+                        .is_some();
+                    if connected {
+                        return Err("host_already_connected".into());
+                    }
+                    self.players.remove(&existing_sid);
+                    self.order.retain(|s| s != &existing_sid);
+                    self.host_sid = None;
+                }
+            } else if self.players.len() >= 200 {
                 return Err("room_full".into());
             }
             let sid = crate::new_session_id();
-            self.players.insert(
-                sid.clone(),
-                Player {
-                    display_name: display_name.to_string(),
-                    score: 0,
-                    tx: Some(tx),
-                    disconnected_at: None,
-                    correct_count: 0,
-                    answered_count: 0,
-                },
-            );
+            let conn_id = self.next_conn_id();
+            let player = Player {
+                display_name: display_name.to_string(),
+                score: 0,
+                tx: Some(tx),
+                conn_id,
+                disconnected_at: None,
+                correct_count: 0,
+                answered_count: 0,
+            };
+            let you = player.view(&sid, false, is_host);
+            self.players.insert(sid.clone(), player);
             self.order.push(sid.clone());
-            Ok(AttachOk { session_id: sid, reconnected: false })
+            if is_host {
+                self.host_sid = Some(sid.clone());
+            }
+            Ok(AttachOk { session_id: sid, conn_id, reconnected: false, you })
         }
     }
 
-    fn disconnect(&mut self, session_id: &str) {
+    fn disconnect(&mut self, session_id: &str, conn_id: u64) {
         if let Some(p) = self.players.get_mut(session_id) {
-            p.tx = None;
-            p.disconnected_at = Some(Instant::now());
+            if p.conn_id == conn_id {
+                p.tx = None;
+                p.disconnected_at = Some(Instant::now());
+            }
         }
     }
 
@@ -498,6 +587,7 @@ impl RoomActor {
             *slot = (self.answers.entries.len() as u32, correct_count);
         }
         self.phase = Phase::Reveal;
+        self.ends_at_ms = crate::now_ms() + self.reveal_ms as i64;
         self.phase_deadline = Some(Instant::now() + Duration::from_millis(self.reveal_ms));
         let players = self.player_views();
         self.broadcast(ServerMsg::Reveal {
@@ -617,7 +707,11 @@ impl RoomActor {
         if self.paused {
             self.paused_remaining_ms
         } else if matches!(self.phase, Phase::Question | Phase::Reveal) {
-            Some((self.ends_at_ms - crate::now_ms()).max(0))
+            Some(
+                self.phase_deadline
+                    .map(|d| d.saturating_duration_since(Instant::now()).as_millis() as i64)
+                    .unwrap_or(0),
+            )
         } else {
             None
         }
@@ -643,5 +737,176 @@ impl RoomActor {
                 paused: self.paused,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_questions(n: usize) -> Vec<QuestionSpec> {
+        (0..n)
+            .map(|i| QuestionSpec {
+                id: format!("q{i}"),
+                text: format!("Question {i}"),
+                options: vec!["A".into(), "B".into()],
+                answer_index: 1,
+                reference: None,
+            })
+            .collect()
+    }
+
+    async fn attach_client(
+        room: &mpsc::UnboundedSender<RoomCommand>,
+        session_id: Option<String>,
+        display_name: &str,
+        is_host: bool,
+    ) -> Result<(AttachOk, mpsc::UnboundedReceiver<ServerMsg>), String> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (reply_tx, reply_rx) = oneshot::channel();
+        room.send(RoomCommand::Attach {
+            session_id,
+            display_name: display_name.into(),
+            is_host,
+            tx,
+            reply: reply_tx,
+        })
+        .unwrap();
+        let ok = reply_rx.await.unwrap()?;
+        Ok((ok, rx))
+    }
+
+    #[tokio::test]
+    async fn lobby_eviction_wakes_without_phase_deadline_and_never_promotes_learner() {
+        let room = RoomActor::new(
+            "TEST01".into(),
+            "Lobby Eviction".into(),
+            5000,
+            500,
+            sample_questions(1),
+        )
+        .with_reconnect_grace(Duration::from_millis(60))
+        .spawn();
+
+        let (host, _host_rx) = attach_client(&room, None, "Host", true).await.unwrap();
+        let (learner, mut learner_rx) = attach_client(&room, None, "Learner", false).await.unwrap();
+
+        // Host disconnects in Lobby (phase_deadline is None).
+        room.send(RoomCommand::Disconnect {
+            session_id: host.session_id.clone(),
+            conn_id: host.conn_id,
+        })
+        .unwrap();
+
+        // Actor must wake up on its own and broadcast PlayerLeft.
+        let msg = tokio::time::timeout(Duration::from_millis(500), learner_rx.recv())
+            .await
+            .expect("eviction wakeup timed out")
+            .expect("channel open");
+        match msg {
+            ServerMsg::PlayerLeft { session_id, .. } => assert_eq!(session_id, host.session_id),
+            other => panic!("expected PlayerLeft, got {other:?}"),
+        }
+
+        // Evicted host session cannot reconnect.
+        let err = attach_client(&room, Some(host.session_id), "Host", true)
+            .await
+            .unwrap_err();
+        assert_eq!(err, "session_not_found");
+
+        // Remaining learner was NOT promoted to host.
+        let (reply_tx, reply_rx) = oneshot::channel();
+        room.send(RoomCommand::Control {
+            session_id: learner.session_id,
+            action: ControlAction::Start,
+            reply: reply_tx,
+        })
+        .unwrap();
+        assert_eq!(reply_rx.await.unwrap(), Err("not_host".into()));
+    }
+
+    #[tokio::test]
+    async fn question_phase_eviction_preserves_phase_deadline_and_stale_disconnect_is_ignored() {
+        let room = RoomActor::new(
+            "TEST02".into(),
+            "Active Eviction".into(),
+            300,
+            100,
+            sample_questions(1),
+        )
+        .with_reconnect_grace(Duration::from_millis(60))
+        .spawn();
+
+        let (host, mut host_rx) = attach_client(&room, None, "Host", true).await.unwrap();
+        let (l1, _l1_rx) = attach_client(&room, None, "Dropper", false).await.unwrap();
+        let (l2, _l2_rx) = attach_client(&room, None, "Reconnector", false).await.unwrap();
+
+        // Start question (300ms timer).
+        let (tx, rx) = oneshot::channel();
+        room.send(RoomCommand::Control {
+            session_id: host.session_id.clone(),
+            action: ControlAction::Start,
+            reply: tx,
+        })
+        .unwrap();
+        rx.await.unwrap().unwrap();
+        assert!(matches!(host_rx.recv().await, Some(ServerMsg::Question { .. })));
+
+        // l1 drops and will be evicted at ~60ms (before the 300ms reveal deadline).
+        room.send(RoomCommand::Disconnect {
+            session_id: l1.session_id.clone(),
+            conn_id: l1.conn_id,
+        })
+        .unwrap();
+
+        // l2 reconnects before its old socket sends Disconnect; stale Disconnect must be ignored.
+        let (l2_new, _l2_new_rx) = attach_client(&room, Some(l2.session_id.clone()), "Reconnector", false)
+            .await
+            .unwrap();
+        assert_ne!(l2_new.conn_id, l2.conn_id);
+        room.send(RoomCommand::Disconnect {
+            session_id: l2.session_id.clone(),
+            conn_id: l2.conn_id,
+        })
+        .unwrap();
+
+        // Host must see PlayerLeft for l1, then Reveal (proving phase_deadline stayed intact),
+        // then Ended — and l2 must remain connected and NOT evicted.
+        let mut saw_left = false;
+        let mut saw_reveal = false;
+        let mut saw_ended = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        while !saw_ended {
+            let msg = tokio::time::timeout_at(deadline, host_rx.recv())
+                .await
+                .expect("timed out waiting for room lifecycle")
+                .expect("channel open");
+            match msg {
+                ServerMsg::PlayerLeft { session_id, .. } => {
+                    assert_eq!(session_id, l1.session_id);
+                    saw_left = true;
+                }
+                ServerMsg::Reveal { .. } => saw_reveal = true,
+                ServerMsg::Ended { players } => {
+                    saw_ended = true;
+                    let p2 = players.iter().find(|p| p.session_id == l2.session_id).expect("l2 still present");
+                    assert!(p2.connected, "stale disconnect must not tear down reconnected socket");
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_left && saw_reveal && saw_ended);
+
+        // Disconnecting after Ended must NOT evict players from finalized_summary.
+        room.send(RoomCommand::Disconnect {
+            session_id: l2.session_id.clone(),
+            conn_id: l2_new.conn_id,
+        })
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (sum_tx, sum_rx) = oneshot::channel();
+        room.send(RoomCommand::Summary { reply: sum_tx }).unwrap();
+        let summary = sum_rx.await.unwrap().expect("summary finalized");
+        assert!(summary.players.iter().any(|p| p.session_id == l2.session_id));
     }
 }

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 /// the server actor; it is never serialized toward clients (see `ServerMsg`),
 /// which is the structural anti-cheat guarantee.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct QuestionSpec {
     pub id: String,
     pub text: String,
@@ -22,7 +23,7 @@ pub struct QuestionSpec {
 
 /// What clients may send over the WebSocket (after the join handshake).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClientMsg {
     Answer {
         question_index: u32,
@@ -41,6 +42,7 @@ pub enum ClientMsg {
 /// restores the player's exact state (score, phase, timer offset) inside the
 /// reconnect grace window.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct JoinMsg {
     pub display_name: String,
     /// Room host token returned by POST /api/rooms.
@@ -168,6 +170,7 @@ pub struct SummaryQuestion {
 
 /// Body for POST /api/rooms.
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CreateRoom {
     pub name: String,
     pub questions: Vec<QuestionSpec>,
