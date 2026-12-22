@@ -27,3 +27,6 @@ create policy "cohort_session_summaries_read_authenticated"
   for select
   to authenticated
   using (true);
+
+grant select on public.cohort_session_summaries to authenticated;
+grant select, insert, update, delete on public.cohort_session_summaries to service_role;

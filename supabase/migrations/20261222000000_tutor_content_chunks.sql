@@ -261,3 +261,12 @@ grant execute on function public.match_content_chunks(
   double precision,
   integer
 ) to anon, authenticated, service_role;
+
+-- Explicit role grants (required on newer Supabase projects without default public schema grants).
+grant select on public.content_chunks to anon, authenticated;
+grant select, insert, update, delete on public.content_chunks to service_role;
+grant select on public.cached_bible_passages to anon, authenticated;
+grant select, insert, update, delete on public.cached_bible_passages to service_role;
+grant execute on function public.match_content_chunks(
+  text, extensions.vector, integer, text, double precision, double precision, integer
+) to anon, authenticated, service_role;
