@@ -906,6 +906,9 @@ function synthesizeGroundedAnswer({ query, chunks, cachedPassages, grounded, clo
 // ---------------------------------------------------------------------------
 
 async function computeQueryEmbedding(query, env, fetcher = fetch) {
+  if (env && String(env.TUTOR_EMBEDDING_PROVIDER || '').toLowerCase() === 'local-hash') {
+    return computeLocalHashEmbedding(query, EMBEDDING_DIM);
+  }
   if (env && env.OPENAI_API_KEY) {
     const url = (env.EMBEDDING_API_URL || 'https://api.openai.com/v1/embeddings').replace(/\/$/, '');
     const model = env.EMBEDDING_MODEL || 'text-embedding-3-small';
