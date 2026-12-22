@@ -3,24 +3,180 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    /* Light ("Papier") — Warm uncoated paper, espresso ink, olive mastery, antique brass */
+    --bg-canvas: #f7f3ec;
+    --bg-card: #fffdf9;
+    --bg-subtle: #efe9de;
+    --bg-inset: #f3ede2;
+    --bg-glass: rgba(255, 253, 249, 0.82);
+    --bg-pill: rgba(247, 243, 236, 0.86);
+
+    --ink-primary: #241e1a;
+    --ink-secondary: #534941;
+    --ink-muted: #6c6157;
+
+    --border-hairline: rgba(36, 30, 26, 0.09);
+    --border-strong: rgba(36, 30, 26, 0.16);
+
+    --crimson-text: #a11433;
+    --crimson-soft: rgba(181, 23, 58, 0.09);
+
+    --olive-fill: #5b7355;
+    --olive-text: #3f553a;
+    --olive-soft: rgba(91, 115, 85, 0.12);
+
+    --brass-fill: #b8934a;
+    --brass-text: #7d5e21;
+    --brass-soft: rgba(184, 147, 74, 0.14);
+
+    --shadow-paper: 0 1px 2px rgba(36, 30, 26, 0.045), 0 6px 20px -8px rgba(36, 30, 26, 0.08);
+    --shadow-paper-lg: 0 2px 4px rgba(36, 30, 26, 0.05), 0 16px 38px -12px rgba(36, 30, 26, 0.12);
+    --shadow-index-card:
+      0 1px 1px rgba(36, 30, 26, 0.04),
+      0 8px 24px -10px rgba(36, 30, 26, 0.11),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --shadow-pill: 0 2px 10px -2px rgba(36, 30, 26, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    --grain-opacity: 0.028;
+
+    color-scheme: light;
+  }
+
+  html.dark {
+    /* Dark ("Vesper") — Deep charcoal-espresso, warm slate cards, warm ivory ink */
+    --bg-canvas: #161311;
+    --bg-card: #201c19;
+    --bg-subtle: #28231f;
+    --bg-inset: #1a1614;
+    --bg-glass: rgba(28, 24, 21, 0.84);
+    --bg-pill: rgba(32, 28, 25, 0.88);
+
+    --ink-primary: #f3ede4;
+    --ink-secondary: #cbc1b6;
+    --ink-muted: #9f9387;
+
+    --border-hairline: rgba(255, 245, 230, 0.08);
+    --border-strong: rgba(255, 245, 230, 0.16);
+
+    --crimson-text: #f37089;
+    --crimson-soft: rgba(181, 23, 58, 0.22);
+
+    --olive-fill: #6e8d67;
+    --olive-text: #a0c498;
+    --olive-soft: rgba(110, 141, 103, 0.18);
+
+    --brass-fill: #c8a258;
+    --brass-text: #e6c67d;
+    --brass-soft: rgba(200, 162, 88, 0.18);
+
+    --shadow-paper: 0 1px 2px rgba(0, 0, 0, 0.35), 0 10px 26px -10px rgba(0, 0, 0, 0.55);
+    --shadow-paper-lg: 0 4px 10px rgba(0, 0, 0, 0.4), 0 22px 48px -12px rgba(0, 0, 0, 0.72);
+    --shadow-index-card:
+      0 2px 4px rgba(0, 0, 0, 0.35),
+      0 14px 32px -12px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 rgba(255, 245, 230, 0.06);
+    --shadow-pill: 0 4px 16px -4px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 245, 230, 0.06);
+    --grain-opacity: 0.032;
+
+    color-scheme: dark;
+  }
+
   html {
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    background-color: var(--bg-canvas);
   }
 
   body {
-    background-color: #f5f6fb;
-    color: #0f172a;
-    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
     /* Reserve scrollbar gutter to prevent horizontal layout shift across views */
     scrollbar-gutter: stable;
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+
+  ::selection {
+    background-color: rgba(181, 23, 58, 0.18);
+    color: var(--ink-primary);
   }
 
   :focus-visible {
     outline: 2px solid #b5173a;
     outline-offset: 2px;
   }
+}
+
+/* Subtle uncoated paper grain overlay — zero layout cost, pure tactile warmth */
+.paper-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+
+/* Tactile glass surface for floating navigation & capsules */
+.study-glass {
+  background-color: var(--bg-glass);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+
+.study-pill-dock {
+  background-color: var(--bg-pill);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-pill);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Physical cotton index card hairline ruled accent */
+.index-card-surface {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-index-card);
+}
+
+/* Tactile keyboard keycap */
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.45rem;
+  height: 1.45rem;
+  padding: 0 0.35rem;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1;
+  border-radius: 0.4rem;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-subtle);
+  color: var(--ink-secondary);
+  box-shadow: 0 1px 0 var(--border-strong);
+}
+
+/* Subtle streaming shimmer bar for the Study Companion */
+.companion-shimmer {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(181, 23, 58, 0.22) 35%,
+    rgba(184, 147, 74, 0.28) 65%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: study-shimmer 2.1s linear infinite;
+}
+
+/* Subtle custom scrollbars for reading columns */
+.editorial-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 /* Respect user preference for reduced motion across all transitions and animations */

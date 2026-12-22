@@ -28,31 +28,42 @@ const FSRS_GRADES: Array<{
   grade: 1 | 2 | 3 | 4;
   label: string;
   keyHint: string;
-  style: string;
+  subHint?: string;
+  chipClass: string;
+  badgeClass: string;
 }> = [
   {
     grade: 1,
     label: 'Again',
     keyHint: '1',
-    style: 'bg-rose-700 hover:bg-rose-800 text-white',
+    chipClass:
+      'border-[#B5173A]/35 bg-[#B5173A]/10 text-[#96112F] hover:bg-[#B5173A] hover:text-white dark:border-[#F37089]/35 dark:bg-[#B5173A]/20 dark:text-[#FCA5B5] dark:hover:bg-[#B5173A] dark:hover:text-white',
+    badgeClass: 'bg-[#B5173A]/15 text-current',
   },
   {
     grade: 2,
     label: 'Hard',
     keyHint: '2',
-    style: 'bg-amber-700 hover:bg-amber-800 text-white',
+    chipClass:
+      'border-[#B8934A]/45 bg-[#B8934A]/15 text-[#78591C] hover:bg-[#99752D] hover:text-white dark:border-[#C8A258]/40 dark:bg-[#C8A258]/18 dark:text-[#E6C67D] dark:hover:bg-[#B8934A] dark:hover:text-[#161311]',
+    badgeClass: 'bg-[#B8934A]/20 text-current',
   },
   {
     grade: 3,
     label: 'Good',
     keyHint: '3',
-    style: 'bg-emerald-700 hover:bg-emerald-800 text-white',
+    subHint: 'Space',
+    chipClass:
+      'border-[#5B7355]/45 bg-[#5B7355]/15 text-[#374B32] hover:bg-[#4E6848] hover:text-white dark:border-[#6E8D67]/45 dark:bg-[#6E8D67]/20 dark:text-[#B4D6AC] dark:hover:bg-[#5B7355] dark:hover:text-white',
+    badgeClass: 'bg-[#5B7355]/20 text-current',
   },
   {
     grade: 4,
     label: 'Easy',
     keyHint: '4',
-    style: 'bg-sky-700 hover:bg-sky-800 text-white',
+    chipClass:
+      'border-[#3D6A74]/40 bg-[#3D6A74]/12 text-[#295059] hover:bg-[#355F69] hover:text-white dark:border-[#6EA4B0]/40 dark:bg-[#3D6A74]/22 dark:text-[#A8D6DF] dark:hover:bg-[#3D6A74] dark:hover:text-white',
+    badgeClass: 'bg-[#3D6A74]/18 text-current',
   },
 ];
 
@@ -179,7 +190,7 @@ export default function FsrsQuizPanel({
     [card, revealed, grading, deviceId, deckSuggestion.deckId, isCorrect, onRecordEvents],
   );
 
-  // Full keyboard navigation for quiz answers (A-D or 1-4) and FSRS grades (1-4)
+  // Full keyboard navigation for quiz answers (A-D or 1-4) and FSRS grades (1-4 or Space for Good)
   useEffect(() => {
     if (!card) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -204,6 +215,10 @@ export default function FsrsQuizPanel({
         else if (key === '2') void handleGrade(2);
         else if (key === '3') void handleGrade(3);
         else if (key === '4') void handleGrade(4);
+        else if (e.code === 'Space' && target?.tagName !== 'BUTTON') {
+          e.preventDefault();
+          void handleGrade(3);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -215,44 +230,42 @@ export default function FsrsQuizPanel({
       <section
         aria-label="FSRS Practice Complete"
         data-testid="fsrs-quiz-complete"
-        className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+        className="index-card-surface mx-auto max-w-3xl rounded-3xl p-7 sm:p-9"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-olive-text">
               Session Complete
             </p>
-            <h2 className="text-lg font-bold text-slate-900">
-              FSRS Review Complete · {deckSuggestion.deckTitle}
+            <h2 className="mt-1 font-serif text-2xl font-medium text-ink sm:text-3xl">
+              {deckSuggestion.deckTitle}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:bg-brand-dark"
+            className="rounded-full bg-brand px-5 py-2.5 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
           >
             Back to Queue
           </button>
         </div>
 
-        <p className="mt-2 text-sm text-slate-700">
-          Reviewed <strong>{completedSchedules.length}</strong> card
-          {completedSchedules.length === 1 ? '' : 's'}. All answers and FSRS intervals were
-          saved to IndexedDB and merged via Rust/WASM CRDT.
+        <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
+          Reviewed <strong className="font-semibold text-ink">{completedSchedules.length}</strong>{' '}
+          index card{completedSchedules.length === 1 ? '' : 's'}. All answers and FSRS intervals
+          were committed to IndexedDB and merged via Rust/WASM CRDT.
         </p>
 
         {completedSchedules.length > 0 && (
-          <ul className="mt-4 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-surface">
+          <ul className="mt-5 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-inset">
             {completedSchedules.map((item) => (
               <li
                 key={item.questionId}
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
               >
-                <span className="max-w-md truncate font-medium text-slate-800">
-                  {item.question}
-                </span>
-                <span className="font-semibold text-emerald-800">
-                  Next review in {formatInterval(item.schedule.interval_days)} · stability{' '}
+                <span className="max-w-md truncate font-medium text-ink">{item.question}</span>
+                <span className="font-mono font-semibold text-olive-text">
+                  Next in {formatInterval(item.schedule.interval_days)} · S{' '}
                   {item.schedule.stability.toFixed(2)}
                 </span>
               </li>
@@ -267,168 +280,259 @@ export default function FsrsQuizPanel({
   const bibleRefs = extractBibleReferences(`${q.bible} ${q.explanation}`);
 
   return (
-    <section
-      aria-label="FSRS Study Deck"
-      data-testid="fsrs-quiz-panel"
-      className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand">
-            Adaptive FSRS Review
-          </p>
-          <h2 className="text-base font-bold text-slate-900">{deckSuggestion.deckTitle}</h2>
-        </div>
-        <div className="flex items-center gap-3 text-xs text-slate-600">
-          {card.isFocusCard && (
-            <span className="rounded-full bg-brand/10 px-2.5 py-0.5 font-semibold text-brand">
-              Cited by Tutor
-            </span>
-          )}
-          <span className="font-semibold text-slate-800">
-            Card {index + 1} / {sessionQueue.length}
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            Exit
-          </button>
-        </div>
-      </div>
-
-      {/* Progress bar */}
-      <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+    <div className="mx-auto max-w-3xl">
+      {/* Subtle stacked cotton index card backdrop */}
+      <div className="relative pb-3">
         <div
-          className="h-full rounded-full bg-brand transition-all duration-300"
-          style={{ width: `${Math.round((index / Math.max(1, sessionQueue.length)) * 100)}%` }}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-5 bottom-0 top-5 rounded-3xl border border-hairline bg-subtle/75"
         />
-      </div>
-
-      {lastSchedule && (
         <div
-          role="status"
-          aria-live="polite"
-          data-testid="fsrs-reschedule-banner"
-          className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-2.5 bottom-1.5 top-2.5 rounded-3xl border border-hairline bg-inset shadow-sm"
+        />
+
+        <section
+          aria-label="FSRS Study Deck"
+          data-testid="fsrs-quiz-panel"
+          className="index-card-surface relative rounded-3xl p-6 sm:p-8"
         >
-          FSRS rescheduled ({lastSchedule.gradeLabel}): next review in{' '}
-          <strong>{lastSchedule.result.interval_days.toFixed(1)} days</strong> (stability{' '}
-          {lastSchedule.result.stability.toFixed(2)}, difficulty{' '}
-          {lastSchedule.result.difficulty.toFixed(2)}).
-        </div>
-      )}
+          {/* Top Index Card Header Rule */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-crimson-text">
+                  Adaptive FSRS Card
+                </span>
+                {card.isFocusCard && (
+                  <span className="rounded-full bg-crimson-soft px-2 py-0.5 text-[10px] font-semibold text-crimson-text">
+                    Cited by Tutor
+                  </span>
+                )}
+              </div>
+              <h2 className="mt-0.5 truncate text-sm font-semibold text-ink-secondary">
+                {deckSuggestion.deckTitle}
+              </h2>
+            </div>
 
-      <p className="mt-4 text-base font-semibold leading-snug text-slate-900">{q.question}</p>
-      <p className="mt-1 text-xs text-slate-600">
-        Keyboard: press <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono">A</kbd>–
-        <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono">D</kbd> or{' '}
-        <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono">1</kbd>–
-        <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono">4</kbd>
-      </p>
-
-      <div className="mt-4 space-y-2.5">
-        {q.options.map((opt) => {
-          const isChosen = selectedOption === opt.letter;
-          const isAnswer = opt.letter === q.answer;
-          let optionClasses =
-            'border-slate-200 bg-white text-slate-900 hover:border-brand/60 hover:bg-brand/5';
-          if (revealed) {
-            if (isAnswer) {
-              optionClasses =
-                'border-emerald-600 bg-emerald-50 text-emerald-950 font-semibold';
-            } else if (isChosen) {
-              optionClasses = 'border-rose-500 bg-rose-50 text-rose-950';
-            } else {
-              optionClasses = 'border-slate-200 bg-slate-50 text-slate-600';
-            }
-          }
-          return (
-            <button
-              key={opt.letter}
-              type="button"
-              data-testid={`quiz-option-${opt.letter}`}
-              disabled={revealed}
-              onClick={() => setSelectedOption(opt.letter)}
-              className={`flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${optionClasses}`}
-            >
-              <span className="font-bold">{opt.letter}.</span>
-              <span>{opt.text}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {revealed && (
-        <div
-          aria-live="polite"
-          className="mt-4 rounded-xl border border-slate-200 bg-surface p-4 text-sm"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className={`font-bold ${isCorrect ? 'text-emerald-800' : 'text-rose-800'}`}>
-              {isCorrect ? 'Correct!' : `Correct answer: ${q.answer}`}
-            </p>
-            {onAskTutor && (
+            <div className="flex items-center gap-2.5">
+              <span className="rounded-full border border-hairline bg-inset px-3 py-1 font-mono text-xs font-semibold text-ink">
+                {String(index + 1).padStart(2, '0')} / {String(sessionQueue.length).padStart(2, '0')}
+              </span>
               <button
                 type="button"
-                onClick={() => onAskTutor(`Explain this question: ${q.question}`)}
-                className="text-xs font-semibold text-brand hover:underline"
+                onClick={onClose}
+                className="rounded-full border border-edge bg-card px-3.5 py-1 text-xs font-semibold text-ink-secondary transition-colors hover:bg-subtle hover:text-ink"
               >
-                Ask AI Tutor →
+                Exit
               </button>
-            )}
+            </div>
           </div>
-          {q.explanation && <p className="mt-1.5 text-slate-800">{q.explanation}</p>}
-          {q.ref && <p className="mt-1.5 text-xs text-slate-600">Lesson ref: {q.ref}</p>}
 
-          {bibleRefs.length > 0 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-medium text-slate-600">Scripture:</span>
-              {bibleRefs.map((ref) => (
-                <button
-                  key={ref}
-                  type="button"
-                  onClick={() => onOpenBibleRef?.(ref)}
-                  className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-700 hover:text-white transition-colors"
-                >
-                  {ref}
-                </button>
-              ))}
+          {/* Hairline Olive/Crimson Progress Ribbon */}
+          <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-subtle">
+            <div
+              className="h-full rounded-full bg-brand transition-all duration-300"
+              style={{
+                width: `${Math.round((index / Math.max(1, sessionQueue.length)) * 100)}%`,
+              }}
+            />
+          </div>
+
+          {lastSchedule && (
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="fsrs-reschedule-banner"
+              className="animate-card-reveal mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-olive/30 bg-olive-soft px-4 py-2.5 text-xs text-olive-text"
+            >
+              <span>
+                FSRS rescheduled ({lastSchedule.gradeLabel}): next review in{' '}
+                <strong className="font-mono font-semibold">
+                  {lastSchedule.result.interval_days.toFixed(1)} days
+                </strong>
+              </span>
+              <span className="font-mono text-[11px] opacity-85">
+                S {lastSchedule.result.stability.toFixed(2)} · D{' '}
+                {lastSchedule.result.difficulty.toFixed(2)}
+              </span>
             </div>
           )}
 
-          <div className="mt-4">
-            <p className="text-xs font-semibold text-slate-700">
-              Rate your recall to reschedule with FSRS (keys 1–4):
+          {/* Editorial Serif Prompt */}
+          <div className="mt-6">
+            <p className="font-serif text-xl font-medium leading-[1.38] text-ink sm:text-2xl">
+              {q.question}
             </p>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {FSRS_GRADES.map((g) => {
-                const preview = gradePreviews[g.grade];
-                return (
-                  <button
-                    key={g.grade}
-                    type="button"
-                    data-testid={`fsrs-grade-${g.grade}`}
-                    disabled={grading}
-                    onClick={() => void handleGrade(g.grade)}
-                    className={`flex flex-col items-center rounded-xl px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand disabled:opacity-50 ${g.style}`}
-                  >
-                    <span>
-                      {g.keyHint}. {g.label}
-                    </span>
-                    {preview && (
-                      <span className="mt-0.5 text-[11px] opacity-90">
-                        {formatInterval(preview.interval_days)}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+              <span>Select</span>
+              <kbd className="keycap">A</kbd>
+              <span>–</span>
+              <kbd className="keycap">D</kbd>
+              <span>or</span>
+              <kbd className="keycap">1</kbd>
+              <span>–</span>
+              <kbd className="keycap">4</kbd>
+              {revealed && (
+                <>
+                  <span className="mx-0.5" aria-hidden="true">·</span>
+                  <kbd className="keycap">Space</kbd>
+                  <span>Good</span>
+                </>
+              )}
             </div>
           </div>
-        </div>
-      )}
-    </section>
+
+          {/* Tactile Letterpress Choice Tiles */}
+          <div className="mt-6 space-y-2.5">
+            {q.options.map((opt, optIdx) => {
+              const isChosen = selectedOption === opt.letter;
+              const isAnswer = opt.letter === q.answer;
+              let optionClasses =
+                'border-hairline bg-inset/60 text-ink hover:border-brand/45 hover:bg-card hover:shadow-paper';
+              let keycapClasses = 'border-edge bg-card text-ink-secondary';
+
+              if (revealed) {
+                if (isAnswer) {
+                  optionClasses =
+                    'border-olive bg-olive-soft text-ink font-medium shadow-sm';
+                  keycapClasses = 'border-olive bg-olive text-white';
+                } else if (isChosen) {
+                  optionClasses = 'border-brand/60 bg-crimson-soft text-ink';
+                  keycapClasses = 'border-brand bg-brand text-white';
+                } else {
+                  optionClasses = 'border-hairline bg-inset/40 text-ink-muted opacity-75';
+                }
+              }
+
+              return (
+                <button
+                  key={opt.letter}
+                  type="button"
+                  data-testid={`quiz-option-${opt.letter}`}
+                  disabled={revealed}
+                  onClick={() => setSelectedOption(opt.letter)}
+                  className={`group flex w-full items-start gap-3.5 rounded-2xl border px-4 py-3.5 text-left text-sm transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${optionClasses}`}
+                >
+                  <span
+                    className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-semibold transition-colors ${keycapClasses}`}
+                  >
+                    {opt.letter}
+                  </span>
+                  <span className="flex-1 leading-relaxed">{opt.text}</span>
+                  {!revealed && (
+                    <span className="mt-0.5 hidden font-mono text-[11px] text-ink-muted opacity-60 group-hover:opacity-100 sm:inline">
+                      {optIdx + 1}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Smooth Reveal & FSRS Rating Chips */}
+          {revealed && (
+            <div
+              aria-live="polite"
+              className="animate-card-reveal mt-6 rounded-2xl border border-hairline bg-inset p-5 text-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p
+                  className={`inline-flex items-center gap-2 font-serif text-base font-medium ${
+                    isCorrect ? 'text-olive-text' : 'text-crimson-text'
+                  }`}
+                >
+                  <span
+                    className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-xs font-bold text-white ${
+                      isCorrect ? 'bg-olive' : 'bg-brand'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {isCorrect ? '✓' : '!'}
+                  </span>
+                  {isCorrect ? 'Correct Recall' : `Correct Answer: ${q.answer}`}
+                </p>
+                {onAskTutor && (
+                  <button
+                    type="button"
+                    onClick={() => onAskTutor(`Explain this question: ${q.question}`)}
+                    className="text-xs font-semibold text-crimson-text hover:underline"
+                  >
+                    Ask Study Companion →
+                  </button>
+                )}
+              </div>
+
+              {q.explanation && (
+                <p className="mt-2.5 leading-relaxed text-ink-secondary">{q.explanation}</p>
+              )}
+              {q.ref && (
+                <p className="mt-2 font-mono text-[11px] text-ink-muted">Lesson ref · {q.ref}</p>
+              )}
+
+              {bibleRefs.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                    Scripture
+                  </span>
+                  {bibleRefs.map((ref) => (
+                    <button
+                      key={ref}
+                      type="button"
+                      onClick={() => onOpenBibleRef?.(ref)}
+                      className="rounded-full border border-brass/35 bg-brass-soft px-2.5 py-0.5 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white"
+                    >
+                      {ref}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-5 border-t border-hairline pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-ink-secondary">
+                    Rate recall to schedule next FSRS interval
+                  </p>
+                  <span className="hidden items-center gap-1.5 text-[11px] text-ink-muted sm:inline-flex">
+                    Keys <kbd className="keycap">1</kbd>–<kbd className="keycap">4</kbd> or{' '}
+                    <kbd className="keycap">Space</kbd>
+                  </span>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {FSRS_GRADES.map((g) => {
+                    const preview = gradePreviews[g.grade];
+                    return (
+                      <button
+                        key={g.grade}
+                        type="button"
+                        data-testid={`fsrs-grade-${g.grade}`}
+                        disabled={grading}
+                        onClick={() => void handleGrade(g.grade)}
+                        className={`flex flex-col items-center justify-center rounded-2xl border px-3 py-2.5 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-inset disabled:opacity-45 ${g.chipClass}`}
+                      >
+                        <span className="flex items-center gap-1.5 text-xs font-bold">
+                          <span
+                            className={`inline-flex h-4 w-4 items-center justify-center rounded font-mono text-[10px] ${g.badgeClass}`}
+                          >
+                            {g.keyHint}
+                          </span>
+                          <span>{g.label}</span>
+                        </span>
+                        {preview && (
+                          <span className="mt-1 font-mono text-[11px] font-semibold opacity-90">
+                            {formatInterval(preview.interval_days)}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }

@@ -239,58 +239,70 @@ export default function TutorDrawer({
   function renderAnswerBody(turn: TutorTurn) {
     const segments = parseAnswerSegments(turn.text, turn.citations ?? []);
     return (
-      <div className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
-        {segments.map((seg, idx) => {
-          if (seg.kind === 'text') {
-            return <span key={idx}>{seg.text}</span>;
-          }
-          if (seg.kind === 'lesson-citation') {
-            const c: LessonCitation = seg.citation;
+      <div className="space-y-3">
+        <div className="whitespace-pre-wrap text-[14.5px] leading-[1.72] text-ink">
+          {segments.map((seg, idx) => {
+            if (seg.kind === 'text') {
+              return <span key={idx}>{seg.text}</span>;
+            }
+            if (seg.kind === 'lesson-citation') {
+              const c: LessonCitation = seg.citation;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  data-testid="tutor-lesson-citation"
+                  onClick={() =>
+                    onJumpToTimestamp({
+                      deckId: c.deckId,
+                      lessonId: c.lessonId,
+                      lessonNumber: c.lessonNumber,
+                      lessonTitle: c.lessonTitle,
+                      timestampStart: c.timestampStart,
+                      label: c.label,
+                    })
+                  }
+                  title={`Jump to ${c.lessonTitle} at ${c.timestampLabel}`}
+                  className="mx-0.5 inline-flex items-center rounded-full border border-brand/30 bg-crimson-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
+                >
+                  {c.label}
+                </button>
+              );
+            }
+            const s: ScriptureCitation = seg.citation;
             return (
               <button
                 key={idx}
                 type="button"
-                data-testid="tutor-lesson-citation"
-                onClick={() =>
-                  onJumpToTimestamp({
-                    deckId: c.deckId,
-                    lessonId: c.lessonId,
-                    lessonNumber: c.lessonNumber,
-                    lessonTitle: c.lessonTitle,
-                    timestampStart: c.timestampStart,
-                    label: c.label,
-                  })
+                data-testid="tutor-scripture-citation"
+                onClick={() => {
+                  setSelectedScripture(s);
+                  onOpenBibleRef?.(s.reference);
+                }}
+                title={
+                  s.cachedText
+                    ? `View cached ${s.reference} (${s.translation})`
+                    : `Open ${s.reference} in Scripture Reading Sheet`
                 }
-                title={`Jump to ${c.lessonTitle} at ${c.timestampLabel}`}
-                className="mx-0.5 inline-flex items-center rounded-md bg-brand/10 px-1.5 py-0.5 text-xs font-semibold text-brand hover:bg-brand hover:text-white transition-colors"
+                className="mx-0.5 inline-flex items-center rounded-full border border-brass/40 bg-brass-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white"
               >
-                {c.label}
+                {s.label}
               </button>
             );
-          }
-          const s: ScriptureCitation = seg.citation;
-          return (
-            <button
-              key={idx}
-              type="button"
-              data-testid="tutor-scripture-citation"
-              onClick={() => {
-                setSelectedScripture(s);
-                onOpenBibleRef?.(s.reference);
-              }}
-              title={
-                s.cachedText
-                  ? `View cached ${s.reference} (${s.translation})`
-                  : `Open ${s.reference} in Bible Drawer`
-              }
-              className="mx-0.5 inline-flex items-center rounded-md bg-indigo-50 px-1.5 py-0.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-700 hover:text-white transition-colors"
-            >
-              {s.label}
-            </button>
-          );
-        })}
+          })}
+        </div>
+
+        {/* Subtle editorial streaming shimmer */}
         {turn.streaming && (
-          <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-brand align-middle" />
+          <div className="space-y-2 pt-1" aria-label="Streaming response">
+            <div className="companion-shimmer h-1.5 w-full rounded-full" />
+            {!turn.text && (
+              <div className="space-y-2">
+                <div className="companion-shimmer h-3 w-5/6 rounded-full opacity-70" />
+                <div className="companion-shimmer h-3 w-2/3 rounded-full opacity-50" />
+              </div>
+            )}
+          </div>
         )}
       </div>
     );
@@ -298,126 +310,148 @@ export default function TutorDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-[#14100D]/50 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Citation-Locked AI Study Tutor"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <aside className="flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
-        {/* Header */}
-        <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900">AI Study Tutor</h2>
-            <div className="mt-1 flex items-center gap-2 text-xs">
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
-                  isOnline
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-amber-50 text-amber-800'
-                }`}
-              >
+      <aside className="animate-sheet-in flex h-full w-full max-w-lg flex-col border-l border-hairline bg-card shadow-paper-lg">
+        {/* Serene Margin Sheet Header */}
+        <header className="relative border-b border-hairline px-6 pb-4 pt-5">
+          <span
+            className="pointer-events-none absolute left-6 top-0 h-4 w-3 rounded-b-sm bg-brand"
+            aria-hidden="true"
+          />
+          <div className="flex items-start justify-between gap-3 pt-1">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-crimson-text">
+                Margin Notes · Citation-Locked
+              </p>
+              <h2 className="mt-0.5 font-serif text-2xl font-medium tracking-tight text-ink">
+                Study Companion
+              </h2>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    isOnline ? 'bg-emerald-500' : 'bg-amber-500'
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium ${
+                    isOnline
+                      ? 'border-olive/30 bg-olive-soft text-olive-text'
+                      : 'border-brass/35 bg-brass-soft text-brass-text'
                   }`}
-                />
-                {isOnline
-                  ? 'Online · Hybrid Vector + BM25'
-                  : 'Offline · Local Rust/WASM BM25'}
-              </span>
-              <span className="text-slate-600">Citation-locked</span>
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${isOnline ? 'bg-olive' : 'bg-brass'}`}
+                  />
+                  {isOnline
+                    ? 'Online · Hybrid Vector + BM25'
+                    : 'Offline · Local Rust/WASM BM25'}
+                </span>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Study Tutor"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink"
+            >
+              ✕
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Study Tutor"
-            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-800"
-          >
-            ✕
-          </button>
         </header>
 
         {/* Optional deck scope toggle */}
         {activeDeckId && (
-          <div className="flex items-center justify-between border-b border-slate-100 bg-surface px-5 py-2 text-xs">
-            <span className="truncate text-slate-600">
-              Scope: {scopeToDeck ? activeDeckTitle || activeDeckId : 'All lessons & decks'}
+          <div className="flex items-center justify-between border-b border-hairline bg-inset/80 px-6 py-2.5 text-xs">
+            <span className="truncate text-ink-secondary">
+              Scope:{' '}
+              <strong className="font-medium text-ink">
+                {scopeToDeck ? activeDeckTitle || activeDeckId : 'All lessons & decks'}
+              </strong>
             </span>
             <button
               type="button"
               onClick={() => setScopeToDeck((s) => !s)}
-              className="ml-3 shrink-0 font-semibold text-brand hover:underline"
+              className="ml-3 shrink-0 font-semibold text-crimson-text hover:underline"
             >
               {scopeToDeck ? 'Search all lessons' : 'Only current deck'}
             </button>
           </div>
         )}
 
-        {/* Grounded scripture inspector (never fabricates verse text) */}
+        {/* Grounded scripture folio insert */}
         {selectedScripture && (
-          <div className="border-b border-indigo-100 bg-indigo-50/70 px-5 py-3 text-xs text-slate-800">
+          <div className="border-b border-brass/30 bg-brass-soft/60 px-6 py-3.5 text-xs text-ink">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-indigo-900">
+              <span className="font-serif text-sm font-medium text-brass-text">
                 {selectedScripture.reference}
                 {selectedScripture.translation ? ` (${selectedScripture.translation})` : ''}
               </span>
               <button
                 type="button"
                 onClick={() => setSelectedScripture(null)}
-                className="text-indigo-700 hover:underline"
+                className="font-semibold text-brass-text hover:underline"
               >
                 Dismiss
               </button>
             </div>
             {selectedScripture.cachedText ? (
               <>
-                <p className="mt-1.5 leading-relaxed text-slate-800">
+                <p className="mt-1.5 font-serif text-sm italic leading-relaxed text-ink">
                   “{selectedScripture.cachedText}”
                 </p>
                 {selectedScripture.copyright && (
-                  <p className="mt-1 text-[11px] text-slate-600">
+                  <p className="mt-1 text-[11px] text-ink-muted">
                     {selectedScripture.copyright}
                   </p>
                 )}
               </>
             ) : (
-              <p className="mt-1 text-slate-600">
+              <p className="mt-1 leading-relaxed text-ink-secondary">
                 Cited directly in the retrieved lesson. Verbatim passage text is not in the local
-                Bible cache, so the tutor does not quote it from memory.
+                Bible cache, so the companion does not quote it from memory.
               </p>
             )}
           </div>
         )}
 
-        {/* Message thread */}
-        <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        {/* Editorial Margin Thread */}
+        <div ref={scrollRef} className="editorial-scroll flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {turns.length === 0 ? (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-slate-200 bg-surface p-4 text-sm text-slate-700">
-                <p className="font-semibold text-slate-900">
-                  Grounded strictly in your CCI lessons & cached Scripture
+            <div className="space-y-5">
+              <blockquote className="rounded-r-2xl border-l-[3px] border-l-brand bg-inset px-5 py-4">
+                <p className="font-serif text-base font-medium text-ink">
+                  Grounded strictly in your CCI lessons &amp; cached Scripture
                 </p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                  Every substantive claim carries clickable{' '}
-                  <span className="font-semibold text-brand">[Lesson X · MM:SS]</span> timestamp
-                  links and <span className="font-semibold text-indigo-700">[Book Ch:V]</span>{' '}
-                  references. If you go offline, answers switch automatically to local Rust/WASM
-                  BM25 excerpts.
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
+                  Every substantive answer links directly to{' '}
+                  <span className="rounded-full bg-crimson-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-crimson-text">
+                    [Lesson X · MM:SS]
+                  </span>{' '}
+                  timestamps and{' '}
+                  <span className="rounded-full bg-brass-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brass-text">
+                    [Book Ch:V]
+                  </span>{' '}
+                  passages. Offline queries seamlessly run on local Rust/WASM BM25.
                 </p>
-              </div>
-              <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Try asking
+              </blockquote>
+
+              <div className="space-y-2.5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
+                  Suggested Inquiries
                 </p>
                 {STARTER_PROMPTS.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
                     onClick={() => void submitQuestion(prompt)}
-                    className="block w-full rounded-lg border border-slate-200 px-3 py-2 text-left text-xs text-slate-700 hover:border-brand/40 hover:bg-brand/5"
+                    className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-hairline bg-inset/70 px-4 py-3 text-left text-xs leading-relaxed text-ink-secondary transition-all hover:border-brand/40 hover:bg-card hover:text-ink hover:shadow-paper"
                   >
-                    {prompt}
+                    <span>{prompt}</span>
+                    <span className="shrink-0 font-mono text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-crimson-text">
+                      →
+                    </span>
                   </button>
                 ))}
               </div>
@@ -429,31 +463,31 @@ export default function TutorDrawer({
                 className={turn.role === 'user' ? 'flex justify-end' : 'space-y-2'}
               >
                 {turn.role === 'user' ? (
-                  <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-brand px-4 py-2.5 text-sm text-white">
+                  <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-ink px-4 py-2.5 text-sm leading-relaxed text-canvas shadow-paper">
                     {turn.text}
                   </div>
                 ) : (
-                  <div className="rounded-2xl rounded-bl-sm border border-slate-200 bg-surface p-4">
-                    <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-600">
+                  <article className="animate-card-reveal rounded-r-2xl border border-hairline border-l-[3px] border-l-brand bg-inset/80 p-5 shadow-paper">
+                    <div className="mb-2.5 flex flex-wrap items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
                       <span>
                         {turn.mode === 'offline-wasm-bm25'
                           ? 'Offline Rust/WASM BM25'
                           : 'Hybrid Vector + BM25'}
                       </span>
                       {turn.grounded === false && (
-                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">
+                        <span className="rounded-full bg-brass-soft px-2 py-0.5 text-brass-text">
                           Not covered in transcripts
                         </span>
                       )}
                       {turn.ungroundedQuotesBlocked ? (
-                        <span className="rounded bg-rose-100 px-1.5 py-0.5 text-rose-800">
+                        <span className="rounded-full bg-crimson-soft px-2 py-0.5 text-crimson-text">
                           {turn.ungroundedQuotesBlocked} ungrounded quote blocked
                         </span>
                       ) : null}
                     </div>
 
                     {turn.error ? (
-                      <p className="text-sm text-red-700">{turn.error}</p>
+                      <p className="text-sm text-crimson-text">{turn.error}</p>
                     ) : (
                       renderAnswerBody(turn)
                     )}
@@ -462,11 +496,11 @@ export default function TutorDrawer({
                     {turn.grounded === false &&
                       turn.suggestedLessons &&
                       turn.suggestedLessons.length > 0 && (
-                        <div className="mt-3 border-t border-slate-200 pt-2.5">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                        <div className="mt-4 border-t border-hairline pt-3">
+                          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
                             Closest related lessons
                           </p>
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          <div className="mt-2 flex flex-wrap gap-1.5">
                             {turn.suggestedLessons.map((lesson) => (
                               <button
                                 key={`${lesson.deckId}:${lesson.lessonNumber}`}
@@ -481,9 +515,12 @@ export default function TutorDrawer({
                                     label: lesson.citation,
                                   })
                                 }
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-brand hover:text-brand"
+                                className="rounded-full border border-edge bg-card px-3 py-1 text-xs font-medium text-ink-secondary transition-colors hover:border-brand hover:text-crimson-text"
                               >
-                                {lesson.lessonTitle} · {formatTimestamp(lesson.timestampStart)}
+                                {lesson.lessonTitle} ·{' '}
+                                <span className="font-mono">
+                                  {formatTimestamp(lesson.timestampStart)}
+                                </span>
                               </button>
                             ))}
                           </div>
@@ -492,38 +529,38 @@ export default function TutorDrawer({
 
                     {/* "Quiz me on this" FSRS follow-up buttons */}
                     {!turn.streaming && turn.quizDecks && turn.quizDecks.length > 0 && (
-                      <div className="mt-3 border-t border-slate-200 pt-2.5">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-                          Practice with FSRS spaced repetition
+                      <div className="mt-4 border-t border-hairline pt-3">
+                        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
+                          Practice with FSRS flashcards
                         </p>
-                        <div className="mt-1.5 flex flex-wrap gap-2">
+                        <div className="mt-2 flex flex-wrap gap-2">
                           {turn.quizDecks.map((deck) => (
                             <button
                               key={deck.deckId}
                               type="button"
                               onClick={() => onStartQuiz(deck)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-brand-dark transition-colors"
+                              className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
                             >
                               <span>Quiz me on this:</span>
-                              <span className="max-w-[180px] truncate">{deck.lessonTitle}</span>
+                              <span className="max-w-[170px] truncate">{deck.lessonTitle}</span>
                             </button>
                           ))}
                         </div>
                       </div>
                     )}
-                  </div>
+                  </article>
                 )}
               </div>
             ))
           )}
         </div>
 
-        {/* Input bar */}
+        {/* Serene Composer Bar */}
         <form
           onSubmit={handleFormSubmit}
-          className="border-t border-slate-200 bg-white px-4 py-3"
+          className="border-t border-hairline bg-inset/70 px-5 py-4"
         >
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <input
               ref={inputRef}
               type="text"
@@ -536,13 +573,13 @@ export default function TutorDrawer({
                   : 'Search offline transcripts (Rust/WASM BM25)…'
               }
               disabled={isStreaming}
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-600 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+              className="flex-1 rounded-full border border-edge bg-card px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
             />
             {isStreaming ? (
               <button
                 type="button"
                 onClick={() => abortRef.current?.abort()}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                className="rounded-full border border-edge bg-card px-4 py-2.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
               >
                 Stop
               </button>
@@ -551,7 +588,7 @@ export default function TutorDrawer({
                 type="submit"
                 data-testid="tutor-submit"
                 disabled={!input.trim()}
-                className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
+                className="rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark disabled:opacity-40"
               >
                 Ask
               </button>

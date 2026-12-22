@@ -56,7 +56,7 @@ export default function BiblePassageDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex justify-end bg-slate-900/45 backdrop-blur-[1px]"
+      className="fixed inset-0 z-[60] flex justify-end bg-[#14100D]/55 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="bible-drawer-title"
@@ -65,29 +65,44 @@ export default function BiblePassageDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <aside className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
-        <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
-              Scripture Drawer
-            </p>
-            <h2 id="bible-drawer-title" className="text-lg font-bold text-slate-900">
-              {reference}
-            </h2>
+      <aside className="animate-sheet-in flex h-full w-full max-w-md flex-col border-l border-hairline bg-card shadow-paper-lg">
+        {/* Fine-print Folio Header */}
+        <header className="relative border-b border-hairline px-6 pb-5 pt-6">
+          <span
+            className="pointer-events-none absolute left-6 top-0 h-5 w-3.5 rounded-b-sm bg-brass"
+            aria-hidden="true"
+          />
+          <div className="flex items-start justify-between gap-3 pt-1">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-brass-text">
+                Scripture Reading Sheet
+              </p>
+              <h2
+                id="bible-drawer-title"
+                className="mt-1 font-serif text-2xl font-medium tracking-tight text-ink"
+              >
+                {reference}
+              </h2>
+            </div>
+            <button
+              ref={closeBtnRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close Bible passage drawer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              ✕
+            </button>
           </div>
-          <button
-            ref={closeBtnRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close Bible passage drawer"
-            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-          >
-            ✕
-          </button>
         </header>
 
-        <div className="flex items-center justify-between border-b border-slate-100 bg-surface px-5 py-2.5">
-          <div className="flex items-center gap-1.5" role="group" aria-label="Bible translation">
+        {/* Translation Segmented Bar */}
+        <div className="flex items-center justify-between border-b border-hairline bg-inset/80 px-6 py-3">
+          <div
+            className="inline-flex items-center gap-1 rounded-full border border-hairline bg-card p-0.5"
+            role="group"
+            aria-label="Bible translation"
+          >
             {TRANSLATIONS.map((t) => {
               const active = t === translation;
               return (
@@ -96,10 +111,10 @@ export default function BiblePassageDrawer({
                   type="button"
                   onClick={() => setTranslation(t)}
                   aria-pressed={active}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                  className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold transition-colors ${
                     active
-                      ? 'bg-indigo-700 text-white'
-                      : 'border border-slate-300 bg-white text-slate-700 hover:border-indigo-400'
+                      ? 'bg-ink text-canvas shadow-sm'
+                      : 'text-ink-secondary hover:text-ink'
                   }`}
                 >
                   {t}
@@ -108,7 +123,7 @@ export default function BiblePassageDrawer({
             })}
           </div>
           {result && (
-            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-800">
+            <span className="rounded-full border border-hairline bg-card px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
               {result.source === 'cache'
                 ? result.translation === 'ESV'
                   ? 'Session cache'
@@ -120,31 +135,42 @@ export default function BiblePassageDrawer({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-5">
+        {/* Fine-Print Bible Page Body */}
+        <div className="editorial-scroll flex-1 overflow-y-auto px-6 py-7 sm:px-8">
           {loading ? (
-            <div className="space-y-3" aria-busy="true">
-              <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200" />
-              <div className="h-4 w-full animate-pulse rounded bg-slate-200" />
-              <div className="h-4 w-5/6 animate-pulse rounded bg-slate-200" />
+            <div className="space-y-3.5" aria-busy="true">
+              <div className="h-4 w-1/3 animate-pulse rounded bg-subtle" />
+              <div className="h-4 w-full animate-pulse rounded bg-subtle" />
+              <div className="h-4 w-11/12 animate-pulse rounded bg-subtle" />
+              <div className="h-4 w-4/5 animate-pulse rounded bg-subtle" />
             </div>
           ) : result?.text ? (
-            <article className="space-y-4">
-              <blockquote className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4 text-sm leading-relaxed text-slate-900">
+            <article className="space-y-6">
+              {/* Ornamental top rule */}
+              <div className="flex items-center gap-3 text-brass-text" aria-hidden="true">
+                <span className="h-px flex-1 bg-hairline" />
+                <span className="font-serif text-xs italic">§ {translation}</span>
+                <span className="h-px flex-1 bg-hairline" />
+              </div>
+
+              <blockquote className="font-serif text-[19px] leading-[1.8] tracking-[0.005em] text-ink">
                 {result.text}
               </blockquote>
-              {result.copyright && (
-                <p className="text-xs text-slate-600">{result.copyright}</p>
-              )}
-              {result.translation === 'ESV' && (
-                <p className="text-xs text-slate-600">
-                  ESV text is kept in session memory only per Crossway licensing terms.
-                </p>
-              )}
+
+              {/* Colophon */}
+              <div className="space-y-1.5 border-t border-hairline pt-4 text-xs leading-relaxed text-ink-muted">
+                {result.copyright && <p>{result.copyright}</p>}
+                {result.translation === 'ESV' && (
+                  <p>ESV text is kept in session memory only per Crossway licensing terms.</p>
+                )}
+              </div>
             </article>
           ) : (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-              <p className="font-semibold">Passage preview unavailable</p>
-              <p className="mt-1 text-xs leading-relaxed text-amber-900">
+            <div className="rounded-2xl border border-brass/35 bg-brass-soft p-5 text-sm text-ink">
+              <p className="font-serif text-base font-medium text-brass-text">
+                Passage preview unavailable
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
                 {result?.error ||
                   'Connect online to load this passage, or switch to a cached translation.'}
               </p>
@@ -152,7 +178,8 @@ export default function BiblePassageDrawer({
           )}
         </div>
 
-        <footer className="flex items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
+        {/* Sheet Footer */}
+        <footer className="flex items-center justify-between gap-2.5 border-t border-hairline bg-inset/60 px-6 py-4">
           {onAskTutor && (
             <button
               type="button"
@@ -160,15 +187,15 @@ export default function BiblePassageDrawer({
                 onAskTutor(`How do our lessons teach ${reference}?`);
                 onClose();
               }}
-              className="rounded-lg bg-brand px-3.5 py-2 text-xs font-semibold text-white hover:bg-brand-dark"
+              className="rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
             >
-              Ask AI Tutor about {reference}
+              Ask Companion about {reference}
             </button>
           )}
           <button
             type="button"
             onClick={onClose}
-            className="ml-auto rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            className="ml-auto rounded-full border border-edge bg-card px-4 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
           >
             Done
           </button>

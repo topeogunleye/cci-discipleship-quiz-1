@@ -15,7 +15,50 @@ export interface TodayReviewViewProps {
   onBrowseDecks: () => void;
   onOpenTutor: () => void;
   onOpenCohort: () => void;
+  onOpenBibleRef?: (reference: string) => void;
 }
+
+const DAILY_SCRIPTURE_FOCUS: Array<{
+  reference: string;
+  theme: string;
+  prompt: string;
+}> = [
+  {
+    reference: '2 Timothy 2:15',
+    theme: 'Rightly Dividing the Word',
+    prompt: 'Give diligence to present thyself approved unto God, handling aright the word of truth.',
+  },
+  {
+    reference: 'Colossians 3:16',
+    theme: 'Dwelling Richly in Scripture',
+    prompt: 'Let the word of Christ dwell in you richly; in all wisdom teaching and admonishing one another.',
+  },
+  {
+    reference: 'Psalm 119:105',
+    theme: 'Lamp Unto Our Feet',
+    prompt: 'Thy word is a lamp unto my feet, and light unto my path.',
+  },
+  {
+    reference: 'Romans 12:2',
+    theme: 'Renewing the Mind',
+    prompt: 'Be ye transformed by the renewing of your mind, that ye may prove what is the good and acceptable will of God.',
+  },
+  {
+    reference: 'Joshua 1:8',
+    theme: 'Day & Night Meditation',
+    prompt: 'This book of the law shall not depart out of thy mouth, but thou shalt meditate thereon day and night.',
+  },
+  {
+    reference: 'Hebrews 4:12',
+    theme: 'Living & Active Word',
+    prompt: 'For the word of God is living, and active, and sharper than any two-edged sword.',
+  },
+  {
+    reference: 'John 8:31-32',
+    theme: 'Abiding in Truth',
+    prompt: 'If ye abide in my word, then are ye truly my disciples; and ye shall know the truth.',
+  },
+];
 
 function getLast7Days(todayIso: string): Array<{ iso: string; label: string }> {
   const base = new Date(`${todayIso}T12:00:00Z`);
@@ -29,6 +72,21 @@ function getLast7Days(todayIso: string): Array<{ iso: string; label: string }> {
   return days;
 }
 
+function formatEditorialDate(): string {
+  return new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
+function getEditorialSalutation(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Morning Study';
+  if (hour < 17) return 'Afternoon Study';
+  return 'Evening Study';
+}
+
 export default function TodayReviewView({
   decks,
   eventLog,
@@ -37,9 +95,17 @@ export default function TodayReviewView({
   onBrowseDecks,
   onOpenTutor,
   onOpenCohort,
+  onOpenBibleRef,
 }: TodayReviewViewProps) {
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const editorialDate = useMemo(() => formatEditorialDate(), []);
+  const salutation = useMemo(() => getEditorialSalutation(), []);
   const nowMs = Date.now();
+
+  const dailyFocus = useMemo(() => {
+    const dayIdx = new Date().getDay();
+    return DAILY_SCRIPTURE_FOCUS[dayIdx % DAILY_SCRIPTURE_FOCUS.length];
+  }, []);
 
   const summary = useMemo(() => {
     if (!wasmReady) {
@@ -117,6 +183,7 @@ export default function TodayReviewView({
       retrievabilitySamples > 0
         ? Math.round((totalRetrievability / retrievabilitySamples) * 100)
         : 100;
+    const dailyGoalPct = Math.min(100, Math.round((reviewedTodayCount / 10) * 100));
 
     return {
       overdueOrDueCount,
@@ -124,6 +191,7 @@ export default function TodayReviewView({
       reviewedTodayCount,
       totalDueToday,
       avgRetentionPct,
+      dailyGoalPct,
       recentReschedules: recentReschedules.slice(0, 6),
     };
   }, [summary.cards, todayIso, nowMs, wasmReady]);
@@ -160,77 +228,231 @@ export default function TodayReviewView({
   const streakDaySet = useMemo(() => new Set(summary.streak_days), [summary.streak_days]);
   const last7Days = useMemo(() => getLast7Days(todayIso), [todayIso]);
 
+  // Concentric SVG mastery & daily progress rings
+  const outerRadius = 54;
+  const outerCirc = 2 * Math.PI * outerRadius;
+  const outerDashOffset = outerCirc * (1 - metrics.avgRetentionPct / 100);
+
+  const innerRadius = 42;
+  const innerCirc = 2 * Math.PI * innerRadius;
+  const innerFillRatio = Math.max(0.06, metrics.dailyGoalPct / 100);
+  const innerDashOffset = innerCirc * (1 - innerFillRatio);
+
   return (
-    <div className="space-y-6" data-testid="today-review-view">
-      {/* Hero adaptive queue & streak banner */}
+    <div className="space-y-8" data-testid="today-review-view">
+      {/* Asymmetric Editorial Broadsheet Bento */}
       <section
         aria-label="Today's adaptive FSRS summary"
-        className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+        className="grid gap-6 lg:grid-cols-12"
       >
-        <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="max-w-xl">
-            <p className="text-xs font-semibold uppercase tracking-wider text-brand">
-              Today&apos;s Adaptive Review Queue
-            </p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-              {metrics.overdueOrDueCount > 0
-                ? `${metrics.overdueOrDueCount} due for FSRS recall + ${Math.max(0, 10 - metrics.reviewedTodayCount)} new`
-                : `${metrics.totalDueToday} cards ready for today`}
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Powered by Rust/WASM FSRS spaced repetition. Every rating schedules your next
-              review offline in IndexedDB and merges cleanly across devices.
-            </p>
+        {/* Left Broadsheet Hero + Tactile Layered Index Deck Stack (8 cols) */}
+        <div className="index-card-surface relative overflow-hidden rounded-3xl p-6 sm:p-8 lg:col-span-8">
+          {/* Subtle top crimson bookmark ribbon accent */}
+          <span
+            className="pointer-events-none absolute right-8 top-0 h-7 w-5 rounded-b-sm bg-brand shadow-seal"
+            aria-hidden="true"
+          />
 
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              {primaryDeck && (
-                <button
-                  type="button"
-                  data-testid="start-adaptive-review-btn"
-                  onClick={() => onStartDeckReview(primaryDeck)}
-                  className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-                >
-                  Start Adaptive Review
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onBrowseDecks}
-                className="rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+          <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
+            <span className="text-crimson-text">{salutation}</span>
+            <span aria-hidden="true">·</span>
+            <span>{editorialDate}</span>
+          </div>
+
+          <h1 className="mt-2.5 font-serif text-3xl font-medium tracking-tight text-ink sm:text-[42px] sm:leading-[1.1]">
+            Today&apos;s Study
+          </h1>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink-secondary">
+            {metrics.overdueOrDueCount > 0 ? (
+              <>
+                <strong className="font-semibold text-ink">
+                  {metrics.overdueOrDueCount} cards due for FSRS recall
+                </strong>{' '}
+                alongside {Math.max(0, 10 - metrics.reviewedTodayCount)} fresh cards. Every
+                rating reschedules locally in Rust/WASM and syncs seamlessly across devices.
+              </>
+            ) : (
+              <>
+                <strong className="font-semibold text-ink">
+                  {metrics.totalDueToday} cards curated
+                </strong>{' '}
+                for today&apos;s unhurried review. Powered by offline-first Rust/WASM FSRS
+                spaced repetition.
+              </>
+            )}
+          </p>
+
+          {/* Tactile Layered "Start Adaptive Session" Deck Stack */}
+          {primaryDeck && (
+            <div className="relative mt-7 pb-3 pt-1">
+              {/* Back layer card 2 */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-4 bottom-0 top-4 rounded-2xl border border-hairline bg-subtle/80 transition-transform duration-300"
+              />
+              {/* Back layer card 1 */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-2 bottom-1.5 top-2 rounded-2xl border border-hairline bg-inset shadow-sm"
+              />
+
+              {/* Front cotton index card */}
+              <div className="relative rounded-2xl border border-edge bg-card p-5 shadow-paper transition-transform duration-200 hover:-translate-y-0.5 sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-crimson-soft px-2.5 py-0.5 text-[11px] font-semibold text-crimson-text">
+                        <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
+                        Next Adaptive Stack
+                      </span>
+                      <span className="font-mono text-[11px] font-medium text-ink-muted">
+                        {primaryDeck.questions} index cards
+                      </span>
+                    </div>
+                    <h2 className="mt-2 font-serif text-xl font-medium leading-snug text-ink">
+                      {primaryDeck.title}
+                    </h2>
+                    <p className="mt-1 text-xs text-ink-muted">
+                      Keyboard-ready flashcards with FSRS intervals &amp; inline Scripture lookups
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="start-adaptive-review-btn"
+                    onClick={() => onStartDeckReview(primaryDeck)}
+                    className="inline-flex shrink-0 items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  >
+                    <span>Start Adaptive Session</span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                </div>
+
+                {/* Subtle ruled card footer */}
+                <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-hairline pt-3.5">
+                  <button
+                    type="button"
+                    onClick={onBrowseDecks}
+                    className="rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink"
+                  >
+                    Browse Decks &amp; Lessons
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenCohort}
+                    className="rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink"
+                  >
+                    Join Live Cohort
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenTutor}
+                    className="ml-auto text-xs font-semibold text-crimson-text hover:underline"
+                  >
+                    Ask Study Companion →
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Right Animated Circular Mastery & Streak Sanctuary Card (4 cols) */}
+        <aside
+          aria-label="Mastery and study streak"
+          className="index-card-surface flex flex-col justify-between rounded-3xl p-6 lg:col-span-4"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
+              Mastery &amp; Rhythm
+            </span>
+            <span className="rounded-full bg-brass-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brass-text">
+              Best {summary.longest_streak}d
+            </span>
+          </div>
+
+          {/* Animated Dual Concentric SVG Ring */}
+          <div className="my-4 flex items-center justify-center gap-5 sm:gap-6 lg:flex-col lg:gap-4">
+            <div className="relative flex h-32 w-32 shrink-0 items-center justify-center">
+              <svg
+                className="h-32 w-32 -rotate-90"
+                viewBox="0 0 128 128"
+                role="img"
+                aria-label={`Estimated retention ${metrics.avgRetentionPct} percent, daily goal ${metrics.dailyGoalPct} percent`}
               >
-                Browse Decks &amp; Lessons
-              </button>
-              <button
-                type="button"
-                onClick={onOpenCohort}
-                className="rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+                {/* Outer track (Mastery / Retention) */}
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={outerRadius}
+                  fill="none"
+                  stroke="var(--border-hairline)"
+                  strokeWidth="6"
+                />
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={outerRadius}
+                  fill="none"
+                  stroke="var(--olive-fill)"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  strokeDasharray={outerCirc}
+                  strokeDashoffset={outerDashOffset}
+                  className="transition-[stroke-dashoffset] duration-700 ease-out"
+                />
+                {/* Inner track (Daily streak rhythm in antique brass) */}
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={innerRadius}
+                  fill="none"
+                  stroke="var(--border-hairline)"
+                  strokeWidth="4.5"
+                />
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={innerRadius}
+                  fill="none"
+                  stroke="var(--brass-fill)"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  strokeDasharray={innerCirc}
+                  strokeDashoffset={innerDashOffset}
+                  className="transition-[stroke-dashoffset] duration-700 ease-out"
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="font-mono text-xl font-bold tracking-tight text-ink">
+                  {metrics.avgRetentionPct}%
+                </span>
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-olive-text">
+                  Retention
+                </span>
+              </div>
+            </div>
+
+            <div className="text-left lg:text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+                Current Streak
+              </p>
+              <p
+                data-testid="current-streak-value"
+                className="mt-0.5 font-serif text-3xl font-medium tracking-tight text-ink"
               >
-                Join Live Cohort
-              </button>
+                {summary.current_streak}{' '}
+                <span className="font-sans text-sm font-semibold text-brass-text">
+                  {summary.current_streak === 1 ? 'day' : 'days'}
+                </span>
+              </p>
             </div>
           </div>
 
-          {/* Streak widget */}
-          <div className="w-full rounded-2xl border border-slate-200 bg-surface p-4 sm:w-64">
-            <div className="flex items-baseline justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Study Streak
-              </span>
-              <span className="text-xs font-medium text-slate-600">
-                Best: {summary.longest_streak}d
-              </span>
-            </div>
-            <p
-              data-testid="current-streak-value"
-              className="mt-1 text-3xl font-extrabold text-brand"
-            >
-              {summary.current_streak}{' '}
-              <span className="text-sm font-semibold text-slate-700">
-                {summary.current_streak === 1 ? 'day' : 'days'}
-              </span>
-            </p>
+          {/* 7-day woven streak strip */}
+          <div className="border-t border-hairline pt-4">
             <div
-              className="mt-3 grid grid-cols-7 gap-1"
+              className="grid grid-cols-7 gap-1.5"
               aria-label="Past 7 days study streak"
             >
               {last7Days.map((day) => {
@@ -238,10 +460,10 @@ export default function TodayReviewView({
                 return (
                   <div key={day.iso} className="flex flex-col items-center gap-1">
                     <span
-                      className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold ${
+                      className={`flex h-7 w-7 items-center justify-center rounded-full font-mono text-[11px] font-semibold transition-colors ${
                         active
-                          ? 'bg-brand text-white'
-                          : 'border border-slate-300 bg-white text-slate-600'
+                          ? 'bg-brand text-white shadow-seal'
+                          : 'border border-hairline bg-inset text-ink-muted'
                       }`}
                       title={`${day.iso}${active ? ' — studied' : ''}`}
                     >
@@ -252,57 +474,117 @@ export default function TodayReviewView({
               })}
             </div>
           </div>
-        </div>
+        </aside>
+      </section>
 
-        {/* Stat tiles */}
-        <div className="mt-6 grid grid-cols-2 gap-3 border-t border-slate-100 pt-5 sm:grid-cols-4">
-          <div className="rounded-xl border border-slate-200 bg-surface p-3.5">
-            <p className="text-xs font-medium text-slate-600">Due Today</p>
-            <p data-testid="fsrs-due-count" className="mt-1 text-2xl font-bold text-slate-900">
-              {metrics.totalDueToday}
+      {/* Calm Scripture Focus Strip */}
+      <section
+        aria-label="Daily Scripture focus"
+        className="relative overflow-hidden rounded-2xl border border-hairline bg-card/85 px-6 py-5 shadow-paper"
+      >
+        <div
+          className="absolute inset-y-0 left-0 w-1 bg-brass"
+          aria-hidden="true"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-4 pl-2">
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brass-text">
+              Scripture Focus · {dailyFocus.theme}
+            </p>
+            <p className="mt-1.5 font-serif text-lg italic leading-relaxed text-ink">
+              “{dailyFocus.prompt}”
             </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-surface p-3.5">
-            <p className="text-xs font-medium text-slate-600">Reviewed Today</p>
-            <p
-              data-testid="fsrs-reviewed-today"
-              className="mt-1 text-2xl font-bold text-emerald-800"
+          {onOpenBibleRef ? (
+            <button
+              type="button"
+              onClick={() => onOpenBibleRef(dailyFocus.reference)}
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-brass/35 bg-brass-soft px-4 py-2 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white"
             >
-              {metrics.reviewedTodayCount}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-surface p-3.5">
-            <p className="text-xs font-medium text-slate-600">Scheduled Ahead</p>
-            <p
-              data-testid="fsrs-scheduled-ahead"
-              className="mt-1 text-2xl font-bold text-indigo-800"
-            >
-              {metrics.scheduledFutureCount}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-surface p-3.5">
-            <p className="text-xs font-medium text-slate-600">Est. Retention</p>
-            <p className="mt-1 text-2xl font-bold text-slate-900">{metrics.avgRetentionPct}%</p>
-          </div>
+              <span>Read {dailyFocus.reference}</span>
+              <span aria-hidden="true">↗</span>
+            </button>
+          ) : (
+            <span className="shrink-0 font-mono text-xs font-semibold text-brass-text">
+              {dailyFocus.reference}
+            </span>
+          )}
         </div>
       </section>
 
-      {/* Active FSRS Schedule Feed (shows reschedules immediately after reviews) */}
+      {/* Editorial Ledger Metrics Row */}
+      <section aria-label="Study metrics" className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="index-card-surface rounded-2xl p-4 sm:p-5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+            Due Today
+          </p>
+          <p
+            data-testid="fsrs-due-count"
+            className="mt-2 font-mono text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+          >
+            {metrics.totalDueToday}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">Adaptive daily queue</p>
+        </div>
+
+        <div className="index-card-surface rounded-2xl p-4 sm:p-5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+            Reviewed Today
+          </p>
+          <p
+            data-testid="fsrs-reviewed-today"
+            className="mt-2 font-mono text-2xl font-semibold tracking-tight text-olive-text sm:text-3xl"
+          >
+            {metrics.reviewedTodayCount}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">Logged to CRDT</p>
+        </div>
+
+        <div className="index-card-surface rounded-2xl p-4 sm:p-5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+            Scheduled Ahead
+          </p>
+          <p
+            data-testid="fsrs-scheduled-ahead"
+            className="mt-2 font-mono text-2xl font-semibold tracking-tight text-brass-text sm:text-3xl"
+          >
+            {metrics.scheduledFutureCount}
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">Spaced future reviews</p>
+        </div>
+
+        <div className="index-card-surface rounded-2xl p-4 sm:p-5">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+            Est. Retention
+          </p>
+          <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
+            {metrics.avgRetentionPct}%
+          </p>
+          <p className="mt-1 text-[11px] text-ink-muted">FSRS retrievability</p>
+        </div>
+      </section>
+
+      {/* Active FSRS Schedule Ledger (shows reschedules immediately after reviews) */}
       {metrics.recentReschedules.length > 0 && (
         <section
           aria-label="Recent FSRS schedules"
           data-testid="fsrs-schedule-list"
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+          className="index-card-surface rounded-3xl p-6"
         >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">
-              Adaptive FSRS Schedule (Synced CRDT State)
-            </h3>
-            <span className="text-xs font-medium text-slate-600">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline pb-3.5">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-olive-text">
+                Synced CRDT Memory
+              </p>
+              <h3 className="mt-0.5 font-serif text-lg font-medium text-ink">
+                Adaptive FSRS Schedule
+              </h3>
+            </div>
+            <span className="font-mono text-xs text-ink-muted">
               {metrics.scheduledFutureCount} scheduled · {metrics.overdueOrDueCount} due now
             </span>
           </div>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
             {metrics.recentReschedules.map((item) => {
               const daysUntil = Math.max(0, (item.dueAtMs - nowMs) / 86_400_000);
               const dueDate = new Date(item.dueAtMs).toLocaleDateString(undefined, {
@@ -312,18 +594,18 @@ export default function TodayReviewView({
               return (
                 <div
                   key={item.cardId}
-                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-surface px-3.5 py-2.5 text-xs"
+                  className="flex items-center justify-between rounded-xl border border-hairline bg-inset px-4 py-3 text-xs"
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-mono text-[11px] font-semibold text-slate-800">
+                    <p className="truncate font-mono text-[11px] font-semibold text-ink">
                       {item.cardId}
                     </p>
-                    <p className="text-slate-600">
-                      S={item.stability.toFixed(2)} · D={item.difficulty.toFixed(2)} · Grade{' '}
+                    <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                      S={item.stability.toFixed(2)} · D={item.difficulty.toFixed(2)} · G
                       {item.lastGrade}
                     </p>
                   </div>
-                  <span className="ml-3 shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 font-semibold text-emerald-900">
+                  <span className="ml-3 shrink-0 rounded-full bg-olive-soft px-2.5 py-1 font-mono text-[11px] font-semibold text-olive-text">
                     {daysUntil < 0.05 ? 'Due now' : `In ${daysUntil.toFixed(1)}d (${dueDate})`}
                   </span>
                 </div>
@@ -333,51 +615,65 @@ export default function TodayReviewView({
         </section>
       )}
 
-      {/* Priority Deck Queue */}
+      {/* Priority Study Decks — Physical Index Card Grid */}
       <section aria-label="Priority study decks">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-slate-900">Priority Study Decks</h3>
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
+              Curriculum Archive
+            </p>
+            <h3 className="mt-0.5 font-serif text-2xl font-medium text-ink">
+              Priority Study Decks
+            </h3>
+          </div>
           <button
             type="button"
-            onClick={onOpenTutor}
-            className="text-xs font-semibold text-brand hover:underline"
+            onClick={onBrowseDecks}
+            className="text-xs font-semibold text-crimson-text hover:underline"
           >
-            Need help? Ask AI Study Tutor →
+            View full library →
           </button>
         </div>
 
-        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {featuredDecks.map((deck) => {
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {featuredDecks.map((deck, idx) => {
             const prog = deckProgressMap.get(deck.id);
             const reviewedCount = prog ? prog.reviewed.size : 0;
             const dueCount = prog ? prog.due : Math.min(10, deck.questions);
-            const pct = Math.min(100, Math.round((reviewedCount / Math.max(1, deck.questions)) * 100));
+            const pct = Math.min(
+              100,
+              Math.round((reviewedCount / Math.max(1, deck.questions)) * 100),
+            );
 
             return (
               <article
                 key={deck.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
+                className="index-card-surface group flex flex-col justify-between rounded-2xl p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge hover:shadow-paper-lg"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-semibold text-brand">
+                    <span className="font-mono text-[11px] font-semibold text-ink-muted">
+                      NO. {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className="rounded-full bg-crimson-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-crimson-text">
                       {dueCount} due
                     </span>
-                    <span className="text-xs text-slate-600">{deck.questions} cards</span>
                   </div>
-                  <h4 className="mt-2.5 text-sm font-bold leading-snug text-slate-900">
+
+                  <h4 className="mt-3 font-serif text-lg font-medium leading-snug text-ink">
                     {deck.title}
                   </h4>
-                  <div className="mt-3">
-                    <div className="flex justify-between text-[11px] text-slate-600">
-                      <span>Reviewed</span>
+
+                  <div className="mt-4">
+                    <div className="flex justify-between font-mono text-[11px] text-ink-muted">
+                      <span>Mastery</span>
                       <span>
                         {reviewedCount}/{deck.questions} ({pct}%)
                       </span>
                     </div>
-                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
                       <div
-                        className="h-full rounded-full bg-brand transition-all duration-300"
+                        className="h-full rounded-full bg-olive transition-all duration-300"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -387,9 +683,12 @@ export default function TodayReviewView({
                 <button
                   type="button"
                   onClick={() => onStartDeckReview(deck)}
-                  className="mt-4 w-full rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-brand transition-colors"
+                  className="mt-5 flex w-full items-center justify-between rounded-xl border border-edge bg-inset px-4 py-2.5 text-xs font-semibold text-ink transition-colors group-hover:border-brand group-hover:bg-brand group-hover:text-white"
                 >
-                  Review Deck
+                  <span>Review Deck</span>
+                  <span className="font-mono text-[11px] opacity-80">
+                    {deck.questions} cards →
+                  </span>
                 </button>
               </article>
             );

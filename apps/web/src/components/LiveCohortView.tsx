@@ -30,7 +30,6 @@ function defaultCohortServerUrl(): string {
   if (typeof window !== 'undefined') {
     const saved = window.localStorage.getItem('discipleos-cohort-url');
     if (saved) return saved;
-    // Check URL search param `?cohortUrl=...` for flexible deployments & E2E
     const param = new URLSearchParams(window.location.search).get('cohortUrl');
     if (param) return param;
   }
@@ -66,6 +65,7 @@ export default function LiveCohortView({
   const [phase, setPhase] = useState<'lobby' | 'question' | 'reveal' | 'ended'>('lobby');
   const [paused, setPaused] = useState(false);
   const [players, setPlayers] = useState<PlayerView[]>([]);
+  const [rankDeltas, setRankDeltas] = useState<Record<string, number>>({});
   const [you, setYou] = useState<PlayerView | null>(null);
   const [questionIndex, setQuestionIndex] = useState<number | null>(null);
   const [question, setQuestion] = useState<QuestionView | null>(null);
@@ -85,6 +85,25 @@ export default function LiveCohortView({
   const [queueDepth, setQueueDepth] = useState(0);
 
   const clientRef = useRef<CohortClient | null>(null);
+  const prevRanksRef = useRef<Record<string, number>>({});
+
+  function updatePlayersWithRankDeltas(nextPlayers: PlayerView[]) {
+    const sorted = [...nextPlayers].sort(
+      (a, b) => b.score - a.score || a.display_name.localeCompare(b.display_name),
+    );
+    const prev = prevRanksRef.current;
+    const nextRanks: Record<string, number> = {};
+    const deltas: Record<string, number> = {};
+    sorted.forEach((p, i) => {
+      nextRanks[p.session_id] = i;
+      if (typeof prev[p.session_id] === 'number') {
+        deltas[p.session_id] = prev[p.session_id] - i; // positive means climbed up
+      }
+    });
+    prevRanksRef.current = nextRanks;
+    setRankDeltas(deltas);
+    setPlayers(nextPlayers);
+  }
 
   useEffect(() => {
     if (initialHostDeck) {
@@ -106,7 +125,7 @@ export default function LiveCohortView({
       setRemainingMs(Math.max(0, endsAtMs - Date.now()));
     };
     tick();
-    const id = window.setInterval(tick, 200);
+    const id = window.setInterval(tick, 120);
     return () => window.clearInterval(id);
   }, [phase, paused, endsAtMs]);
 
@@ -119,6 +138,8 @@ export default function LiveCohortView({
 
   function connectToRoom(code: string, name: string, hostToken?: string) {
     clientRef.current?.close();
+    prevRanksRef.current = {};
+    setRankDeltas({});
     setErrorMsg(null);
     setFlushStatus(null);
     setRevealData(null);
@@ -155,7 +176,7 @@ export default function LiveCohortView({
               break;
             case 'room_state':
               setPhase(msg.phase);
-              setPlayers(msg.players);
+              updatePlayersWithRankDeltas(msg.players);
               setPaused(msg.paused);
               setQuestionIndex(msg.question_index);
               setQuestion(msg.question);
@@ -180,7 +201,7 @@ export default function LiveCohortView({
               break;
             case 'reveal':
               setPhase('reveal');
-              setPlayers(msg.players);
+              updatePlayersWithRankDeltas(msg.players);
               setRevealData({
                 correctIndex: msg.correct_index,
                 deltas: msg.deltas,
@@ -191,11 +212,11 @@ export default function LiveCohortView({
               setPaused(msg.paused);
               break;
             case 'leaderboard':
-              setPlayers(msg.players);
+              updatePlayersWithRankDeltas(msg.players);
               break;
             case 'ended':
               setPhase('ended');
-              setPlayers(msg.players);
+              updatePlayersWithRankDeltas(msg.players);
               break;
             case 'aborted':
               setPhase('ended');
@@ -268,6 +289,8 @@ export default function LiveCohortView({
   function handleLeave() {
     clientRef.current?.close();
     clientRef.current = null;
+    prevRanksRef.current = {};
+    setRankDeltas({});
     setActiveCode(null);
     setStatus('idle');
     setPlayers([]);
@@ -309,7 +332,10 @@ export default function LiveCohortView({
   }
 
   const sortedPlayers = useMemo(
-    () => [...players].sort((a, b) => b.score - a.score || a.display_name.localeCompare(b.display_name)),
+    () =>
+      [...players].sort(
+        (a, b) => b.score - a.score || a.display_name.localeCompare(b.display_name),
+      ),
     [players],
   );
 
@@ -317,6 +343,15 @@ export default function LiveCohortView({
   useEffect(() => {
     if (phase !== 'question' || !question || selectedChoice !== null) return;
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT')
+      ) {
+        return;
+      }
       const idx = Number(e.key) - 1;
       if (idx >= 0 && idx < question.options.length) {
         handleSelectAnswer(idx);
@@ -328,24 +363,57 @@ export default function LiveCohortView({
 
   const revealRefs = revealData?.reference ? extractBibleReferences(revealData.reference) : [];
 
+  // Broadcast studio countdown arc math
+  const timerRatio = Math.max(0, Math.min(1, remainingMs / Math.max(1, totalMs)));
+  const timerRadius = 34;
+  const timerCirc = 2 * Math.PI * timerRadius;
+  const timerDashOffset = timerCirc * (1 - timerRatio);
+  const timerStroke =
+    timerRatio > 0.45 ? '#7BA173' : timerRatio > 0.2 ? '#D9B15F' : '#E23D5D';
+
+  const podiumPlayers = sortedPlayers.slice(0, 3);
+
   return (
     <div className="space-y-6" data-testid="live-cohort-view">
       {!activeCode ? (
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        /* Broadcast Studio Pre-Show Console */
+        <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#191512] p-6 text-[#F3EDE4] shadow-paper-lg sm:p-8">
+          {/* Ambient Studio Warm Crimson & Brass Glow */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full opacity-30 blur-3xl"
+            style={{
+              background: 'radial-gradient(circle, rgba(181,23,58,0.65) 0%, transparent 70%)',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 left-12 h-64 w-64 rounded-full opacity-25 blur-3xl"
+            style={{
+              background: 'radial-gradient(circle, rgba(200,162,88,0.55) 0%, transparent 70%)',
+            }}
+          />
+
+          <div className="relative flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-6">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-brand">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#E6C67D]">
+                <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
+                Broadcast Studio
+              </div>
+              <h2 className="mt-3 font-serif text-3xl font-medium tracking-tight text-[#F3EDE4] sm:text-4xl">
                 Live Cohort Rooms
-              </p>
-              <h2 className="mt-0.5 text-xl font-bold text-slate-900">
-                Synchronized Group Discipleship Quiz
               </h2>
-              <p className="mt-1 text-sm text-slate-600">
-                Host a live WebSocket room from any CCI study deck or join your small group with
-                a 6-character code.
+              <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-[#CBC1B6]">
+                Launch a synchronized WebSocket discipleship quiz from any CCI deck or enter your
+                group&apos;s 6-character studio code.
               </p>
             </div>
-            <div className="flex rounded-full bg-surface p-1" role="tablist" aria-label="Cohort mode">
+
+            <div
+              className="flex rounded-full border border-white/10 bg-black/35 p-1"
+              role="tablist"
+              aria-label="Cohort mode"
+            >
               <button
                 type="button"
                 role="tab"
@@ -353,7 +421,9 @@ export default function LiveCohortView({
                 data-testid="cohort-mode-join"
                 onClick={() => setMode('join')}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
-                  mode === 'join' ? 'bg-brand text-white shadow-sm' : 'text-slate-700 hover:text-slate-900'
+                  mode === 'join'
+                    ? 'bg-brand text-white shadow-seal'
+                    : 'text-[#CBC1B6] hover:text-white'
                 }`}
               >
                 Join Room
@@ -365,7 +435,9 @@ export default function LiveCohortView({
                 data-testid="cohort-mode-host"
                 onClick={() => setMode('host')}
                 className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
-                  mode === 'host' ? 'bg-brand text-white shadow-sm' : 'text-slate-700 hover:text-slate-900'
+                  mode === 'host'
+                    ? 'bg-brand text-white shadow-seal'
+                    : 'text-[#CBC1B6] hover:text-white'
                 }`}
               >
                 Host Room
@@ -376,15 +448,15 @@ export default function LiveCohortView({
           {errorMsg && (
             <div
               role="alert"
-              className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+              className="relative mt-5 rounded-2xl border border-brand/50 bg-brand/15 px-4 py-3 text-sm text-[#FFD2DA]"
             >
               {errorMsg}
             </div>
           )}
 
-          {/* Shared Server URL & Display Name */}
-          <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <label className="block text-xs font-semibold text-slate-700">
+          {/* Shared Studio Identity & Server Controls */}
+          <div className="relative mt-6 grid gap-4 sm:grid-cols-2">
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
               Your Display Name
               <input
                 type="text"
@@ -393,10 +465,10 @@ export default function LiveCohortView({
                 onChange={(e) => setDisplayName(e.target.value)}
                 maxLength={40}
                 required
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                className="mt-2 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 text-sm font-medium text-[#F3EDE4] placeholder:text-[#9F9387] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
               />
             </label>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
               Cohort Server URL
               <input
                 type="url"
@@ -404,38 +476,39 @@ export default function LiveCohortView({
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
                 placeholder="http://127.0.0.1:8080"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs text-slate-900 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                className="mt-2 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 font-mono text-xs text-[#F3EDE4] placeholder:text-[#9F9387] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
               />
             </label>
           </div>
 
           {mode === 'join' ? (
-            <form onSubmit={handleJoinSubmit} className="mt-5 space-y-4">
-              <label className="block text-xs font-semibold text-slate-700">
-                Room Code
+            <form onSubmit={handleJoinSubmit} className="relative mt-6 space-y-5">
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
+                6-Character Studio Join Code
                 <input
                   type="text"
                   data-testid="cohort-join-code"
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder="e.g. ABC123"
+                  placeholder="ABC123"
                   maxLength={12}
                   required
-                  className="mt-1 w-full max-w-xs rounded-xl border border-slate-300 px-4 py-2.5 font-mono text-lg font-bold uppercase tracking-widest text-slate-900 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                  className="mt-2 block w-full max-w-sm rounded-2xl border border-[#C8A258]/40 bg-black/40 px-5 py-3.5 font-mono text-2xl font-bold uppercase tracking-[0.28em] text-[#F3EDE4] placeholder:text-white/25 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                 />
               </label>
               <button
                 type="submit"
                 data-testid="cohort-join-submit"
-                className="rounded-full bg-brand px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark transition-colors"
+                className="inline-flex items-center gap-2 rounded-full bg-brand px-7 py-3 text-sm font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
               >
-                Join Live Cohort
+                <span>Enter Broadcast Studio</span>
+                <span aria-hidden="true">→</span>
               </button>
             </form>
           ) : (
-            <form onSubmit={handleCreateRoom} className="mt-5 space-y-4">
+            <form onSubmit={handleCreateRoom} className="relative mt-6 space-y-5">
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
                   Room Name
                   <input
                     type="text"
@@ -444,16 +517,16 @@ export default function LiveCohortView({
                     onChange={(e) => setRoomName(e.target.value)}
                     maxLength={80}
                     required
-                    className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                    className="mt-2 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 text-sm text-[#F3EDE4] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                   />
                 </label>
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
                   Study Deck
                   <select
                     data-testid="cohort-host-deck"
                     value={hostDeckId}
                     onChange={(e) => setHostDeckId(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                    className="mt-2 w-full rounded-xl border border-white/15 bg-[#231E1B] px-3.5 py-2.5 text-sm text-[#F3EDE4] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                   >
                     {decks.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -464,19 +537,20 @@ export default function LiveCohortView({
                 </label>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Questions ({questionCount})
+                <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
+                  Questions (<span className="font-mono text-[#E6C67D]">{questionCount}</span>)
                   <input
                     type="range"
                     min={1}
                     max={20}
                     value={questionCount}
                     onChange={(e) => setQuestionCount(Number(e.target.value))}
-                    className="mt-2 w-full accent-brand"
+                    className="mt-3 w-full accent-brand"
                   />
                 </label>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Seconds per question ({questionSeconds}s)
+                <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
+                  Seconds per question (
+                  <span className="font-mono text-[#E6C67D]">{questionSeconds}s</span>)
                   <input
                     type="range"
                     min={5}
@@ -484,7 +558,7 @@ export default function LiveCohortView({
                     step={5}
                     value={questionSeconds}
                     onChange={(e) => setQuestionSeconds(Number(e.target.value))}
-                    className="mt-2 w-full accent-brand"
+                    className="mt-3 w-full accent-brand"
                   />
                 </label>
               </div>
@@ -492,110 +566,120 @@ export default function LiveCohortView({
                 type="submit"
                 disabled={creating || !hostDeckId}
                 data-testid="cohort-host-submit"
-                className="rounded-full bg-brand px-6 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark disabled:opacity-50 transition-colors"
+                className="inline-flex items-center gap-2 rounded-full bg-brand px-7 py-3 text-sm font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark disabled:opacity-45"
               >
-                {creating ? 'Creating Room…' : 'Create & Host Live Room'}
+                {creating ? 'Spinning Up Studio…' : 'Create & Host Live Room'}
               </button>
             </form>
           )}
         </section>
       ) : (
-        /* Active Room Shell */
+        /* Active Broadcast Studio Shell */
         <section
           aria-label="Active live cohort room"
           data-testid="cohort-active-room"
-          className="space-y-4"
+          className="space-y-5"
         >
-          {/* Room Header Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center gap-3">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-                  Room Code
-                </p>
-                <p
-                  data-testid="cohort-active-code"
-                  className="font-mono text-2xl font-extrabold tracking-widest text-brand"
-                >
-                  {activeCode}
-                </p>
-              </div>
-              <span
-                data-testid="cohort-connection-status"
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                  status === 'connected'
-                    ? 'bg-emerald-50 text-emerald-800'
-                    : status === 'reconnecting' || status === 'connecting'
-                      ? 'bg-amber-50 text-amber-900'
-                      : 'bg-rose-50 text-rose-800'
-                }`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    status === 'connected'
-                      ? 'bg-emerald-600'
-                      : status === 'reconnecting' || status === 'connecting'
-                        ? 'bg-amber-600'
-                        : 'bg-rose-600'
-                  }`}
-                />
-                {status}
-                {queueDepth > 0 ? ` · ${queueDepth} queued` : ''}
-              </span>
-              {isHost && (
-                <span className="rounded-full bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white">
-                  Host
-                </span>
-              )}
-              {you && (
-                <span className="text-xs font-medium text-slate-700">
-                  Joined as <strong>{you.display_name}</strong>
-                </span>
-              )}
-            </div>
+          {/* Broadcast Chyron Header with Oversized 6-Char Monospace Join Code Badge */}
+          <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#191512] p-5 text-[#F3EDE4] shadow-paper-lg sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-4">
+                {/* Oversized Join Code Ticket Badge */}
+                <div className="rounded-2xl border border-[#C8A258]/40 bg-black/45 px-5 py-3 shadow-inner">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-[#E6C67D]">
+                    Studio Code
+                  </p>
+                  <p
+                    data-testid="cohort-active-code"
+                    className="mt-0.5 font-mono text-3xl font-extrabold tracking-[0.22em] text-white sm:text-4xl"
+                  >
+                    {activeCode}
+                  </p>
+                </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleShareCode()}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
-              >
-                {shareFeedback || 'Share Code'}
-              </button>
-              <button
-                type="button"
-                onClick={handleLeave}
-                className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-50"
-              >
-                Leave Room
-              </button>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      data-testid="cohort-connection-status"
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider ${
+                        status === 'connected'
+                          ? 'border-[#6E8D67]/50 bg-[#6E8D67]/20 text-[#B4D6AC]'
+                          : status === 'reconnecting' || status === 'connecting'
+                            ? 'border-[#C8A258]/50 bg-[#C8A258]/20 text-[#E6C67D]'
+                            : 'border-brand/50 bg-brand/20 text-[#FCA5B5]'
+                      }`}
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          status === 'connected'
+                            ? 'bg-[#7BA173]'
+                            : status === 'reconnecting' || status === 'connecting'
+                              ? 'animate-pulse bg-[#D9B15F]'
+                              : 'bg-brand'
+                        }`}
+                      />
+                      {status}
+                      {queueDepth > 0 ? ` · ${queueDepth} queued` : ''}
+                    </span>
+
+                    {isHost && (
+                      <span className="rounded-full bg-brand px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-white">
+                        Host Desk
+                      </span>
+                    )}
+                  </div>
+
+                  {you && (
+                    <p className="text-xs text-[#CBC1B6]">
+                      On air as <strong className="font-semibold text-white">{you.display_name}</strong>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleShareCode()}
+                  className="rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                >
+                  {shareFeedback || 'Share Code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLeave}
+                  className="rounded-full border border-brand/50 bg-brand/15 px-4 py-2 text-xs font-semibold text-[#FCA5B5] transition-colors hover:bg-brand hover:text-white"
+                >
+                  Leave Room
+                </button>
+              </div>
             </div>
           </div>
 
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+              className="rounded-2xl border border-brand/35 bg-crimson-soft px-4 py-3 text-sm text-crimson-text"
             >
               {errorMsg}
             </div>
           )}
 
-          {/* Host Controls Bar */}
+          {/* Host Broadcast Control Desk */}
           {isHost && phase !== 'ended' && (
             <div
               aria-label="Host room controls"
-              className="flex flex-wrap items-center gap-2 rounded-2xl border border-brand/25 bg-brand/5 p-3"
+              className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-brand/30 bg-crimson-soft px-4 py-3"
             >
-              <span className="mr-2 text-xs font-bold uppercase tracking-wide text-brand">
-                Host Controls
+              <span className="mr-2 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-crimson-text">
+                Director Desk
               </span>
               {phase === 'lobby' && (
                 <button
                   type="button"
                   data-testid="cohort-host-start"
                   onClick={() => clientRef.current?.hostStart()}
-                  className="rounded-lg bg-brand px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-dark"
+                  className="rounded-full bg-brand px-5 py-1.5 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
                 >
                   Start Session
                 </button>
@@ -606,7 +690,7 @@ export default function LiveCohortView({
                   onClick={() =>
                     paused ? clientRef.current?.hostResume() : clientRef.current?.hostPause()
                   }
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                  className="rounded-full border border-edge bg-card px-4 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-subtle"
                 >
                   {paused ? 'Resume' : 'Pause'}
                 </button>
@@ -616,61 +700,100 @@ export default function LiveCohortView({
                   type="button"
                   data-testid="cohort-host-next"
                   onClick={() => clientRef.current?.hostNext()}
-                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  className="rounded-full bg-ink px-4 py-1.5 text-xs font-semibold text-canvas transition-colors hover:opacity-90"
                 >
-                  Next →
+                  Next Question →
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => clientRef.current?.hostAbort()}
-                className="ml-auto rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-50"
+                className="ml-auto rounded-full border border-brand/40 bg-card px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
               >
                 Abort
               </button>
             </div>
           )}
 
-          <div className="grid gap-5 lg:grid-cols-12">
-            {/* Main Stage */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-8">
+          <div className="grid gap-6 lg:grid-cols-12">
+            {/* Broadcast Main Stage (8 cols) */}
+            <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#1B1714] p-6 text-[#F3EDE4] shadow-paper-lg sm:p-8 lg:col-span-8">
               {phase === 'lobby' && (
-                <div data-testid="cohort-phase-lobby" className="py-6 text-center">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-brand">
-                    Lobby Open
-                  </p>
-                  <h3 className="mt-2 text-xl font-bold text-slate-900">
-                    Waiting for {isHost ? 'you to start the quiz' : 'the host to start'}
+                <div data-testid="cohort-phase-lobby" className="py-10 text-center">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#C8A258]/40 bg-[#C8A258]/15 px-3.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#E6C67D]">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#E6C67D]" />
+                    Green Room Open
+                  </span>
+                  <h3 className="mt-4 font-serif text-3xl font-medium text-[#F3EDE4]">
+                    Waiting for {isHost ? 'you to roll the session' : 'the host to begin'}
                   </h3>
-                  <p className="mt-2 text-sm text-slate-600">
-                    {players.length} participant{players.length === 1 ? '' : 's'} connected. Share
-                    room code <strong className="font-mono">{activeCode}</strong> with your group.
+                  <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[#CBC1B6]">
+                    <strong className="font-mono text-white">{players.length}</strong> participant
+                    {players.length === 1 ? '' : 's'} tuned in. Share code{' '}
+                    <strong className="rounded bg-white/10 px-2 py-0.5 font-mono text-[#E6C67D]">
+                      {activeCode}
+                    </strong>{' '}
+                    with your group.
                   </p>
                 </div>
               )}
 
               {phase === 'question' && question && (
-                <div data-testid="cohort-phase-question">
-                  <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span className="font-semibold uppercase tracking-wide text-brand">
-                      Question {(questionIndex ?? 0) + 1} {paused ? '· PAUSED' : ''}
-                    </span>
-                    <span className="font-mono font-bold text-slate-900">
-                      {(remainingMs / 1000).toFixed(1)}s · {answeredCount} answered
-                    </span>
-                  </div>
-                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className="h-full rounded-full bg-brand transition-all duration-200"
-                      style={{
-                        width: `${Math.min(100, Math.round((remainingMs / Math.max(1, totalMs)) * 100))}%`,
-                      }}
-                    />
+                <div data-testid="cohort-phase-question" className="animate-card-reveal">
+                  {/* Question Header + Animated Studio Countdown Arc */}
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+                    <div>
+                      <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[#E6C67D]">
+                        <span className="h-2 w-2 rounded-full bg-brand" aria-hidden="true" />
+                        Question {String((questionIndex ?? 0) + 1).padStart(2, '0')}
+                        {paused ? ' · PAUSED' : ' · LIVE'}
+                      </span>
+                      <p className="mt-1 font-mono text-xs text-[#9F9387]">
+                        {answeredCount} locked in · Press 1–{question.options.length}
+                      </p>
+                    </div>
+
+                    {/* Animated SVG Countdown Arc */}
+                    <div className="relative flex h-20 w-20 shrink-0 items-center justify-center">
+                      <svg
+                        className="h-20 w-20 -rotate-90"
+                        viewBox="0 0 80 80"
+                        role="img"
+                        aria-label={`${(remainingMs / 1000).toFixed(1)} seconds remaining`}
+                      >
+                        <circle
+                          cx="40"
+                          cy="40"
+                          r={timerRadius}
+                          fill="none"
+                          stroke="rgba(255,245,230,0.12)"
+                          strokeWidth="5"
+                        />
+                        <circle
+                          cx="40"
+                          cy="40"
+                          r={timerRadius}
+                          fill="none"
+                          stroke={timerStroke}
+                          strokeWidth="5"
+                          strokeLinecap="round"
+                          strokeDasharray={timerCirc}
+                          strokeDashoffset={timerDashOffset}
+                          className="transition-[stroke-dashoffset,stroke] duration-150 linear"
+                        />
+                      </svg>
+                      <span className="absolute font-mono text-sm font-bold text-white">
+                        {(remainingMs / 1000).toFixed(1)}s
+                      </span>
+                    </div>
                   </div>
 
-                  <h3 className="mt-4 text-lg font-bold text-slate-900">{question.text}</h3>
+                  <h3 className="mt-6 font-serif text-2xl font-medium leading-snug text-[#F3EDE4] sm:text-[26px]">
+                    {question.text}
+                  </h3>
 
-                  <div className="mt-4 space-y-2.5">
+                  {/* 2x2 Broadcast Answer Tiles */}
+                  <div className="mt-6 grid gap-3 sm:grid-cols-2">
                     {question.options.map((opt, idx) => {
                       const letter = String.fromCharCode(65 + idx);
                       const chosen = selectedChoice === idx;
@@ -681,14 +804,22 @@ export default function LiveCohortView({
                           data-testid={`cohort-option-${idx}`}
                           disabled={selectedChoice !== null}
                           onClick={() => handleSelectAnswer(idx)}
-                          className={`flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-left text-sm transition-colors ${
+                          className={`group flex items-start gap-3 rounded-2xl border p-4 text-left text-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                             chosen
-                              ? 'border-brand bg-brand/10 font-semibold text-brand-dark'
-                              : 'border-slate-200 bg-white text-slate-900 hover:border-brand/50 hover:bg-brand/5 disabled:opacity-70'
+                              ? 'border-brand bg-brand/25 font-semibold text-white shadow-seal'
+                              : 'border-white/12 bg-white/[0.04] text-[#F3EDE4] hover:border-[#C8A258]/60 hover:bg-white/[0.08] disabled:opacity-65'
                           }`}
                         >
-                          <span className="font-bold">{letter}.</span>
-                          <span>{opt}</span>
+                          <span
+                            className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-bold ${
+                              chosen
+                                ? 'border-brand bg-brand text-white'
+                                : 'border-white/20 bg-black/35 text-[#E6C67D]'
+                            }`}
+                          >
+                            {letter}
+                          </span>
+                          <span className="leading-relaxed">{opt}</span>
                         </button>
                       );
                     })}
@@ -698,39 +829,56 @@ export default function LiveCohortView({
                     <p
                       role="status"
                       aria-live="polite"
-                      className="mt-3 text-xs font-semibold text-emerald-800"
+                      className="mt-4 inline-flex items-center gap-2 rounded-full border border-[#6E8D67]/40 bg-[#6E8D67]/20 px-3.5 py-1.5 text-xs font-semibold text-[#B4D6AC]"
                     >
-                      Answer locked in! Waiting for reveal…
+                      <span>✓</span>
+                      <span>Answer locked in! Standing by for studio reveal…</span>
                     </p>
                   )}
                 </div>
               )}
 
               {phase === 'reveal' && question && revealData && (
-                <div data-testid="cohort-phase-reveal" className="space-y-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                    Answer Reveal
-                  </p>
-                  <h3 className="text-lg font-bold text-slate-900">{question.text}</h3>
-                  <div className="space-y-2">
+                <div data-testid="cohort-phase-reveal" className="animate-card-reveal space-y-5">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B4D6AC]">
+                      Official Answer Reveal
+                    </p>
+                    <span className="font-mono text-xs text-[#9F9387]">
+                      Q{String((questionIndex ?? 0) + 1).padStart(2, '0')}
+                    </span>
+                  </div>
+
+                  <h3 className="font-serif text-2xl font-medium leading-snug text-[#F3EDE4]">
+                    {question.text}
+                  </h3>
+
+                  <div className="space-y-2.5">
                     {question.options.map((opt, idx) => {
                       const isCorrect = idx === revealData.correctIndex;
                       const isYours = idx === selectedChoice;
                       return (
                         <div
                           key={idx}
-                          className={`flex items-center justify-between rounded-xl border px-4 py-2.5 text-sm ${
+                          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm transition-all ${
                             isCorrect
-                              ? 'border-emerald-600 bg-emerald-50 font-semibold text-emerald-950'
+                              ? 'border-[#6E8D67] bg-[#6E8D67]/25 font-semibold text-white'
                               : isYours
-                                ? 'border-rose-400 bg-rose-50 text-rose-900'
-                                : 'border-slate-200 bg-slate-50 text-slate-600'
+                                ? 'border-brand/70 bg-brand/20 text-[#FFD2DA]'
+                                : 'border-white/8 bg-white/[0.03] text-[#9F9387]'
                           }`}
                         >
-                          <span>
-                            {String.fromCharCode(65 + idx)}. {opt}
+                          <span className="flex items-start gap-2.5">
+                            <span className="font-mono font-bold">
+                              {String.fromCharCode(65 + idx)}.
+                            </span>
+                            <span>{opt}</span>
                           </span>
-                          {isCorrect && <span className="text-xs font-bold">✓ Correct</span>}
+                          {isCorrect && (
+                            <span className="shrink-0 rounded-full bg-[#5B7355] px-2.5 py-0.5 font-mono text-xs font-bold text-white">
+                              ✓ Correct
+                            </span>
+                          )}
                         </div>
                       );
                     })}
@@ -738,31 +886,35 @@ export default function LiveCohortView({
 
                   {revealRefs.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <span className="text-xs font-medium text-slate-600">Scripture:</span>
+                      <span className="font-mono text-[11px] uppercase tracking-wider text-[#9F9387]">
+                        Scripture
+                      </span>
                       {revealRefs.map((ref) => (
                         <button
                           key={ref}
                           type="button"
                           onClick={() => onOpenBibleRef(ref)}
-                          className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-700 hover:text-white"
+                          className="rounded-full border border-[#C8A258]/40 bg-[#C8A258]/15 px-3 py-1 text-xs font-semibold text-[#E6C67D] transition-colors hover:bg-[#C8A258] hover:text-[#161311]"
                         >
-                          📖 {ref}
+                          § {ref}
                         </button>
                       ))}
                     </div>
                   )}
 
                   {revealData.deltas.length > 0 && (
-                    <div className="rounded-xl border border-slate-200 bg-surface p-3">
-                      <p className="text-xs font-semibold text-slate-700">Round Points</p>
-                      <div className="mt-2 flex flex-wrap gap-2">
+                    <div className="rounded-2xl border border-white/10 bg-black/30 p-4">
+                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#9F9387]">
+                        Round Score Deltas
+                      </p>
+                      <div className="mt-2.5 flex flex-wrap gap-2">
                         {revealData.deltas.map((d) => (
                           <span
                             key={d.session_id}
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            className={`rounded-full px-3 py-1 font-mono text-xs font-semibold ${
                               d.correct
-                                ? 'bg-emerald-100 text-emerald-900'
-                                : 'bg-slate-200 text-slate-700'
+                                ? 'bg-[#6E8D67]/25 text-[#B4D6AC]'
+                                : 'bg-white/10 text-[#CBC1B6]'
                             }`}
                           >
                             {d.display_name}: +{d.delta}
@@ -775,35 +927,81 @@ export default function LiveCohortView({
               )}
 
               {phase === 'ended' && (
-                <div data-testid="cohort-phase-ended" className="space-y-4 py-4 text-center">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                    Session Complete
-                  </p>
-                  <h3 className="text-xl font-bold text-slate-900">Final Cohort Standings</h3>
+                <div data-testid="cohort-phase-ended" className="animate-card-reveal space-y-6 py-4 text-center">
+                  <div>
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[#E6C67D]">
+                      Broadcast Complete
+                    </p>
+                    <h3 className="mt-1 font-serif text-3xl font-medium text-[#F3EDE4]">
+                      Final Cohort Podium
+                    </h3>
+                  </div>
+
+                  {/* Top-3 Podium Stage */}
+                  {podiumPlayers.length > 0 && (
+                    <div className="mx-auto grid max-w-lg grid-cols-3 items-end gap-3 pt-2">
+                      {[1, 0, 2].map((podiumIdx) => {
+                        const player = podiumPlayers[podiumIdx];
+                        if (!player) return <div key={podiumIdx} />;
+                        const isFirst = podiumIdx === 0;
+                        const medal =
+                          podiumIdx === 0 ? '1st' : podiumIdx === 1 ? '2nd' : '3rd';
+                        return (
+                          <div
+                            key={player.session_id}
+                            className={`rounded-2xl border p-3.5 text-center ${
+                              isFirst
+                                ? 'border-[#C8A258]/60 bg-[#C8A258]/15 pb-6'
+                                : 'border-white/10 bg-white/[0.05] pb-4'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                                isFirst
+                                  ? 'bg-[#C8A258] text-[#161311]'
+                                  : 'bg-white/15 text-[#E5DDD3]'
+                              }`}
+                            >
+                              {medal}
+                            </span>
+                            <p className="mt-2 truncate text-sm font-semibold text-white">
+                              {player.display_name}
+                            </p>
+                            <p className="mt-1 font-mono text-base font-bold text-[#E6C67D]">
+                              {player.score}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   <div className="mx-auto max-w-md space-y-2 text-left">
                     {sortedPlayers.map((p, i) => (
                       <div
                         key={p.session_id}
-                        className="flex items-center justify-between rounded-xl border border-slate-200 bg-surface px-4 py-2.5 text-sm"
+                        className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm"
                       >
-                        <span className="font-semibold text-slate-900">
-                          #{i + 1} {p.display_name}
+                        <span className="font-semibold text-[#F3EDE4]">
+                          <span className="mr-2 font-mono text-xs text-[#9F9387]">#{i + 1}</span>
+                          {p.display_name}
                         </span>
-                        <span className="font-mono font-bold text-brand">{p.score} pts</span>
+                        <span className="font-mono font-bold text-[#E6C67D]">{p.score} pts</span>
                       </div>
                     ))}
                   </div>
+
                   {isHost && (
                     <div className="pt-2">
                       <button
                         type="button"
                         onClick={() => void handleFlushSummary()}
-                        className="rounded-full bg-brand px-5 py-2 text-xs font-semibold text-white hover:bg-brand-dark"
+                        className="rounded-full bg-brand px-6 py-2.5 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
                       >
                         Flush Session Summary
                       </button>
                       {flushStatus && (
-                        <p className="mt-2 text-xs font-medium text-slate-700">{flushStatus}</p>
+                        <p className="mt-2 text-xs font-medium text-[#CBC1B6]">{flushStatus}</p>
                       )}
                     </div>
                   )}
@@ -811,44 +1009,83 @@ export default function LiveCohortView({
               )}
             </div>
 
-            {/* Live Leaderboard & Roster */}
+            {/* Live Podium Leaderboard & Roster (4 cols) */}
             <aside
               aria-label="Live cohort participants"
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-4"
+              className="index-card-surface rounded-3xl p-5 lg:col-span-4"
             >
-              <h3 className="text-sm font-bold text-slate-900">
-                Participants ({sortedPlayers.length})
-              </h3>
-              <ul className="mt-3 space-y-2">
-                {sortedPlayers.map((p, idx) => (
-                  <li
-                    key={p.session_id}
-                    className="flex items-center justify-between rounded-xl border border-slate-100 bg-surface px-3 py-2 text-xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          p.connected ? 'bg-emerald-600' : 'bg-slate-400'
-                        }`}
-                        aria-label={p.connected ? 'Online' : 'Disconnected'}
-                      />
-                      <span className="truncate font-semibold text-slate-900">
-                        {idx + 1}. {p.display_name}
-                      </span>
-                      {p.is_host && (
-                        <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-800">
-                          Host
+              <div className="flex items-center justify-between border-b border-hairline pb-3">
+                <div>
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
+                    Live Standings
+                  </p>
+                  <h3 className="mt-0.5 font-serif text-lg font-medium text-ink">
+                    Participants ({sortedPlayers.length})
+                  </h3>
+                </div>
+                <span className="rounded-full bg-brass-soft px-2.5 py-0.5 font-mono text-[10px] font-semibold text-brass-text">
+                  PTS
+                </span>
+              </div>
+
+              <ul className="mt-3.5 space-y-2">
+                {sortedPlayers.map((p, idx) => {
+                  const delta = rankDeltas[p.session_id] ?? 0;
+                  const isTopThree = idx < 3 && p.score > 0;
+                  return (
+                    <li
+                      key={p.session_id}
+                      className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-xs transition-all duration-200 ${
+                        isTopThree
+                          ? 'border-brass/35 bg-brass-soft/60'
+                          : 'border-hairline bg-inset'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span
+                          className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[10px] font-bold ${
+                            idx === 0 && p.score > 0
+                              ? 'bg-brass text-white'
+                              : 'bg-subtle text-ink-secondary'
+                          }`}
+                        >
+                          {idx + 1}
                         </span>
-                      )}
-                      {p.answered && phase === 'question' && (
-                        <span className="text-emerald-700" title="Answered">
-                          ✓
-                        </span>
-                      )}
-                    </div>
-                    <span className="ml-2 font-mono font-bold text-slate-900">{p.score}</span>
-                  </li>
-                ))}
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            p.connected ? 'bg-olive' : 'bg-ink-muted/40'
+                          }`}
+                          aria-label={p.connected ? 'Online' : 'Disconnected'}
+                        />
+                        <span className="truncate font-semibold text-ink">{p.display_name}</span>
+                        {p.is_host && (
+                          <span className="rounded-full bg-crimson-soft px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-crimson-text">
+                            Host
+                          </span>
+                        )}
+                        {p.answered && phase === 'question' && (
+                          <span className="text-olive-text" title="Answered">
+                            ✓
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="ml-2 flex shrink-0 items-center gap-1.5">
+                        {delta > 0 && (
+                          <span className="rounded-full bg-olive-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-olive-text">
+                            ↑{delta}
+                          </span>
+                        )}
+                        {delta < 0 && (
+                          <span className="rounded-full bg-crimson-soft px-1.5 py-0.5 font-mono text-[10px] font-bold text-crimson-text">
+                            ↓{Math.abs(delta)}
+                          </span>
+                        )}
+                        <span className="font-mono font-bold text-ink">{p.score}</span>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </aside>
           </div>

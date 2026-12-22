@@ -39,6 +39,7 @@ import TutorDrawer from './components/TutorDrawer';
 import BiblePassageDrawer from './components/BiblePassageDrawer';
 
 type PrimaryView = 'today' | 'decks' | 'cohort';
+type ThemeMode = 'light' | 'dark';
 
 const NAV_TABS: Array<{ id: PrimaryView; label: string; shortLabel: string }> = [
   { id: 'today', label: "Today's Review", shortLabel: 'Today' },
@@ -46,7 +47,19 @@ const NAV_TABS: Array<{ id: PrimaryView; label: string; shortLabel: string }> = 
   { id: 'cohort', label: 'Live Cohort', shortLabel: 'Cohort' },
 ];
 
+function getInitialTheme(): ThemeMode {
+  if (typeof window === 'undefined') return 'light';
+  try {
+    const stored = window.localStorage.getItem('discipleos-theme');
+    if (stored === 'dark' || stored === 'light') return stored;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
 export default function App() {
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [activeView, setActiveView] = useState<PrimaryView>('today');
   const [manifest, setManifest] = useState<PipelineManifest | null>(null);
   const [lessonVideos, setLessonVideos] = useState<LessonVideoEntry[]>([]);
@@ -85,6 +98,31 @@ export default function App() {
     questions: DeckQuestion[];
   } | null>(null);
   const [quizError, setQuizError] = useState<string | null>(null);
+
+  // Persist & apply Papier (light) / Vesper (dark) theme
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+      root.dataset.theme = 'vesper';
+    } else {
+      root.classList.remove('dark');
+      root.dataset.theme = 'papier';
+    }
+    try {
+      window.localStorage.setItem('discipleos-theme', theme);
+    } catch {
+      // Ignore storage quota errors
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#161311' : '#F7F3EC');
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   // Boot WASM study-core, IndexedDB CRDT sync loop, and pipeline content artifacts
   useEffect(() => {
@@ -252,87 +290,102 @@ export default function App() {
   const decks = manifest?.decks ?? [];
 
   return (
-    <div className="min-h-screen bg-surface pb-20 text-slate-900 md:pb-8">
+    <div className="relative min-h-screen bg-canvas pb-24 text-ink md:pb-12">
+      {/* Subtle tactile paper grain overlay */}
+      <div className="paper-grain" aria-hidden="true" />
+
       {/* Skip Link for Keyboard / Screen Reader Accessibility */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-brand focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-brand focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
       >
         Skip to main content
       </a>
 
-      {/* Fixed-height sticky header (prevents layout shift) */}
-      <header className="sticky top-0 z-30 h-16 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex items-center gap-6">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveQuiz(null);
-                setActiveView('today');
-              }}
-              className="flex items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      {/* Fixed-height sticky editorial header with floating glassmorphic pill navigation */}
+      <header className="study-glass sticky top-0 z-30 h-[72px] border-b border-hairline">
+        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-3 px-5 sm:px-8">
+          {/* Brand Wax Seal & Wordmark */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveQuiz(null);
+              setActiveView('today');
+            }}
+            className="group flex items-center gap-3 rounded-xl py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <span
+              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-brand font-serif text-lg font-medium italic text-white shadow-seal transition-transform duration-200 group-hover:scale-[1.03]"
+              aria-hidden="true"
             >
-              <span
-                className="flex h-8 w-8 items-center justify-center rounded-xl bg-brand text-sm font-black text-white"
-                aria-hidden="true"
-              >
-                D
-              </span>
-              <span className="text-lg font-extrabold tracking-tight text-slate-900">
+              <span className="pointer-events-none absolute inset-[3px] rounded-full border border-white/25" />
+              D
+            </span>
+            <span className="flex flex-col leading-none">
+              <span className="font-serif text-[19px] font-medium tracking-tight text-ink">
                 DiscipleOS
               </span>
-            </button>
+              <span className="mt-0.5 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted sm:block">
+                Study Sanctuary
+              </span>
+            </span>
+          </button>
 
-            {/* Desktop Primary Navigation */}
-            <nav aria-label="Primary" className="hidden md:flex md:items-center md:gap-1">
-              <div
-                role="tablist"
-                aria-label="Study workspace views"
-                className="flex gap-1"
-                onKeyDown={(e) => {
-                  const idx = NAV_TABS.findIndex((t) => t.id === activeView);
-                  if (e.key === 'ArrowRight') {
-                    e.preventDefault();
-                    const next = NAV_TABS[(idx + 1) % NAV_TABS.length];
-                    setActiveView(next.id);
-                    document.getElementById(`tab-${next.id}`)?.focus();
-                  } else if (e.key === 'ArrowLeft') {
-                    e.preventDefault();
-                    const prev = NAV_TABS[(idx - 1 + NAV_TABS.length) % NAV_TABS.length];
-                    setActiveView(prev.id);
-                    document.getElementById(`tab-${prev.id}`)?.focus();
-                  }
-                }}
-              >
-                {NAV_TABS.map((tab) => {
-                  const selected = activeView === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      id={`tab-${tab.id}`}
-                      tabIndex={selected ? 0 : -1}
-                      aria-selected={selected}
-                      aria-controls={`panel-${tab.id}`}
-                      data-testid={`nav-${tab.id}`}
-                      onClick={() => setActiveView(tab.id)}
-                      className={`rounded-full px-4 py-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
-                        selected
-                          ? 'bg-brand text-white'
-                          : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
-          </div>
+          {/* Center Floating Glassmorphic Pill Navigation (Desktop) */}
+          <nav aria-label="Primary" className="hidden md:flex md:items-center">
+            <div
+              role="tablist"
+              aria-label="Study workspace views"
+              className="study-pill-dock flex items-center gap-1 rounded-full p-1"
+              onKeyDown={(e) => {
+                const idx = NAV_TABS.findIndex((t) => t.id === activeView);
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  const next = NAV_TABS[(idx + 1) % NAV_TABS.length];
+                  setActiveView(next.id);
+                  document.getElementById(`tab-${next.id}`)?.focus();
+                } else if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  const prev = NAV_TABS[(idx - 1 + NAV_TABS.length) % NAV_TABS.length];
+                  setActiveView(prev.id);
+                  document.getElementById(`tab-${prev.id}`)?.focus();
+                }
+              }}
+            >
+              {NAV_TABS.map((tab) => {
+                const selected = activeView === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    id={`tab-${tab.id}`}
+                    tabIndex={selected ? 0 : -1}
+                    aria-selected={selected}
+                    aria-controls={`panel-${tab.id}`}
+                    data-testid={`nav-${tab.id}`}
+                    onClick={() => setActiveView(tab.id)}
+                    className={`relative rounded-full px-4 py-1.5 text-[13px] font-semibold tracking-tight transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                      selected
+                        ? 'bg-ink text-canvas shadow-sm'
+                        : 'text-ink-secondary hover:bg-subtle/70 hover:text-ink'
+                    }`}
+                  >
+                    {selected && (
+                      <span
+                        className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-brand align-middle"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
 
-          <div className="flex items-center gap-2.5">
+          {/* Right Utility Cluster: Sync Capsule + Theme Toggle + AI Study Companion */}
+          <div className="flex items-center gap-2">
             <SyncStatusPill
               status={syncStatus}
               onSyncNow={() => void syncControllerRef.current?.syncNow()}
@@ -347,25 +400,84 @@ export default function App() {
                   : Promise.resolve()
               }
             />
+
+            {/* Persistent Papier / Vesper Theme Toggle */}
+            <button
+              type="button"
+              data-testid="theme-toggle"
+              onClick={toggleTheme}
+              aria-label={
+                theme === 'dark'
+                  ? 'Switch to Papier light theme'
+                  : 'Switch to Vesper dark theme'
+              }
+              title={theme === 'dark' ? 'Switch to Papier (Light)' : 'Switch to Vesper (Dark)'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-card/80 text-ink-secondary shadow-pill transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              {theme === 'dark' ? (
+                <svg
+                  className="h-4 w-4 text-brass-text"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg
+                  className="h-4 w-4 text-ink-secondary"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
+
             <button
               type="button"
               data-testid="open-tutor-btn"
               onClick={() => setTutorOpen(true)}
               aria-keyshortcuts="Control+/"
-              className="inline-flex items-center gap-1.5 rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-brand-dark transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 sm:px-4 sm:py-2 sm:text-sm"
+              className="inline-flex items-center gap-2 rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-white shadow-seal transition-colors duration-200 hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:px-4 sm:py-2"
             >
+              <svg
+                className="h-3.5 w-3.5 opacity-90"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+              </svg>
               <span>AI Tutor</span>
+              <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white/90 lg:inline">
+                ⌘/
+              </span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main id="main-content" className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      {/* Main Content — generous editorial breathing room */}
+      <main id="main-content" className="relative z-10 mx-auto max-w-6xl px-5 py-7 sm:px-8 sm:py-9">
         {error && (
           <div
             role="alert"
-            className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+            className="mb-6 rounded-2xl border border-brand/30 bg-crimson-soft px-5 py-3.5 text-sm text-crimson-text"
           >
             {error}
           </div>
@@ -373,20 +485,23 @@ export default function App() {
         {quizError && (
           <div
             role="alert"
-            className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+            className="mb-6 rounded-2xl border border-brand/30 bg-crimson-soft px-5 py-3.5 text-sm text-crimson-text"
           >
             {quizError}
           </div>
         )}
 
         {!manifest && !error ? (
-          /* Fixed-dimension skeleton prevents CLS while manifest loads */
-          <div className="space-y-4" aria-busy="true" aria-label="Loading study content">
-            <div className="h-56 animate-pulse rounded-3xl bg-white border border-slate-200" />
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div className="h-44 animate-pulse rounded-2xl bg-white border border-slate-200" />
-              <div className="h-44 animate-pulse rounded-2xl bg-white border border-slate-200" />
-              <div className="h-44 animate-pulse rounded-2xl bg-white border border-slate-200" />
+          /* Fixed-dimension editorial skeleton prevents CLS while manifest loads */
+          <div className="space-y-6" aria-busy="true" aria-label="Loading study content">
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="h-[316px] animate-pulse rounded-3xl border border-hairline bg-card lg:col-span-8" />
+              <div className="h-[316px] animate-pulse rounded-3xl border border-hairline bg-card lg:col-span-4" />
+            </div>
+            <div className="grid gap-5 sm:grid-cols-3">
+              <div className="h-44 animate-pulse rounded-2xl border border-hairline bg-card" />
+              <div className="h-44 animate-pulse rounded-2xl border border-hairline bg-card" />
+              <div className="h-44 animate-pulse rounded-2xl border border-hairline bg-card" />
             </div>
           </div>
         ) : (
@@ -413,6 +528,7 @@ export default function App() {
                     onBrowseDecks={() => setActiveView('decks')}
                     onOpenTutor={() => setTutorOpen(true)}
                     onOpenCohort={() => setActiveView('cohort')}
+                    onOpenBibleRef={(ref) => setBibleRef(ref)}
                   />
                 )}
               </div>
@@ -456,12 +572,12 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation (Capacitor iOS/Android & small viewports) */}
+      {/* Mobile Floating Glass Pill Dock (Capacitor iOS/Android & small viewports) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur md:hidden"
+        className="fixed inset-x-4 bottom-3 z-30 md:hidden"
       >
-        <div className="grid h-16 grid-cols-3">
+        <div className="study-pill-dock mx-auto grid h-14 max-w-sm grid-cols-3 rounded-full p-1.5">
           {NAV_TABS.map((tab) => {
             const selected = activeView === tab.id;
             return (
@@ -470,10 +586,15 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveView(tab.id)}
                 aria-current={selected ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center text-xs font-semibold transition-colors ${
-                  selected ? 'text-brand' : 'text-slate-600 hover:text-slate-900'
+                className={`flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors ${
+                  selected
+                    ? 'bg-ink text-canvas shadow-sm'
+                    : 'text-ink-secondary hover:text-ink'
                 }`}
               >
+                {selected && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
+                )}
                 <span>{tab.shortLabel}</span>
               </button>
             );
@@ -481,7 +602,7 @@ export default function App() {
         </div>
       </nav>
 
-      {/* Citation-Locked AI Study Tutor Side Drawer */}
+      {/* Citation-Locked AI Study Companion Side Sheet */}
       <TutorDrawer
         open={tutorOpen}
         onClose={handleCloseTutor}
@@ -496,7 +617,7 @@ export default function App() {
         onStartQuiz={(deck) => void handleStartQuizSuggestion(deck)}
       />
 
-      {/* Bible Passage Slide-Over Drawer */}
+      {/* Fine-Print Bible Reading Sheet */}
       <BiblePassageDrawer
         reference={bibleRef}
         isOnline={syncStatus.isOnline}
