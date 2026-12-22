@@ -1,0 +1,39 @@
+# Fly.io configuration for DiscipleOS live cohort WebSocket server.
+# Deploy from repository root:
+#   fly launch --no-deploy --copy-config -c crates/cohort-server/fly.toml
+#   fly secrets set SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... -c crates/cohort-server/fly.toml
+#   fly deploy -c crates/cohort-server/fly.toml --dockerfile crates/cohort-server/Dockerfile .
+
+app = "cci-discipleos-cohort"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  RUST_LOG = "info,cohort_server=info"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "connections"
+    hard_limit = 500
+    soft_limit = 400
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

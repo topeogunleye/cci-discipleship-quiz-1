@@ -35,7 +35,7 @@ jobs:
         run: npm run sync
 
       - name: Run tests
-        run: node --test
+        run: npm test
 
   android:
     name: Android debug APK

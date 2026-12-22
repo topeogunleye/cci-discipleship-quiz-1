@@ -1,0 +1,15 @@
+{
+  "name": "study-core",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "study_core_bg.wasm",
+    "study_core.js",
+    "study_core.d.ts"
+  ],
+  "main": "study_core.js",
+  "types": "study_core.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

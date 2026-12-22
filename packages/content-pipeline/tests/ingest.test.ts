@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  EMBEDDING_DIM,
+  buildEnrichedChunks,
+  computeLocalHashEmbedding,
+  extractScriptureRefs,
+  parseRefTimestampSeconds,
+  runIngestion,
+  upsertChunksToSupabase,
+} from '../src/ingest.js';
+
+const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
+
+describe('scripture & timestamp extraction', () => {
+  it('extracts written and spoken Bible references into canonical form', () => {
+    const refs = extractScriptureRefs(
+      'See Romans 8:33–34, John 3:18-19, Psalms 24:1, and Isaiah, chapter 32, verse 17.',
+    );
+    expect(refs).toContain('Romans 8:33-34');
+    expect(refs).toContain('John 3:18-19');
+    expect(refs).toContain('Psalm 24:1');
+    expect(refs).toContain('Isaiah 32:17');
+  });
+
+  it('parses MM:SS and HH:MM:SS timestamps from deck REF lines', () => {
+    expect(parseRefTimestampSeconds('Justification — 05:03–06:07; 07:06–08:16')).toBe(303);
+    expect(parseRefTimestampSeconds('Lesson — 01:02:05')).toBe(3725);
+    expect(parseRefTimestampSeconds('No timestamp here')).toBe(0);
+  });
+});
+
+describe('local deterministic embeddings', () => {
+  it('produces L2-normalized 1536-dim vectors with semantic overlap', () => {
+    const a = computeLocalHashEmbedding('justification criminal on the cross acquittal Romans 8:33');
+    const b = computeLocalHashEmbedding('criminal on the cross illustrates justification acquittal');
+    const c = computeLocalHashEmbedding('kubernetes pod autoscaler container metrics yaml');
+    expect(a).toHaveLength(EMBEDDING_DIM);
+    const norm = Math.sqrt(a.reduce((s, x) => s + x * x, 0));
+    expect(norm).toBeCloseTo(1, 3);
+    const dot = (u: number[], v: number[]) => u.reduce((s, x, i) => s + x * v[i], 0);
+    expect(dot(a, b)).toBeGreaterThan(dot(a, c) + 0.25);
+  });
+});
+
+describe('pipeline chunk enrichment & ingestion', () => {
+  it('enriches all pipeline chunks with valid manifest deck_ids and timestamps', () => {
+    const manifest = JSON.parse(readFileSync(join(REPO, '.pipeline-out/manifest.json'), 'utf8')) as {
+      decks: Array<{ id: string }>;
+    };
+    const validDecks = new Set(manifest.decks.map((d) => d.id));
+    const { chunks, searchDocs, lessonCatalog } = buildEnrichedChunks({ repoRoot: REPO });
+
+    expect(chunks.length).toBeGreaterThan(5000);
+    expect(searchDocs.length).toBe(chunks.length);
+    expect(lessonCatalog.length).toBeGreaterThan(100);
+
+    for (const c of chunks) {
+      expect(validDecks.has(c.deck_id)).toBe(true);
+      expect(c.timestamp_start).toBeGreaterThanOrEqual(0);
+      expect(c.lesson_number).toBeGreaterThan(0);
+      expect(c.lesson_title.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('upserts embedded chunks in batches to Supabase REST API', async () => {
+    const requests: Array<{ url: string; count: number; hasVector: boolean }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const body = JSON.parse(String(init?.body ?? '[]')) as Array<{ embedding: string }>;
+      requests.push({
+        url: String(input),
+        count: body.length,
+        hasVector: body.every((r) => typeof r.embedding === 'string' && r.embedding.startsWith('[')),
+      });
+      return new Response(null, { status: 201 });
+    };
+
+    const sampleRows = Array.from({ length: 5 }, (_, i) => ({
+      id: `c_000000000000000${i}`,
+      chunk_kind: 'transcript' as const,
+      deck_id: 'deck_3c5dcd65aed307d2',
+      legacy_deck_id: 'd-discipleship-experience-section-1-soteriology',
+      lesson_id: 'section-01-justification',
+      lesson_number: 5,
+      lesson_title: 'Justification',
+      source_file: 'transcripts/Section 1 Sotoriology/JUSTIFICATION.md',
+      timestamp_start: i * 60,
+      timestamp_end: (i + 1) * 60,
+      scripture_refs: ['Romans 8:33-34'],
+      content: `Sample grounded content ${i}`,
+      metadata: {},
+      embedding: computeLocalHashEmbedding(`Sample grounded content ${i}`),
+    }));
+
+    const res = await upsertChunksToSupabase(sampleRows, {
+      supabaseUrl: 'https://example.supabase.co',
+      serviceRoleKey: 'service-role-test-key',
+      batchSize: 2,
+      fetcher: mockFetch,
+    });
+    expect(res).toEqual({ upserted: 5, batches: 3 });
+    expect(requests.map((r) => r.count)).toEqual([2, 2, 1]);
+    expect(requests.every((r) => r.hasVector && r.url.includes('/rest/v1/content_chunks'))).toBe(true);
+  });
+
+  it('caches embeddings across repeated runs', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'discipleos-ingest-cache-'));
+    try {
+      const cachePath = join(tmp, 'cache.json');
+      const first = await runIngestion({
+        repoRoot: REPO,
+        provider: 'local-hash',
+        dryRun: true,
+        writeArtifacts: true,
+        cachePath,
+      });
+      expect(first.embeddedFresh).toBe(first.totalChunks);
+      expect(first.embeddedFromCache).toBe(0);
+
+      const second = await runIngestion({
+        repoRoot: REPO,
+        provider: 'local-hash',
+        dryRun: true,
+        writeArtifacts: false,
+        cachePath,
+      });
+      expect(second.embeddedFresh).toBe(0);
+      expect(second.embeddedFromCache).toBe(second.totalChunks);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

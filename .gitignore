@@ -3,6 +3,7 @@ node_modules/
 .wrangler/
 functions/_generated/
 .DS_Store
+target/
 .dev.vars*
 !.dev.vars.example
 .env*
@@ -30,3 +31,8 @@ ios/**/*.xcuserdatad/
 !/screenshots/README.md
 /design-reference/*
 !/design-reference/README.md
+.pipeline-out/
+apps/web/dist/
+apps/web/test-results/
+apps/web/playwright-report/
+*.tsbuildinfo

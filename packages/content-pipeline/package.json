@@ -1,0 +1,22 @@
+{
+  "name": "@discipleos/content-pipeline",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "content-pipeline": "dist/cli.js",
+    "ingest-tutor-chunks": "dist/ingest-cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 6a1ee831900f158e4779781994c2ba8cbcbde564dc2f7b4e740c46da5c530efe # shrinks to docs = [SearchDoc { lesson_id: "__0a", deck_id: "0aa", title: "e ", text: "", timestamp_s: 0.0 }], query = "E ", limit = 1

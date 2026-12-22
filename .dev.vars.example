@@ -11,3 +11,11 @@ SUPABASE_PUBLISHABLE_KEY=sb_publishable_replace_with_your_key
 # Generate locally with: openssl rand -base64 32
 # VIDEO_TICKET_SECRET=
 # VIDEO_AUTH_MODE=remote is an explicit compatibility fallback and performs remote auth checks per video request.
+# AI Study Tutor (optional; offline Rust/WASM BM25 fallback works without any remote keys)
+# SUPABASE_SERVICE_ROLE_KEY=
+# GEMINI_API_KEY=
+# TUTOR_LLM_MODEL=gemini-2.5-flash
+# EMBEDDING_MODEL=gemini-embedding-001
+# Optional OpenAI alternative:
+# OPENAI_API_KEY=
+# TUTOR_LLM_PROVIDER=openai
