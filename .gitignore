@@ -3,6 +3,7 @@ node_modules/
 .wrangler/
 functions/_generated/
 .DS_Store
+target/
 .dev.vars*
 !.dev.vars.example
 .env*
