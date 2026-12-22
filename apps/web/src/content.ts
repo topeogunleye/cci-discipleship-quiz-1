@@ -1,5 +1,5 @@
 /**
- * Content loaders for pipeline artifacts (.pipeline-out copied into /content at build time).
+ * Content loaders for pipeline artifacts (.pipeline-out served/bundled at /content).
  * The v2 app renders from versioned pipeline artifacts and caches offline search docs
  * in IndexedDB so the Rust/WASM BM25 fallback works with zero network.
  */
@@ -34,19 +34,153 @@ export interface DeckArtifactPayload {
   };
 }
 
+export interface LessonVideoEntry {
+  id: string;
+  deckId: string;
+  title: string;
+  objectKey: string;
+  group?: string;
+}
+
+export interface LessonVideosCatalog {
+  schemaVersion: number;
+  videos: LessonVideoEntry[];
+}
+
+export interface CurriculumEpisode {
+  videoId: string;
+  title: string;
+  meta?: {
+    series?: string;
+    speaker?: string;
+    playlistId?: string;
+  };
+}
+
+export interface CurriculumPayload {
+  header: { schemaVersion: 2; artifactType: 'curriculum' };
+  curriculum: {
+    id: string;
+    edition: { videoId: string; title: string } | null;
+    episodes: CurriculumEpisode[];
+    decks: string[];
+  };
+}
+
+export interface TranscriptCue {
+  index: number;
+  startMs: number;
+  endMs: number;
+  speaker: string | null;
+  text: string;
+}
+
+export interface TranscriptArtifactPayload {
+  header: { schemaVersion: 2; artifactType: 'transcript' };
+  transcript: {
+    id: string;
+    sourceFile: string;
+    section: string | null;
+    title: string;
+    format: 'srt' | 'markdown-timestamped';
+    cues: TranscriptCue[];
+  };
+}
+
+export interface TranscriptIndexEntry {
+  id: string;
+  title: string;
+  section: string | null;
+  format: 'srt' | 'markdown-timestamped';
+  cueCount: number;
+  videoId: string | null;
+  legacyDeckId: string | null;
+}
+
+const deckCache = new Map<string, DeckArtifactPayload>();
+const transcriptCache = new Map<string, TranscriptArtifactPayload>();
+
 export async function loadManifest(url = '/content/manifest.json'): Promise<PipelineManifest> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`failed to load manifest: ${res.status}`);
   const json = await res.json();
-  if (json.schemaVersion !== 2) throw new Error(`unsupported manifest schemaVersion: ${json.schemaVersion}`);
+  if (json.schemaVersion !== 2) {
+    throw new Error(`unsupported manifest schemaVersion: ${json.schemaVersion}`);
+  }
   return json;
 }
 
-export async function loadDeckArtifact(deckId: string, baseUrl = '/content/decks'): Promise<DeckArtifactPayload> {
+export async function loadDeckArtifact(
+  deckId: string,
+  baseUrl = '/content/decks',
+): Promise<DeckArtifactPayload> {
+  const hit = deckCache.get(deckId);
+  if (hit) return hit;
   const res = await fetch(`${baseUrl.replace(/\/$/, '')}/${encodeURIComponent(deckId)}.json`);
   if (!res.ok) throw new Error(`failed to load deck ${deckId}: ${res.status}`);
   const json = (await res.json()) as DeckArtifactPayload;
-  if (json.header?.schemaVersion !== 2) throw new Error(`unsupported deck schemaVersion for ${deckId}`);
+  if (json.header?.schemaVersion !== 2) {
+    throw new Error(`unsupported deck schemaVersion for ${deckId}`);
+  }
+  deckCache.set(deckId, json);
+  return json;
+}
+
+export async function loadLessonVideos(
+  url = '/content/lesson-videos.json',
+): Promise<LessonVideoEntry[]> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const json = (await res.json()) as LessonVideosCatalog;
+    return Array.isArray(json.videos) ? json.videos : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function loadCurricula(
+  ids: string[] = ['triumph30', 'plug-podcast', 'discipleship-nationals'],
+): Promise<Record<string, CurriculumPayload['curriculum']>> {
+  const result: Record<string, CurriculumPayload['curriculum']> = {};
+  await Promise.all(
+    ids.map(async (id) => {
+      try {
+        const res = await fetch(`/content/curricula/${encodeURIComponent(id)}.json`);
+        if (!res.ok) return;
+        const json = (await res.json()) as CurriculumPayload;
+        if (json.curriculum) result[id] = json.curriculum;
+      } catch {
+        // Offline or missing curriculum — non-fatal
+      }
+    }),
+  );
+  return result;
+}
+
+export async function loadTranscriptIndex(
+  url = '/content/transcript-index.json',
+): Promise<TranscriptIndexEntry[]> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const json = (await res.json()) as TranscriptIndexEntry[];
+    return Array.isArray(json) ? json : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function loadTranscriptArtifact(
+  transcriptId: string,
+  baseUrl = '/content/transcripts',
+): Promise<TranscriptArtifactPayload> {
+  const hit = transcriptCache.get(transcriptId);
+  if (hit) return hit;
+  const res = await fetch(`${baseUrl.replace(/\/$/, '')}/${encodeURIComponent(transcriptId)}.json`);
+  if (!res.ok) throw new Error(`failed to load transcript ${transcriptId}: ${res.status}`);
+  const json = (await res.json()) as TranscriptArtifactPayload;
+  transcriptCache.set(transcriptId, json);
   return json;
 }
 

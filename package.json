@@ -18,7 +18,11 @@
     "legacy:test": "node --test",
     "pipeline": "npm run build -w @discipleos/content-pipeline && node packages/content-pipeline/dist/cli.js --repo .",
     "pipeline:test": "npm run test -w @discipleos/content-pipeline",
-    "tutor:ingest": "npm run build -w @discipleos/content-pipeline && node packages/content-pipeline/dist/ingest-cli.js --repo ."
+    "tutor:ingest": "npm run build -w @discipleos/content-pipeline && node packages/content-pipeline/dist/ingest-cli.js --repo .",
+    "dev:v2": "npm --prefix apps/web run dev",
+    "build:v2": "npm --prefix apps/web run build",
+    "test:v2": "npm --prefix apps/web test",
+    "test:e2e": "npm --prefix apps/web run test:e2e"
   },
   "workspaces": [
     "packages/*"

@@ -32,3 +32,7 @@ ios/**/*.xcuserdatad/
 /design-reference/*
 !/design-reference/README.md
 .pipeline-out/
+apps/web/dist/
+apps/web/test-results/
+apps/web/playwright-report/
+*.tsbuildinfo

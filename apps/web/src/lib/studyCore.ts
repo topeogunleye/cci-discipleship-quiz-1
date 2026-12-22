@@ -318,11 +318,24 @@ export async function saveSearchDocs(docs: SearchDoc[]): Promise<void> {
 
 /** Load the persisted search corpus, if any. */
 export async function loadSearchDocs(): Promise<SearchDoc[] | null> {
+  return loadMeta<SearchDoc[]>("search_docs");
+}
+
+/** Persist an arbitrary metadata value in the `meta` IndexedDB object store. */
+export async function saveMeta<T>(key: string, value: T): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(STORE_META, "readwrite");
+  tx.objectStore(STORE_META).put(value, key);
+  await txDone(tx);
+}
+
+/** Load an arbitrary metadata value from the `meta` IndexedDB object store. */
+export async function loadMeta<T>(key: string): Promise<T | null> {
   const db = await openDb();
   const tx = db.transaction(STORE_META, "readonly");
-  const req = tx.objectStore(STORE_META).get("search_docs");
+  const req = tx.objectStore(STORE_META).get(key);
   return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve((req.result as SearchDoc[] | undefined) ?? null);
+    req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
     req.onerror = () => reject(req.error ?? new Error("IndexedDB read failed"));
   });
 }

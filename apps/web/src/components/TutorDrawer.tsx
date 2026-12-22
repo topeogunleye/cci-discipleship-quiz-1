@@ -18,6 +18,8 @@ export interface TutorDrawerProps {
   onClose: () => void;
   activeDeckId?: string | null;
   activeDeckTitle?: string | null;
+  initialPrompt?: string | null;
+  onClearInitialPrompt?: () => void;
   offlineDocs: TutorSearchDoc[];
   cachedPassages?: CachedBiblePassage[];
   endpoint?: string;
@@ -29,6 +31,7 @@ export interface TutorDrawerProps {
     timestampStart: number;
     label: string;
   }) => void;
+  onOpenBibleRef?: (reference: string) => void;
   onStartQuiz: (deck: QuizDeckSuggestion) => void;
 }
 
@@ -58,10 +61,13 @@ export default function TutorDrawer({
   onClose,
   activeDeckId = null,
   activeDeckTitle = null,
+  initialPrompt = null,
+  onClearInitialPrompt,
   offlineDocs,
   cachedPassages = [],
   endpoint = '/api/tutor',
   onJumpToTimestamp,
+  onOpenBibleRef,
   onStartQuiz,
 }: TutorDrawerProps) {
   const [turns, setTurns] = useState<TutorTurn[]>([]);
@@ -75,6 +81,23 @@ export default function TutorDrawer({
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (open && initialPrompt && !isStreaming) {
+      const prompt = initialPrompt;
+      onClearInitialPrompt?.();
+      void submitQuestion(prompt);
+    }
+  }, [open, initialPrompt]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -227,6 +250,7 @@ export default function TutorDrawer({
               <button
                 key={idx}
                 type="button"
+                data-testid="tutor-lesson-citation"
                 onClick={() =>
                   onJumpToTimestamp({
                     deckId: c.deckId,
@@ -249,13 +273,17 @@ export default function TutorDrawer({
             <button
               key={idx}
               type="button"
-              onClick={() => setSelectedScripture(s)}
+              data-testid="tutor-scripture-citation"
+              onClick={() => {
+                setSelectedScripture(s);
+                onOpenBibleRef?.(s.reference);
+              }}
               title={
                 s.cachedText
                   ? `View cached ${s.reference} (${s.translation})`
-                  : `${s.reference} — referenced in lesson`
+                  : `Open ${s.reference} in Bible Drawer`
               }
-              className="mx-0.5 inline-flex items-center rounded-md bg-indigo-50 px-1.5 py-0.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors"
+              className="mx-0.5 inline-flex items-center rounded-md bg-indigo-50 px-1.5 py-0.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-700 hover:text-white transition-colors"
             >
               {s.label}
             </button>
@@ -297,14 +325,14 @@ export default function TutorDrawer({
                   ? 'Online · Hybrid Vector + BM25'
                   : 'Offline · Local Rust/WASM BM25'}
               </span>
-              <span className="text-slate-500">Citation-locked</span>
+              <span className="text-slate-600">Citation-locked</span>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close Study Tutor"
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-800"
           >
             ✕
           </button>
@@ -348,7 +376,7 @@ export default function TutorDrawer({
                   “{selectedScripture.cachedText}”
                 </p>
                 {selectedScripture.copyright && (
-                  <p className="mt-1 text-[11px] text-slate-500">
+                  <p className="mt-1 text-[11px] text-slate-600">
                     {selectedScripture.copyright}
                   </p>
                 )}
@@ -379,7 +407,7 @@ export default function TutorDrawer({
                 </p>
               </div>
               <div className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Try asking
                 </p>
                 {STARTER_PROMPTS.map((prompt) => (
@@ -406,7 +434,7 @@ export default function TutorDrawer({
                   </div>
                 ) : (
                   <div className="rounded-2xl rounded-bl-sm border border-slate-200 bg-surface p-4">
-                    <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500">
+                    <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-600">
                       <span>
                         {turn.mode === 'offline-wasm-bm25'
                           ? 'Offline Rust/WASM BM25'
@@ -435,7 +463,7 @@ export default function TutorDrawer({
                       turn.suggestedLessons &&
                       turn.suggestedLessons.length > 0 && (
                         <div className="mt-3 border-t border-slate-200 pt-2.5">
-                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
                             Closest related lessons
                           </p>
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -465,7 +493,7 @@ export default function TutorDrawer({
                     {/* "Quiz me on this" FSRS follow-up buttons */}
                     {!turn.streaming && turn.quizDecks && turn.quizDecks.length > 0 && (
                       <div className="mt-3 border-t border-slate-200 pt-2.5">
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
                           Practice with FSRS spaced repetition
                         </p>
                         <div className="mt-1.5 flex flex-wrap gap-2">
@@ -497,7 +525,9 @@ export default function TutorDrawer({
         >
           <div className="flex gap-2">
             <input
+              ref={inputRef}
               type="text"
+              data-testid="tutor-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={
@@ -506,7 +536,7 @@ export default function TutorDrawer({
                   : 'Search offline transcripts (Rust/WASM BM25)…'
               }
               disabled={isStreaming}
-              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+              className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-600 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
             />
             {isStreaming ? (
               <button
@@ -519,6 +549,7 @@ export default function TutorDrawer({
             ) : (
               <button
                 type="submit"
+                data-testid="tutor-submit"
                 disabled={!input.trim()}
                 className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-40"
               >
