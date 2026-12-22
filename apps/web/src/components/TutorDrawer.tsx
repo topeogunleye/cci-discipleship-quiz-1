@@ -236,6 +236,23 @@ export default function TutorDrawer({
     void submitQuestion(input);
   }
 
+function renderInlineMarkdown(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={i} className="font-semibold text-ink">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={i}>{part.slice(1, -1)}</em>;
+    }
+    return <span key={i}>{part}</span>;
+  });
+}
+
   function renderAnswerBody(turn: TutorTurn) {
     const segments = parseAnswerSegments(turn.text, turn.citations ?? []);
     return (
@@ -243,7 +260,7 @@ export default function TutorDrawer({
         <div className="whitespace-pre-wrap text-[14.5px] leading-[1.72] text-ink">
           {segments.map((seg, idx) => {
             if (seg.kind === 'text') {
-              return <span key={idx}>{seg.text}</span>;
+              return <span key={idx}>{renderInlineMarkdown(seg.text)}</span>;
             }
             if (seg.kind === 'lesson-citation') {
               const c: LessonCitation = seg.citation;

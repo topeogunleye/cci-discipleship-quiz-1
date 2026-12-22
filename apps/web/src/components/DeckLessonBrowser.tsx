@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  loadLessonTranscriptMap,
   loadTranscriptArtifact,
   type CurriculumPayload,
   type DeckSummary,
@@ -78,6 +79,17 @@ export default function DeckLessonBrowser({
   const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDurationMs, setMediaDurationMs] = useState<number | null>(null);
   const [mediaStatus, setMediaStatus] = useState<'idle' | 'ready' | 'auth' | 'offline'>('idle');
+  const [captionMap, setCaptionMap] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadLessonTranscriptMap().then((map) => {
+      if (!cancelled) setCaptionMap(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [cues, setCues] = useState<TranscriptCue[]>([]);
   const [transcriptTitle, setTranscriptTitle] = useState<string>('');
   const [transcriptLoading, setTranscriptLoading] = useState(false);
@@ -240,6 +252,11 @@ export default function DeckLessonBrowser({
     if (activeLesson?.kind !== 'lms' || !activeLesson.objectKey) return null;
     return `/api/videos?key=${encodeURIComponent(activeLesson.objectKey)}`;
   }, [activeLesson?.kind, activeLesson?.objectKey]);
+
+  const captionsSrc = useMemo(() => {
+    if (activeLesson?.kind !== 'lms' || !activeLesson.videoId) return null;
+    return captionMap[activeLesson.videoId] ?? null;
+  }, [activeLesson?.kind, activeLesson?.videoId, captionMap]);
 
   const useRealVideo = Boolean(videoSrc && mediaStatus !== 'auth' && mediaStatus !== 'offline');
 
@@ -587,10 +604,21 @@ export default function DeckLessonBrowser({
                         onPlay={() => setIsPlaying(true)}
                         onPause={() => setIsPlaying(false)}
                         onEnded={() => setIsPlaying(false)}
+                        crossOrigin="use-credentials"
                         onError={() => {
                           void handleVideoError();
                         }}
-                      />
+                      >
+                        {captionsSrc && (
+                          <track
+                            kind="captions"
+                            src={captionsSrc}
+                            srcLang="en"
+                            label="English"
+                            default
+                          />
+                        )}
+                      </video>
                     ) : (
                       <div
                         className="flex h-full w-full flex-col items-center justify-center p-6 text-center text-[#F3EDE4]"

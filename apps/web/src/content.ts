@@ -217,3 +217,24 @@ export async function loadTutorSearchCorpus(
   }
   return [];
 }
+
+export async function loadLessonTranscriptMap(
+  url = contentUrl('lesson-transcripts.json'),
+): Promise<Record<string, string>> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return {};
+    const json = (await res.json()) as {
+      transcripts?: Array<{ videoId?: string; file?: string }>;
+    };
+    const out: Record<string, string> = {};
+    for (const entry of json.transcripts ?? []) {
+      if (entry.videoId && entry.file) {
+        out[entry.videoId] = `/transcript/${encodeURIComponent(entry.file.replace(/\.srt$/i, '.vtt'))}`;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
