@@ -100,7 +100,16 @@ export interface TranscriptIndexEntry {
 const deckCache = new Map<string, DeckArtifactPayload>();
 const transcriptCache = new Map<string, TranscriptArtifactPayload>();
 
-export async function loadManifest(url = '/content/manifest.json'): Promise<PipelineManifest> {
+const APP_BASE_URL = (
+  (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) ||
+  '/'
+).replace(/\/?$/, '/');
+
+export function contentUrl(relPath: string): string {
+  return `${APP_BASE_URL}content/${relPath.replace(/^\/+/, '')}`;
+}
+
+export async function loadManifest(url = contentUrl('manifest.json')): Promise<PipelineManifest> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`failed to load manifest: ${res.status}`);
   const json = await res.json();
@@ -112,7 +121,7 @@ export async function loadManifest(url = '/content/manifest.json'): Promise<Pipe
 
 export async function loadDeckArtifact(
   deckId: string,
-  baseUrl = '/content/decks',
+  baseUrl = contentUrl('decks'),
 ): Promise<DeckArtifactPayload> {
   const hit = deckCache.get(deckId);
   if (hit) return hit;
@@ -127,7 +136,7 @@ export async function loadDeckArtifact(
 }
 
 export async function loadLessonVideos(
-  url = '/content/lesson-videos.json',
+  url = contentUrl('lesson-videos.json'),
 ): Promise<LessonVideoEntry[]> {
   try {
     const res = await fetch(url);
@@ -146,7 +155,7 @@ export async function loadCurricula(
   await Promise.all(
     ids.map(async (id) => {
       try {
-        const res = await fetch(`/content/curricula/${encodeURIComponent(id)}.json`);
+        const res = await fetch(contentUrl(`curricula/${encodeURIComponent(id)}.json`));
         if (!res.ok) return;
         const json = (await res.json()) as CurriculumPayload;
         if (json.curriculum) result[id] = json.curriculum;
@@ -159,7 +168,7 @@ export async function loadCurricula(
 }
 
 export async function loadTranscriptIndex(
-  url = '/content/transcript-index.json',
+  url = contentUrl('transcript-index.json'),
 ): Promise<TranscriptIndexEntry[]> {
   try {
     const res = await fetch(url);
@@ -173,7 +182,7 @@ export async function loadTranscriptIndex(
 
 export async function loadTranscriptArtifact(
   transcriptId: string,
-  baseUrl = '/content/transcripts',
+  baseUrl = contentUrl('transcripts'),
 ): Promise<TranscriptArtifactPayload> {
   const hit = transcriptCache.get(transcriptId);
   if (hit) return hit;
@@ -185,7 +194,7 @@ export async function loadTranscriptArtifact(
 }
 
 export async function loadTutorSearchCorpus(
-  url = '/content/tutor-search-docs.json',
+  url = contentUrl('tutor-search-docs.json'),
 ): Promise<TutorSearchDoc[]> {
   try {
     const res = await fetch(url);

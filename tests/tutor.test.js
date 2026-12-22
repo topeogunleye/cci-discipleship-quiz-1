@@ -266,3 +266,57 @@ test('Invariant: Zero ungrounded/fabricated scripture quotes and bogus citations
   assert.doesNotMatch(done.data.answer, /Lesson 999/);
   assert.doesNotMatch(done.data.answer, /Hezekiah 4:12/);
 });
+
+test('Production adapter: GEMINI_API_KEY streams Gemini SSE tokens and enforces citation lock', async () => {
+  const endpoint = await import(pathToFileURL(path.join(REPO, 'functions/api/tutor.js')).href);
+  const sample = retriever.retrieve('criminal on the cross justification', { topK: 4 });
+  const first = sample.chunks[0];
+  const validCite = tutor.formatLessonCitation(first.lesson_number, first.timestamp_start);
+
+  let calledUrl = '';
+  let calledApiKey = '';
+  const fakeFetcher = async (url, init) => {
+    calledUrl = String(url);
+    calledApiKey = init && init.headers ? init.headers['x-goog-api-key'] : '';
+    const enc = new TextEncoder();
+    const sse = [
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: `Justification is a legal declaration ${validCite}. ` }] } }] })}\n\n`,
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Scripture confirms this in [Romans 8:33-34].' }] } }] })}\n\n`,
+    ].join('');
+    return new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(enc.encode(sse));
+          c.close();
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+    );
+  };
+
+  const req = new Request('https://study.example.org/api/tutor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: 'How does the lesson use the criminal on the cross to explain justification?',
+    }),
+  });
+
+  const res = await endpoint.onRequestPost({
+    request: req,
+    env: { GEMINI_API_KEY: 'test-gemini-key', TUTOR_LLM_MODEL: 'gemini-2.5-flash' },
+    localRetriever: retriever,
+    fetcher: fakeFetcher,
+  });
+
+  assert.equal(res.status, 200);
+  assert.match(calledUrl, /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-2\.5-flash:streamGenerateContent\?alt=sse$/);
+  assert.equal(calledApiKey, 'test-gemini-key');
+
+  const events = await parseSseResponse(res);
+  const done = events.find((e) => e.event === 'done');
+  assert.ok(done);
+  assert.equal(done.data.grounded, true);
+  assert.match(done.data.answer, /Justification is a legal declaration/);
+  assert.equal(done.data.invalidCitationsStripped.length, 0);
+});

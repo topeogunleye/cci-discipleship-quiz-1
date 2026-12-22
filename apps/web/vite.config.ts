@@ -113,9 +113,16 @@ function pipelineContentPlugin(): Plugin {
   ) => {
     const rawUrl = req.url ?? '';
     const pathname = rawUrl.split('?')[0];
-    if (!pathname.startsWith('/content/')) return next();
+    const normalizedBase = (process.env.VITE_BASE_PATH || '/').replace(/\/?$/, '/');
+    const contentPrefix = `${normalizedBase}content/`;
+    const matchedPrefix = pathname.startsWith(contentPrefix)
+      ? contentPrefix
+      : pathname.startsWith('/content/')
+        ? '/content/'
+        : null;
+    if (!matchedPrefix) return next();
 
-    const rel = decodeURIComponent(pathname.slice('/content/'.length));
+    const rel = decodeURIComponent(pathname.slice(matchedPrefix.length));
     if (rel.includes('..')) {
       res.statusCode = 400;
       res.end('Invalid path');
@@ -180,6 +187,7 @@ function pipelineContentPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react(), pipelineContentPlugin()],
   server: { port: 5173 },
   preview: { port: 4173 },

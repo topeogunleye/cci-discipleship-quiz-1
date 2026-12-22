@@ -1105,6 +1105,64 @@ async function* streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher = fe
   }
 }
 
+async function* streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher = fetch }) {
+  const model = env.TUTOR_LLM_MODEL || 'gemini-2.5-flash';
+  const url = (
+    env.TUTOR_LLM_URL ||
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
+  );
+  const res = await fetcher(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': env.GEMINI_API_KEY,
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig: { temperature: 0.1 },
+    }),
+  });
+  if (!res.ok || !res.body) {
+    throw new Error(`Upstream Gemini LLM stream failed (${res.status})`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() || '';
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+      try {
+        const parsed = JSON.parse(payload);
+        const parts =
+          parsed &&
+          parsed.candidates &&
+          parsed.candidates[0] &&
+          parsed.candidates[0].content &&
+          parsed.candidates[0].content.parts;
+        if (Array.isArray(parts)) {
+          const delta = parts
+            .map((p) => (p && typeof p.text === 'string' ? p.text : ''))
+            .join('');
+          if (delta.length > 0) {
+            yield delta;
+          }
+        }
+      } catch (_) {}
+    }
+  }
+}
+
 async function* streamTextChunks(text, chunkSize = 36) {
   for (let i = 0; i < text.length; i += chunkSize) {
     yield text.slice(i, i + chunkSize);
@@ -1166,8 +1224,19 @@ function createTutorSseStream({
         });
 
         let rawAnswer = '';
+        const hasGeminiKey = Boolean(env && env.GEMINI_API_KEY);
+        const hasOpenAiKey = Boolean(env && env.OPENAI_API_KEY);
+        const preferredProvider = String((env && env.TUTOR_LLM_PROVIDER) || '').toLowerCase();
+        const useGemini =
+          preferredProvider === 'gemini'
+            ? hasGeminiKey
+            : preferredProvider === 'openai'
+              ? false
+              : hasGeminiKey;
         const shouldUseLlm =
-          retrieval.grounded && (typeof llmStreamFn === 'function' || Boolean(env && env.OPENAI_API_KEY && env.TUTOR_USE_LLM !== 'false'));
+          retrieval.grounded &&
+          (typeof llmStreamFn === 'function' ||
+            ((hasGeminiKey || hasOpenAiKey) && env.TUTOR_USE_LLM !== 'false'));
 
         if (shouldUseLlm) {
           const systemPrompt = buildTutorSystemPrompt();
@@ -1180,7 +1249,9 @@ function createTutorSseStream({
           const tokenIter =
             typeof llmStreamFn === 'function'
               ? llmStreamFn({ systemPrompt, userPrompt, retrieval })
-              : streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher });
+              : useGemini
+                ? streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher })
+                : streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher });
 
           for await (const delta of tokenIter) {
             rawAnswer += delta;

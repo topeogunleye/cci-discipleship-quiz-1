@@ -62,6 +62,18 @@ jobs:
       - name: Build the app
         run: node scripts/build.js
 
+      - name: Build DiscipleOS v2 staged app (/v2/)
+        env:
+          VITE_BASE_PATH: /v2/
+          VITE_COHORT_URL: ${{ vars.VITE_COHORT_URL }}
+        run: |
+          node packages/content-pipeline/dist/cli.js --repo .
+          node packages/content-pipeline/dist/ingest-cli.js --repo . --provider local-hash --dry-run
+          npm --prefix apps/web ci
+          npm --prefix apps/web run build
+          rm -rf dist/v2
+          cp -r apps/web/dist dist/v2
+
       - name: Deploy private ESV rate-limiter Worker
         if: github.ref == 'refs/heads/main'
         uses: cloudflare/wrangler-action@v4

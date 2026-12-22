@@ -82,7 +82,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Pipeline content artifacts: network-first with cache fallback
-  if (url.pathname.startsWith('/content/')) {
+  const scopePath = new URL(self.registration.scope).pathname.replace(/\/?$/, '/');
+  if (url.pathname.startsWith(`${scopePath}content/`) || url.pathname.startsWith('/content/')) {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CONTENT_CACHE);

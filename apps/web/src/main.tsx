@@ -10,7 +10,8 @@ if (
   (window.location.protocol === 'https:' || window.location.protocol === 'http:')
 ) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => {
+    const swUrl = `${(import.meta.env.BASE_URL || '/').replace(/\/?$/, '/')}sw.js`;
+    void navigator.serviceWorker.register(swUrl).catch(() => {
       // Non-fatal in dev or unsupported contexts
     });
   });
