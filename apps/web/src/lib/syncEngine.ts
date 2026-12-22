@@ -36,6 +36,7 @@ export interface SyncStatusSnapshot {
   deviceId: string;
   accountEmail: string | null;
   supabaseConfigured: boolean;
+  videoSessionReady: boolean;
   lastError: string | null;
 }
 
@@ -266,6 +267,7 @@ export class OfflineSyncController {
   private supabaseClient: SupabaseClient | null = null;
   private accountEmail: string | null = null;
   private supabaseConfigured = false;
+  private videoSessionReady = false;
   private transport: SyncTransport;
   private listeners = new Set<(status: SyncStatusSnapshot, log: StudyEvent[]) => void>();
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -337,6 +339,7 @@ export class OfflineSyncController {
       deviceId: this.deviceId,
       accountEmail: this.accountEmail,
       supabaseConfigured: this.supabaseConfigured,
+      videoSessionReady: this.videoSessionReady,
       lastError: this.lastError,
     };
   }
@@ -420,17 +423,45 @@ export class OfflineSyncController {
     }
   }
 
+  private async syncVideoSessionCookie(session: Session | null): Promise<void> {
+    if (typeof fetch === 'undefined' || !this.isOnline) return;
+    try {
+      const res = await fetch('/api/auth/session', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          session?.access_token ? { accessToken: session.access_token } : { clear: true },
+        ),
+      });
+      this.videoSessionReady = Boolean(session?.access_token && res.ok);
+      this.emit();
+    } catch {
+      this.videoSessionReady = false;
+      this.emit();
+    }
+  }
+
   private applySession(session: Session | null): void {
     this.accountEmail = session?.user?.email ?? null;
+    if (!session) {
+      this.videoSessionReady = false;
+    }
     if (this.transport instanceof DefaultSyncTransport) {
       this.transport.setSupabase(this.supabaseClient, session);
     }
     if (session) {
       this.localOnly = false;
       this.emit();
-      if (this.isOnline) void this.syncNow();
+      if (this.isOnline) {
+        void this.syncVideoSessionCookie(session);
+        void this.syncNow();
+      }
     } else {
       this.emit();
+      if (this.isOnline) {
+        void this.syncVideoSessionCookie(null);
+      }
     }
   }
 

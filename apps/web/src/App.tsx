@@ -70,6 +70,7 @@ export default function App() {
     deviceId: 'web-init',
     accountEmail: null,
     supabaseConfigured: false,
+    videoSessionReady: false,
     lastError: null,
   });
 
@@ -425,6 +426,8 @@ export default function App() {
                   curricula={curricula}
                   transcriptIndex={transcriptIndex}
                   bookmarks={bookmarks}
+                  accountEmail={syncStatus.accountEmail}
+                  videoSessionReady={syncStatus.videoSessionReady}
                   jumpTarget={jumpTarget}
                   onClearJumpTarget={() => setJumpTarget(null)}
                   onToggleBookmark={handleToggleBookmark}

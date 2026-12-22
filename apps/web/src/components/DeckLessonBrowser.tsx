@@ -25,6 +25,8 @@ export interface DeckLessonBrowserProps {
   curricula: Record<string, CurriculumPayload['curriculum']>;
   transcriptIndex: TranscriptIndexEntry[];
   bookmarks: Record<string, boolean>;
+  accountEmail?: string | null;
+  videoSessionReady?: boolean;
   jumpTarget: LessonJumpTarget | null;
   onClearJumpTarget: () => void;
   onToggleBookmark: (deckId: string, nextValue: boolean) => void;
@@ -50,6 +52,8 @@ export default function DeckLessonBrowser({
   curricula,
   transcriptIndex,
   bookmarks,
+  accountEmail = null,
+  videoSessionReady = false,
   jumpTarget,
   onClearJumpTarget,
   onToggleBookmark,
@@ -66,6 +70,8 @@ export default function DeckLessonBrowser({
   // Video + transcript playback clock (works seamlessly both with HTML5/YouTube and offline!)
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [mediaDurationMs, setMediaDurationMs] = useState<number | null>(null);
+  const [mediaStatus, setMediaStatus] = useState<'idle' | 'ready' | 'auth' | 'offline'>('idle');
   const [cues, setCues] = useState<TranscriptCue[]>([]);
   const [transcriptTitle, setTranscriptTitle] = useState<string>('');
   const [transcriptLoading, setTranscriptLoading] = useState(false);
@@ -99,6 +105,7 @@ export default function DeckLessonBrowser({
           title: v.title,
           kind: 'lms' as const,
           videoId: v.id,
+          objectKey: v.objectKey || null,
           youtubeId: null as string | null,
           transcriptId: transcript?.id ?? null,
         };
@@ -119,6 +126,7 @@ export default function DeckLessonBrowser({
             title: ep.title,
             kind: 'youtube' as const,
             videoId: ep.videoId,
+            objectKey: null as string | null,
             youtubeId: ep.videoId,
             transcriptId: null as string | null,
           },
@@ -132,6 +140,7 @@ export default function DeckLessonBrowser({
             title: cur.edition.title,
             kind: 'youtube' as const,
             videoId: cur.edition.videoId,
+            objectKey: null as string | null,
             youtubeId: cur.edition.videoId,
             transcriptId: null as string | null,
           },
@@ -149,6 +158,7 @@ export default function DeckLessonBrowser({
         title: t.title,
         kind: 'lms' as const,
         videoId: t.videoId ?? t.id,
+        objectKey: null as string | null,
         youtubeId: null as string | null,
         transcriptId: t.id,
       }));
@@ -221,14 +231,32 @@ export default function DeckLessonBrowser({
     };
   }, [activeLesson?.transcriptId, activeLesson?.title]);
 
+  const videoSrc = useMemo(() => {
+    if (activeLesson?.kind !== 'lms' || !activeLesson.objectKey) return null;
+    return `/api/videos?key=${encodeURIComponent(activeLesson.objectKey)}`;
+  }, [activeLesson?.kind, activeLesson?.objectKey]);
+
+  const useRealVideo = Boolean(videoSrc && mediaStatus !== 'auth' && mediaStatus !== 'offline');
+
+  // Reset media state when lesson or auth cookie changes
+  useEffect(() => {
+    setMediaDurationMs(null);
+    if (!videoSrc) {
+      setMediaStatus('offline');
+      return;
+    }
+    setMediaStatus('idle');
+  }, [videoSrc, videoSessionReady, accountEmail]);
+
   const totalDurationMs = useMemo(() => {
+    if (mediaDurationMs && mediaDurationMs > 0) return mediaDurationMs;
     if (cues.length === 0) return 600_000;
     return Math.max(60_000, cues[cues.length - 1].endMs);
-  }, [cues]);
+  }, [cues, mediaDurationMs]);
 
-  // Simulated media clock when user clicks Play (keeps transcript sync alive offline / without R2 video)
+  // Simulated media clock ONLY when no real video stream is playing (offline / transcript-only fallback)
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isPlaying || useRealVideo) return;
     const id = window.setInterval(() => {
       setCurrentTimeMs((prev) => {
         if (prev + 500 >= totalDurationMs) {
@@ -239,7 +267,43 @@ export default function DeckLessonBrowser({
       });
     }, 500);
     return () => window.clearInterval(id);
-  }, [isPlaying, totalDurationMs]);
+  }, [isPlaying, totalDurationMs, useRealVideo]);
+
+  function handleTogglePlay() {
+    const el = videoRef.current;
+    if (useRealVideo && el) {
+      if (el.paused) {
+        el.muted = false;
+        void el.play().catch(() => {
+          // If browser blocks or stream isn't ready, fall back cleanly
+          setIsPlaying((p) => !p);
+        });
+      } else {
+        el.pause();
+      }
+      return;
+    }
+    setIsPlaying((p) => !p);
+  }
+
+  async function handleVideoError() {
+    if (!videoSrc) {
+      setMediaStatus('offline');
+      return;
+    }
+    try {
+      const probe = await fetch(videoSrc, { method: 'HEAD', credentials: 'same-origin' });
+      if (probe.status === 401 || probe.status === 403) {
+        setMediaStatus('auth');
+        setIsPlaying(false);
+        return;
+      }
+    } catch {
+      // Network unreachable
+    }
+    setMediaStatus('offline');
+    setIsPlaying(false);
+  }
 
   const activeCueIndex = useMemo(() => {
     if (cues.length === 0) return -1;
@@ -535,33 +599,64 @@ export default function DeckLessonBrowser({
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
                     />
+                  ) : useRealVideo && videoSrc ? (
+                    <video
+                      key={`${videoSrc}:${videoSessionReady ? '1' : '0'}`}
+                      ref={videoRef}
+                      src={videoSrc}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      aria-label={activeLesson?.title || selectedDeck.title}
+                      className="h-full w-full bg-black object-contain"
+                      onLoadedMetadata={(e) => {
+                        const dur = e.currentTarget.duration;
+                        if (Number.isFinite(dur) && dur > 0) {
+                          setMediaDurationMs(Math.floor(dur * 1000));
+                        }
+                        if (currentTimeMs > 0) {
+                          e.currentTarget.currentTime = currentTimeMs / 1000;
+                        }
+                        setMediaStatus('ready');
+                      }}
+                      onTimeUpdate={(e) =>
+                        setCurrentTimeMs(Math.floor(e.currentTarget.currentTime * 1000))
+                      }
+                      onPlay={() => setIsPlaying(true)}
+                      onPause={() => setIsPlaying(false)}
+                      onEnded={() => setIsPlaying(false)}
+                      onError={() => {
+                        void handleVideoError();
+                      }}
+                    />
                   ) : (
                     <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-slate-900 to-brand-dark/70 p-6 text-center text-white">
-                      <video
-                        ref={videoRef}
-                        className="sr-only"
-                        aria-label={activeLesson?.title || selectedDeck.title}
-                        onTimeUpdate={(e) =>
-                          setCurrentTimeMs(Math.floor(e.currentTarget.currentTime * 1000))
-                        }
-                      />
                       <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-white">
-                        Synced Video &amp; Transcript Player
+                        {mediaStatus === 'auth'
+                          ? 'Sign In Required for Lesson Video'
+                          : 'Offline Transcript Player'}
                       </span>
                       <h3 className="mt-3 max-w-lg text-lg font-bold">
                         {activeLesson?.title || selectedDeck.title}
                       </h3>
-                      <p
-                        data-testid="lesson-video-time"
-                        className="mt-2 font-mono text-2xl font-bold tracking-tight text-white"
-                      >
+                      <p className="mt-2 font-mono text-2xl font-bold tracking-tight text-white">
                         {formatTimestamp(Math.floor(currentTimeMs / 1000))} /{' '}
                         {formatTimestamp(Math.floor(totalDurationMs / 1000))}
                       </p>
                       <p className="mt-1 max-w-md text-xs text-slate-200">
-                        Click any transcript cue below to jump immediately, or use the playback
-                        controls to follow along offline.
+                        {mediaStatus === 'auth'
+                          ? 'Click the Sync / Account pill in the top bar to sign in with your CCI account and stream this lesson with full audio & video.'
+                          : 'Click any transcript cue below to jump immediately, or press Play to follow along offline.'}
                       </p>
+                      {mediaStatus === 'auth' && (
+                        <button
+                          type="button"
+                          onClick={() => setMediaStatus('idle')}
+                          className="mt-3 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
+                        >
+                          Retry Video Stream
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -570,7 +665,7 @@ export default function DeckLessonBrowser({
                 <div className="flex flex-wrap items-center gap-3 bg-slate-900 px-4 py-3 text-xs text-white">
                   <button
                     type="button"
-                    onClick={() => setIsPlaying((p) => !p)}
+                    onClick={handleTogglePlay}
                     className="rounded-lg bg-brand px-3 py-1.5 font-semibold text-white hover:bg-brand-dark"
                   >
                     {isPlaying ? 'Pause' : 'Play'}
@@ -601,8 +696,9 @@ export default function DeckLessonBrowser({
                       className="h-1.5 flex-1 accent-brand"
                     />
                   </label>
-                  <span className="font-mono text-xs text-slate-200">
-                    {formatTimestamp(Math.floor(currentTimeMs / 1000))}
+                  <span data-testid="lesson-video-time" className="font-mono text-xs text-slate-200">
+                    {formatTimestamp(Math.floor(currentTimeMs / 1000))} /{' '}
+                    {formatTimestamp(Math.floor(totalDurationMs / 1000))}
                   </span>
                 </div>
               </div>
