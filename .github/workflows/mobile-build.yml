@@ -6,6 +6,18 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      app_version:
+        description: 'App bundle to package (legacy or v2)'
+        type: choice
+        default: legacy
+        options:
+          - legacy
+          - v2
+      api_base:
+        description: 'Hosted Pages API origin for v2 native QA builds (blank = production)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -70,8 +82,19 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Install apps/web dependencies (v2 native build)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.app_version == 'v2' }}
+        run: npm --prefix apps/web ci
+
       - name: Build and sync the Android web assets
-        run: npm run sync:android
+        env:
+          VITE_API_BASE: ${{ inputs.api_base }}
+        run: |
+          if [ "${{ inputs.app_version }}" = "v2" ]; then
+            npm run sync:android:v2
+          else
+            npm run sync:android
+          fi
 
       - name: Build debug APK
         working-directory: android
@@ -80,7 +103,7 @@ jobs:
       - name: Upload Android APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cci-android-debug-apk
+          name: ${{ inputs.app_version == 'v2' && 'cci-android-debug-apk-v2' || 'cci-android-debug-apk' }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
@@ -102,8 +125,19 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Install apps/web dependencies (v2 native build)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.app_version == 'v2' }}
+        run: npm --prefix apps/web ci
+
       - name: Build and sync the iOS web assets
-        run: npm run sync:ios
+        env:
+          VITE_API_BASE: ${{ inputs.api_base }}
+        run: |
+          if [ "${{ inputs.app_version }}" = "v2" ]; then
+            npm run sync:ios:v2
+          else
+            npm run sync:ios
+          fi
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -130,7 +164,7 @@ jobs:
       - name: Upload iOS Simulator app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cci-ios-simulator-app
+          name: ${{ inputs.app_version == 'v2' && 'cci-ios-simulator-app-v2' || 'cci-ios-simulator-app' }}
           path: ${{ runner.temp }}/CCI-DiscipleshipStudy-iOS-Simulator.zip
           if-no-files-found: error
           retention-days: 14

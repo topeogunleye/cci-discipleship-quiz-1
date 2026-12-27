@@ -12,6 +12,7 @@ const home = 'https://cci-discipleship-quiz.pages.dev/';
 test('public home is useful without JavaScript and declares one consistent search identity', () => {
   const html = read('dist/index.html');
   assert.match(html, /<h1>CCI Discipleship/);
+  assert.match(html, /href="v2\/"/);
   assert.match(html, /href="app\/"/);
   assert.doesNotMatch(html, /name="robots" content="noindex"|id="app"|supabase\.bundle/);
   const canonical = [...html.matchAll(/rel="canonical" href="([^"]+)"/g)];
@@ -46,7 +47,7 @@ test('web and native entries resolve shared resources without changing API origi
       assert.ok(fs.existsSync(path.join(root, output, asset)), `${output}/${asset} must be precacheable`);
     }
   }
-  assert.match(read('dist/offline.html'), /href="\.\/app\/"/);
+  assert.match(read('dist/offline.html'), /href="\.\/v2\/"/);
   assert.match(read('dist-native/offline.html'), /href="\.\/"/);
 });
 
@@ -61,9 +62,9 @@ test('legacy study links and authentication callbacks keep their query and fragm
   }
   assert.equal(visit('', '#/chapter/my-deck'), 'app/#/chapter/my-deck');
   assert.equal(visit('?from=bookmark', '#/settings'), 'app/?from=bookmark#/settings');
-  assert.equal(visit('', '#access_token=test-only&type=signup'), 'app/#access_token=test-only&type=signup');
-  assert.equal(visit('?code=test-only', ''), 'app/?code=test-only');
-  assert.equal(visit('', '#error=access_denied'), 'app/#error=access_denied');
+  assert.equal(visit('', '#access_token=test-only&type=signup'), 'v2/#access_token=test-only&type=signup');
+  assert.equal(visit('?code=test-only', ''), 'v2/?code=test-only');
+  assert.equal(visit('', '#error=access_denied'), 'v2/#error=access_denied');
   assert.equal(visit('?redirect=https://example.org', ''), null);
   assert.equal(visit('', '#chapters'), null);
   assert.equal(visit('', ''), null);

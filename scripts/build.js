@@ -185,5 +185,5 @@ const nativeManifest = JSON.parse(read('manifest.webmanifest'));
 nativeManifest.start_url = './';
 fs.writeFileSync(path.join(nativeOutputDir, 'manifest.webmanifest'), JSON.stringify(nativeManifest, null, 2) + '\n');
 fs.writeFileSync(path.join(nativeOutputDir, 'service-worker.js'), read('service-worker.js').replace(/^  '(?:app|plug-podcast|discipleship-nationals|triumph30)\/',\r?\n/gm, ''));
-fs.writeFileSync(path.join(outputDir, 'offline.html'), read('offline.html').replace('href="./"', 'href="./app/"'));
+fs.writeFileSync(path.join(outputDir, 'offline.html'), read('offline.html').replace('href="./"', 'href="./v2/"'));
 console.log(`Built public landing, core, Plug Podcast, Discipleship Nationals, Triumph30, and native apps (${Buffer.byteLength(html)} bytes)`);

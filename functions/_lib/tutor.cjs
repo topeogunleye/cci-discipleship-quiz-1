@@ -917,7 +917,7 @@ function synthesizeGroundedAnswer({ query, chunks, cachedPassages, grounded, clo
 // ---------------------------------------------------------------------------
 
 const EMBEDDING_CONNECT_TIMEOUT_MS = 5000;
-const LLM_CONNECT_TIMEOUT_MS = 10000;
+const LLM_CONNECT_TIMEOUT_MS = 15000;
 
 async function fetchWithConnectTimeout(fetcher, url, init, timeoutMs) {
   if (typeof AbortController !== 'function' || !timeoutMs || timeoutMs <= 0) {
@@ -1162,7 +1162,23 @@ async function* streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher = fe
     env.TUTOR_LLM_URL ||
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
   );
-  const res = await fetchWithConnectTimeout(
+  const baseBody = {
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+    generationConfig: { temperature: 0.1 },
+  };
+  const supportsZeroThinkingBudget = /gemini-(?:2\.5|flash-latest)/i.test(model);
+  const requestBody = supportsZeroThinkingBudget
+    ? {
+        ...baseBody,
+        generationConfig: {
+          ...baseBody.generationConfig,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }
+    : baseBody;
+
+  let res = await fetchWithConnectTimeout(
     fetcher,
     url,
     {
@@ -1171,14 +1187,26 @@ async function* streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher = fe
         'Content-Type': 'application/json',
         'x-goog-api-key': env.GEMINI_API_KEY,
       },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: { temperature: 0.1 },
-      }),
+      body: JSON.stringify(requestBody),
     },
     LLM_CONNECT_TIMEOUT_MS,
   );
+  // If an updated alias rejects thinkingBudget (HTTP 400), retry once without thinkingConfig.
+  if (res.status === 400 && supportsZeroThinkingBudget) {
+    res = await fetchWithConnectTimeout(
+      fetcher,
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': env.GEMINI_API_KEY,
+        },
+        body: JSON.stringify(baseBody),
+      },
+      LLM_CONNECT_TIMEOUT_MS,
+    );
+  }
   if (!res.ok || !res.body) {
     throw new Error(`Upstream Gemini LLM stream failed (${res.status})`);
   }
@@ -1208,7 +1236,8 @@ async function* streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher = fe
           parsed.candidates[0].content.parts;
         if (Array.isArray(parts)) {
           const delta = parts
-            .map((p) => (p && typeof p.text === 'string' ? p.text : ''))
+            .filter((p) => p && !p.thought && typeof p.text === 'string')
+            .map((p) => p.text)
             .join('');
           if (delta.length > 0) {
             yield delta;
