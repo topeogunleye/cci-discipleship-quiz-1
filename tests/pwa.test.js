@@ -10,7 +10,7 @@ const manifest = JSON.parse(read('manifest.webmanifest'));
 
 test('web app manifest declares standalone install metadata and valid icon assets', () => {
   assert.equal(manifest.display, 'standalone');
-  assert.equal(manifest.start_url, './app/');
+  assert.equal(manifest.start_url, './v2/');
   assert.equal(manifest.scope, './');
   for (const size of [192, 512]) {
     const icon = manifest.icons.find(item => item.sizes === `${size}x${size}`);
