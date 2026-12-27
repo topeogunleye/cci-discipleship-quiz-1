@@ -321,6 +321,21 @@ export default function App() {
     [handleStartQuizSuggestion],
   );
 
+  const handleStartFocusedReview = useCallback(
+    (deck: DeckSummary, focusQuestionIds: string[], lessonTitle?: string) => {
+      void handleStartQuizSuggestion({
+        deckId: deck.id,
+        legacyDeckId: deck.legacyDeckId,
+        deckTitle: deck.title,
+        lessonTitle: lessonTitle || deck.title,
+        lessonNumber: 1,
+        timestampStart: 0,
+        focusQuestionIds,
+      });
+    },
+    [handleStartQuizSuggestion],
+  );
+
   const handleJumpToTimestamp = useCallback((target: LessonJumpTarget) => {
     setTutorOpen(false);
     openStudio({ deckId: target.deckId, lessonId: target.lessonId,
@@ -606,7 +621,9 @@ export default function App() {
                     decks={decks}
                     eventLog={eventLog}
                     wasmReady={wasmReady}
+                    offlineDocs={offlineDocs}
                     onStartDeckReview={handleStartDeckReview}
+                    onStartFocusedReview={handleStartFocusedReview}
                     onBrowseDecks={navigation.backToLibrary}
                     onOpenTutor={() => setTutorOpen(true)}
                     onOpenCohort={() => setActiveView('cohort')}

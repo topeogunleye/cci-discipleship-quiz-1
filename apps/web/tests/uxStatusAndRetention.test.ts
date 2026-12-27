@@ -17,7 +17,11 @@ import {
   type SyncTransportResult,
 } from '../src/lib/syncEngine';
 import { describeSyncStatus } from '../src/lib/syncStatusModel';
-import { computeTodayStudyMetrics, hasValidRetentionState } from '../src/lib/studyMetrics';
+import {
+  computeTodayStudyMetrics,
+  formatRelativeReviewDue,
+  hasValidRetentionState,
+} from '../src/lib/studyMetrics';
 
 beforeAll(async () => {
   const wasmBytes = await readFile(
@@ -605,5 +609,65 @@ describe('computeTodayStudyMetrics (scheduler validity rules: unknown vs real 0%
     });
     expect(epochMetrics.avgRetentionPct).toBe(100);
     expect(epochMetrics.retentionSamples).toBe(1);
+  });
+
+  it('sorts scheduled items soonest-due first, builds a 7-day forecast, and formats relative due labels cleanly', () => {
+    const cards: Record<string, CardSummary> = {
+      q_later: {
+        attempts: 1,
+        correct: 1,
+        reviews: 1,
+        stability: 4,
+        difficulty: 5,
+        last_grade: 3,
+        last_review_ms: NOW - 1000,
+        due_at_ms: NOW + 3 * DAY_MS,
+      },
+      q_overdue: {
+        attempts: 2,
+        correct: 0,
+        reviews: 2,
+        stability: 0.6,
+        difficulty: 8,
+        last_grade: 1,
+        last_review_ms: NOW - 2 * DAY_MS,
+        due_at_ms: NOW - 60_000,
+      },
+      q_tomorrow: {
+        attempts: 1,
+        correct: 0,
+        reviews: 1,
+        stability: 0.8,
+        difficulty: 7,
+        last_grade: 1,
+        last_review_ms: NOW - 5000,
+        due_at_ms: NOW + 14 * 3_600_000,
+      },
+    };
+
+    const metrics = computeTodayStudyMetrics({
+      cards,
+      todayIso: TODAY,
+      nowMs: NOW,
+      wasmReady: true,
+      getRetrievability: retrievability,
+    });
+
+    expect(metrics.scheduledItems.map((i) => i.cardId)).toEqual([
+      'q_overdue',
+      'q_tomorrow',
+      'q_later',
+    ]);
+    expect(metrics.weakCardCount).toBe(2);
+    expect(metrics.forecastDays).toHaveLength(7);
+    expect(metrics.forecastDays[0].isToday).toBe(true);
+    expect(metrics.forecastDays.reduce((sum, d) => sum + d.count, 0)).toBeGreaterThanOrEqual(2);
+
+    expect(formatRelativeReviewDue(NOW - 60_000, NOW)).toEqual({ label: 'Due now', isDue: true });
+    const fourteenHours = formatRelativeReviewDue(NOW + 14 * 3_600_000, NOW);
+    expect(fourteenHours.isDue).toBe(false);
+    expect(fourteenHours.label).not.toMatch(/0\.\d+d/);
+    const threeDays = formatRelativeReviewDue(NOW + 3 * DAY_MS, NOW);
+    expect(threeDays.label).toMatch(/^In [234]d · /);
   });
 });

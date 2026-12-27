@@ -427,4 +427,41 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
       }
     }
   });
+
+  test('Upcoming Reviews renders real question stems, 7-day forecast, and 1-tap weak-card drill without overflow at 320px', async ({
+    page,
+  }) => {
+    await setupCloudFixtures(page, { supabaseConfigured: false });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/');
+    await expect(page.getByTestId('today-review-view')).toBeVisible();
+
+    // Start Adaptive Session, answer first card, rate it Again (1), and exit back to Today
+    await page.getByTestId('start-adaptive-review-btn').click();
+    const firstQuestionHeading = await page.locator('#main-content h3').first().innerText();
+    await page.keyboard.press('a');
+    await page.keyboard.press('1');
+    await page.getByRole('button', { name: 'Exit' }).click();
+
+    const scheduleSection = page.getByTestId('fsrs-schedule-list');
+    await expect(scheduleSection).toBeVisible();
+    await expect(page.getByTestId('review-forecast-strip')).toBeVisible();
+    await expect(scheduleSection).toContainText('Rated Again');
+    await expect(scheduleSection).toContainText(firstQuestionHeading.slice(0, 28));
+
+    // Visible text hides raw q_... hashes inside collapsed Scheduler diagnostics
+    const visibleScheduleText = await scheduleSection.innerText();
+    expect(visibleScheduleText).not.toMatch(/\bq_[0-9a-f]{10,}\b/i);
+    expect(visibleScheduleText).not.toMatch(/In 0\.\d+d/);
+    await expectNoVisibleJargon(scheduleSection, 'Upcoming Reviews (320px)');
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+
+    // 1-tap weak-card drill launches focused quiz on that exact card
+    await page.getByTestId('drill-weak-cards-btn').click();
+    await expect(page.locator('#main-content h3').first()).toContainText(
+      firstQuestionHeading.slice(0, 28),
+    );
+  });
 });
