@@ -965,10 +965,15 @@ function synthesizeGroundedAnswer({ query, chunks, cachedPassages, grounded, clo
 
   if (cachedPassages && cachedPassages.length > 0) {
     lines.push('');
-    lines.push('**Cached Scripture Passage:**');
+    lines.push('**Scripture Passage:**');
     for (const p of cachedPassages.slice(0, 2)) {
       const ref = normalizeScriptureRef(p.reference);
-      lines.push(`> "${p.text.trim()}" [${ref}] (${p.translation})`);
+      const cleanText = String(p.text || '')
+        .trim()
+        .replace(/^["“‘]+|["”’]+$/g, '')
+        .trim();
+      if (!cleanText) continue;
+      lines.push(`> "${cleanText}" [${ref}] (${p.translation})`);
     }
   }
 
@@ -980,7 +985,42 @@ function synthesizeGroundedAnswer({ query, chunks, cachedPassages, grounded, clo
 // ---------------------------------------------------------------------------
 
 const EMBEDDING_CONNECT_TIMEOUT_MS = 5000;
-const LLM_CONNECT_TIMEOUT_MS = 15000;
+const DEFAULT_LLM_CONNECT_TIMEOUT_MS = 7000;
+const FALLBACK_LLM_CONNECT_TIMEOUT_MS = 4500;
+const DEFAULT_GEMINI_PRIMARY_MODEL = 'gemini-flash-latest';
+const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-flash-lite-latest';
+
+function resolveLlmTimeoutMs(env) {
+  const raw = Number(env && env.TUTOR_LLM_TIMEOUT_MS);
+  if (Number.isFinite(raw) && raw > 0) {
+    return Math.max(1000, Math.min(20000, Math.floor(raw)));
+  }
+  return DEFAULT_LLM_CONNECT_TIMEOUT_MS;
+}
+
+function resolveGeminiFallbackModel(env, primaryModel) {
+  if (env && env.TUTOR_LLM_URL) return null;
+  const configured = env && typeof env.TUTOR_LLM_FALLBACK_MODEL === 'string'
+    ? env.TUTOR_LLM_FALLBACK_MODEL.trim()
+    : '';
+  if (configured) {
+    if (/^(?:none|false|off)$/i.test(configured)) return null;
+    return configured === primaryModel ? null : configured;
+  }
+  if (primaryModel === DEFAULT_GEMINI_PRIMARY_MODEL) {
+    return DEFAULT_GEMINI_FALLBACK_MODEL;
+  }
+  return null;
+}
+
+function isRetryableLlmReason(reason) {
+  return (
+    reason === 'timeout' ||
+    reason === 'upstream-429' ||
+    reason === 'upstream-503' ||
+    reason === 'upstream-504'
+  );
+}
 
 async function fetchWithConnectTimeout(fetcher, url, init, timeoutMs) {
   if (typeof AbortController !== 'function' || !timeoutMs || timeoutMs <= 0) {
@@ -1057,6 +1097,28 @@ async function computeQueryEmbedding(query, env, fetcher = fetch) {
   return null;
 }
 
+function buildPgWebsearchQuery(query) {
+  const raw = String(query || '').trim();
+  if (!raw) return '';
+  const parts = [];
+  const seen = new Set();
+  for (const ref of extractScriptureRefsFromText(raw)) {
+    const norm = normalizeScriptureRef(ref);
+    const key = norm.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      parts.push(`"${norm}"`);
+    }
+  }
+  for (const tok of tokenize(raw, { dropStopwords: true })) {
+    if (seen.has(tok)) continue;
+    seen.add(tok);
+    parts.push(tok);
+    if (parts.length >= 12) break;
+  }
+  return parts.length > 0 ? parts.join(' OR ') : raw;
+}
+
 async function retrieveHybridFromSupabase({ query, deckId = null, topK = 8, env, fetcher = fetch }) {
   const supabaseUrl = String(env.SUPABASE_URL || '').trim().replace(/\/$/, '');
   const apiKey = String(
@@ -1075,7 +1137,7 @@ async function retrieveHybridFromSupabase({ query, deckId = null, topK = 8, env,
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      query_text: query,
+      query_text: buildPgWebsearchQuery(query),
       query_embedding: embedding ? `[${embedding.join(',')}]` : null,
       match_count: Math.max(1, Math.min(Number(topK) || 8, 24)),
       filter_deck_id: deckId || null,
@@ -1213,9 +1275,10 @@ function formatSseEvent(eventName, payload) {
   return `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
 }
 
-async function* streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher = fetch }) {
+async function* streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher = fetch, timeoutMs = null }) {
   const url = (env.TUTOR_LLM_URL || 'https://api.openai.com/v1/chat/completions').replace(/\/$/, '');
   const model = env.TUTOR_LLM_MODEL || 'gpt-4o-mini';
+  const connectTimeoutMs = timeoutMs || resolveLlmTimeoutMs(env);
   const res = await fetchWithConnectTimeout(
     fetcher,
     url,
@@ -1228,6 +1291,7 @@ async function* streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher = fe
       body: JSON.stringify({
         model,
         temperature: 0.1,
+        max_tokens: 600,
         stream: true,
         messages: [
           { role: 'system', content: systemPrompt },
@@ -1235,7 +1299,7 @@ async function* streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher = fe
         ],
       }),
     },
-    LLM_CONNECT_TIMEOUT_MS,
+    connectTimeoutMs,
   );
   if (!res.ok || !res.body) {
     throw new Error(`Upstream LLM stream failed (${res.status})`);
@@ -1267,18 +1331,26 @@ async function* streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher = fe
   }
 }
 
-async function* streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher = fetch }) {
-  const model = env.TUTOR_LLM_MODEL || 'gemini-flash-latest';
+async function* streamGeminiTokens({
+  systemPrompt,
+  userPrompt,
+  env,
+  fetcher = fetch,
+  modelOverride = null,
+  timeoutMs = null,
+}) {
+  const model = modelOverride || env.TUTOR_LLM_MODEL || DEFAULT_GEMINI_PRIMARY_MODEL;
+  const connectTimeoutMs = timeoutMs || resolveLlmTimeoutMs(env);
   const url = (
-    env.TUTOR_LLM_URL ||
+    (!modelOverride && env.TUTOR_LLM_URL) ||
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
   );
   const baseBody = {
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-    generationConfig: { temperature: 0.1 },
+    generationConfig: { temperature: 0.1, maxOutputTokens: 600 },
   };
-  const supportsZeroThinkingBudget = /gemini-(?:2\.5|flash-latest)/i.test(model);
+  const supportsZeroThinkingBudget = /gemini-(?:2\.5|flash-latest|flash-lite-latest)/i.test(model);
   const requestBody = supportsZeroThinkingBudget
     ? {
         ...baseBody,
@@ -1300,7 +1372,7 @@ async function* streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher = fe
       },
       body: JSON.stringify(requestBody),
     },
-    LLM_CONNECT_TIMEOUT_MS,
+    connectTimeoutMs,
   );
   // If an updated alias rejects thinkingBudget (HTTP 400), retry once without thinkingConfig.
   if (res.status === 400 && supportsZeroThinkingBudget) {
@@ -1315,7 +1387,7 @@ async function* streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher = fe
         },
         body: JSON.stringify(baseBody),
       },
-      LLM_CONNECT_TIMEOUT_MS,
+      connectTimeoutMs,
     );
   }
   if (!res.ok || !res.body) {
@@ -1391,12 +1463,23 @@ function createTutorSseStream({
   fetcher = fetch,
   llmStreamFn = null,
 }) {
+  const referencedRefs = new Set();
+  for (const r of extractScriptureRefsFromText(query)) {
+    referencedRefs.add(normalizeScriptureRef(r));
+  }
+  for (const c of retrieval.chunks || []) {
+    for (const r of c.scripture_refs || []) {
+      referencedRefs.add(normalizeScriptureRef(r));
+    }
+  }
+
   const mergedPassages = [...(retrieval.cachedPassages || [])];
   const seenRefs = new Set(mergedPassages.map((p) => normalizeScriptureRef(p.reference)));
   for (const cp of clientCachedPassages || []) {
     if (!cp || !cp.reference || !cp.text) continue;
     if (String(cp.translation || '').toUpperCase() === 'ESV') continue;
     const norm = normalizeScriptureRef(cp.reference);
+    if (referencedRefs.size > 0 && !referencedRefs.has(norm)) continue;
     if (!seenRefs.has(norm)) {
       seenRefs.add(norm);
       mergedPassages.push({
@@ -1434,6 +1517,7 @@ function createTutorSseStream({
         let rawAnswer = '';
         let synthesisMode = 'extractive-fallback';
         let fallbackReason = null;
+        let usedLlmModel = null;
         const hasGeminiKey = Boolean(env && env.GEMINI_API_KEY);
         const hasOpenAiKey = Boolean(env && env.OPENAI_API_KEY);
         const preferredProvider = String((env && env.TUTOR_LLM_PROVIDER) || '').toLowerCase();
@@ -1444,7 +1528,7 @@ function createTutorSseStream({
               ? false
               : hasGeminiKey;
         const llmModel = useGemini
-          ? (env && env.TUTOR_LLM_MODEL) || 'gemini-flash-latest'
+          ? (env && env.TUTOR_LLM_MODEL) || DEFAULT_GEMINI_PRIMARY_MODEL
           : (env && env.TUTOR_LLM_MODEL) || 'gpt-4o-mini';
         const shouldUseLlm =
           retrieval.grounded &&
@@ -1459,12 +1543,13 @@ function createTutorSseStream({
             `Student question: ${query}`,
           ].join('\n');
 
+          const connectTimeoutMs = resolveLlmTimeoutMs(env);
           const tokenIter =
             typeof llmStreamFn === 'function'
               ? llmStreamFn({ systemPrompt, userPrompt, retrieval })
               : useGemini
-                ? streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher })
-                : streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher });
+                ? streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher, timeoutMs: connectTimeoutMs })
+                : streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher, timeoutMs: connectTimeoutMs });
 
           try {
             for await (const delta of tokenIter) {
@@ -1473,6 +1558,7 @@ function createTutorSseStream({
             }
             if (rawAnswer.trim()) {
               synthesisMode = 'llm-stream';
+              usedLlmModel = typeof llmStreamFn === 'function' ? 'custom' : llmModel;
             } else {
               fallbackReason = 'empty-stream';
             }
@@ -1484,6 +1570,51 @@ function createTutorSseStream({
                 model: llmModel,
                 reason: fallbackReason,
               });
+            }
+          }
+
+          // If primary Gemini model hit transient overload (429/503/504) or connect timeout
+          // before emitting any tokens, immediately try the lightweight fallback model.
+          if (
+            !rawAnswer.trim() &&
+            typeof llmStreamFn !== 'function' &&
+            useGemini &&
+            isRetryableLlmReason(fallbackReason)
+          ) {
+            const fallbackModel = resolveGeminiFallbackModel(env, llmModel);
+            if (fallbackModel) {
+              const fallbackTimeoutMs = Math.min(
+                connectTimeoutMs,
+                fallbackReason === 'timeout' ? 3500 : FALLBACK_LLM_CONNECT_TIMEOUT_MS,
+              );
+              try {
+                const retryIter = streamGeminiTokens({
+                  systemPrompt,
+                  userPrompt,
+                  env,
+                  fetcher,
+                  modelOverride: fallbackModel,
+                  timeoutMs: fallbackTimeoutMs,
+                });
+                for await (const delta of retryIter) {
+                  rawAnswer += delta;
+                  emit('token', { delta });
+                }
+                if (rawAnswer.trim()) {
+                  synthesisMode = 'llm-stream';
+                  fallbackReason = null;
+                  usedLlmModel = fallbackModel;
+                }
+              } catch (retryError) {
+                fallbackReason = classifyLlmFallbackReason(retryError);
+                if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+                  console.warn('[tutor] Gemini fallback model failed', {
+                    provider: 'gemini',
+                    model: fallbackModel,
+                    reason: fallbackReason,
+                  });
+                }
+              }
             }
           }
 
@@ -1542,6 +1673,7 @@ function createTutorSseStream({
         emit('done', {
           mode: 'online-hybrid',
           synthesisMode,
+          llmModel: usedLlmModel,
           fallbackReason,
           grounded: retrieval.grounded,
           confidence: retrieval.confidence,

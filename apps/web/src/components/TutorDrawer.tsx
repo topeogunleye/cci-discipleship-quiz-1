@@ -59,6 +59,20 @@ const STARTER_PROMPTS = [
   'How should believers apply hermeneutics when interpreting scripture?',
 ];
 
+type TutorModePreference = 'online' | 'offline';
+const TUTOR_MODE_STORAGE_KEY = 'discipleos-tutor-mode';
+
+function getInitialTutorMode(): TutorModePreference {
+  if (typeof window === 'undefined') return 'online';
+  try {
+    return window.localStorage.getItem(TUTOR_MODE_STORAGE_KEY) === 'offline'
+      ? 'offline'
+      : 'online';
+  } catch {
+    return 'online';
+  }
+}
+
 export default function TutorDrawer({
   open,
   onClose,
@@ -81,7 +95,18 @@ export default function TutorDrawer({
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
   );
+  const [modePreference, setModePreference] = useState<TutorModePreference>(getInitialTutorMode);
   const [selectedScripture, setSelectedScripture] = useState<ScriptureCitation | null>(null);
+  const effectiveOnline = isOnline && modePreference === 'online';
+
+  function selectModePreference(next: TutorModePreference) {
+    setModePreference(next);
+    try {
+      window.localStorage.setItem(TUTOR_MODE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -144,7 +169,7 @@ export default function TutorDrawer({
         role: 'assistant',
         text: '',
         streaming: true,
-        mode: isOnline ? 'online-hybrid' : 'offline-wasm-bm25',
+        mode: effectiveOnline ? 'online-hybrid' : 'offline-wasm-bm25',
       },
     ]);
 
@@ -159,7 +184,7 @@ export default function TutorDrawer({
         endpoint,
         offlineDocs,
         cachedPassages,
-        isOnline,
+        isOnline: effectiveOnline,
         signal: controller.signal,
         onMetadata: (meta) => {
           setTurns((prev) =>
@@ -256,58 +281,105 @@ function renderInlineMarkdown(text: string) {
   });
 }
 
+  function renderRichLine(lineText: string, citations: ResolvedCitation[]) {
+    const segments = parseAnswerSegments(lineText, citations);
+    return segments.map((seg, idx) => {
+      if (seg.kind === 'text') {
+        return <span key={idx}>{renderInlineMarkdown(seg.text)}</span>;
+      }
+      if (seg.kind === 'lesson-citation') {
+        const c: LessonCitation = seg.citation;
+        return (
+          <button
+            key={idx}
+            type="button"
+            data-testid="tutor-lesson-citation"
+            onClick={() =>
+              onJumpToTimestamp({
+                deckId: c.deckId,
+                lessonId: c.lessonId,
+                lessonNumber: c.lessonNumber,
+                lessonTitle: c.lessonTitle,
+                timestampStart: c.timestampStart,
+                label: c.label,
+              })
+            }
+            title={`Jump to ${c.lessonTitle} at ${c.timestampLabel}`}
+            className="mx-0.5 inline-flex items-center rounded-full border border-brand/30 bg-crimson-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold not-italic text-crimson-text transition-colors hover:bg-brand hover:text-white"
+          >
+            {c.label}
+          </button>
+        );
+      }
+      const s: ScriptureCitation = seg.citation;
+      return (
+        <button
+          key={idx}
+          type="button"
+          data-testid="tutor-scripture-citation"
+          onClick={() => {
+            setSelectedScripture(s);
+            onOpenBibleRef?.(s.reference);
+          }}
+          title={
+            s.cachedText
+              ? `View cached ${s.reference} (${s.translation})`
+              : `Open ${s.reference} in Scripture Reading Sheet`
+          }
+          className="mx-0.5 inline-flex items-center rounded-full border border-brass/40 bg-brass-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold not-italic text-brass-text transition-colors hover:bg-brass hover:text-white"
+        >
+          {s.label}
+        </button>
+      );
+    });
+  }
+
   function renderAnswerBody(turn: TutorTurn) {
-    const segments = parseAnswerSegments(turn.text, turn.citations ?? []);
+    const citations = turn.citations ?? [];
+    const lines = turn.text ? turn.text.split(/\r?\n/) : [];
     return (
       <div className="space-y-3">
-        <div className="whitespace-pre-wrap text-[14.5px] leading-[1.72] text-ink">
-          {segments.map((seg, idx) => {
-            if (seg.kind === 'text') {
-              return <span key={idx}>{renderInlineMarkdown(seg.text)}</span>;
+        <div className="space-y-1.5 text-[14.5px] leading-[1.72] text-ink">
+          {lines.map((rawLine, lineIdx) => {
+            const trimmed = rawLine.trim();
+            if (!trimmed) {
+              return <div key={lineIdx} className="h-1" aria-hidden="true" />;
             }
-            if (seg.kind === 'lesson-citation') {
-              const c: LessonCitation = seg.citation;
+            const quoteMatch = /^\s*>\s?(.*)$/.exec(rawLine);
+            if (quoteMatch) {
               return (
-                <button
-                  key={idx}
-                  type="button"
-                  data-testid="tutor-lesson-citation"
-                  onClick={() =>
-                    onJumpToTimestamp({
-                      deckId: c.deckId,
-                      lessonId: c.lessonId,
-                      lessonNumber: c.lessonNumber,
-                      lessonTitle: c.lessonTitle,
-                      timestampStart: c.timestampStart,
-                      label: c.label,
-                    })
-                  }
-                  title={`Jump to ${c.lessonTitle} at ${c.timestampLabel}`}
-                  className="mx-0.5 inline-flex items-center rounded-full border border-brand/30 bg-crimson-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
+                <blockquote
+                  key={lineIdx}
+                  className="my-1.5 rounded-r-xl border-l-2 border-brass/70 bg-brass-soft/45 py-2 pl-3.5 pr-3 italic leading-[1.68] text-ink-secondary"
                 >
-                  {c.label}
-                </button>
+                  {renderRichLine(quoteMatch[1], citations)}
+                </blockquote>
               );
             }
-            const s: ScriptureCitation = seg.citation;
+            const bulletMatch = /^(\s*)(?:[-*•])\s+(.*)$/.exec(rawLine);
+            if (bulletMatch) {
+              const nested = bulletMatch[1].length >= 2;
+              return (
+                <div
+                  key={lineIdx}
+                  className={`flex items-start gap-2 ${nested ? 'pl-5' : 'pl-1'}`}
+                >
+                  <span
+                    className={`mt-[0.65em] h-1.5 w-1.5 shrink-0 rounded-full ${
+                      nested ? 'bg-ink-muted/60' : 'bg-brand/70'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    {renderRichLine(bulletMatch[2], citations)}
+                  </div>
+                </div>
+              );
+            }
             return (
-              <button
-                key={idx}
-                type="button"
-                data-testid="tutor-scripture-citation"
-                onClick={() => {
-                  setSelectedScripture(s);
-                  onOpenBibleRef?.(s.reference);
-                }}
-                title={
-                  s.cachedText
-                    ? `View cached ${s.reference} (${s.translation})`
-                    : `Open ${s.reference} in Scripture Reading Sheet`
-                }
-                className="mx-0.5 inline-flex items-center rounded-full border border-brass/40 bg-brass-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white"
-              >
-                {s.label}
-              </button>
+              <p key={lineIdx}>
+                {renderRichLine(rawLine, citations)}
+              </p>
             );
           })}
         </div>
@@ -336,53 +408,93 @@ function renderInlineMarkdown(text: string) {
     >
       <aside className="animate-sheet-in flex h-full w-full max-w-lg flex-col border-l border-hairline bg-card shadow-paper-lg">
         {/* Serene Margin Sheet Header */}
-        <header className="relative border-b border-hairline px-6 pb-4 pt-5">
+        <header className="relative border-b border-hairline px-4 pb-3 pt-3.5 sm:px-6 sm:pb-4 sm:pt-5">
           <span
-            className="pointer-events-none absolute inset-y-4 left-0 w-1 rounded-r-full bg-brand"
+            className="pointer-events-none absolute inset-y-3 left-0 w-1 rounded-r-full bg-brand sm:inset-y-4"
             aria-hidden="true"
           />
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-crimson-text">
+          <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="hidden text-[10px] font-semibold uppercase tracking-[0.2em] text-crimson-text sm:block">
                 Margin Notes · Citation-Locked
               </p>
-              <h2 className="mt-0.5 font-serif text-2xl font-medium tracking-tight text-ink">
-                Study Companion
-              </h2>
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h2 className="font-serif text-xl font-medium tracking-tight text-ink sm:mt-0.5 sm:text-2xl">
+                  Study Companion
+                </h2>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium ${
-                    isOnline
-                      ? 'border-olive/30 bg-olive-soft text-olive-text'
-                      : 'border-brass/35 bg-brass-soft text-brass-text'
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                    effectiveOnline ? 'text-olive-text' : 'text-brass-text'
                   }`}
                 >
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${isOnline ? 'bg-olive' : 'bg-brass'}`}
+                    className={`h-1.5 w-1.5 rounded-full ${effectiveOnline ? 'bg-olive' : 'bg-brass'}`}
                   />
-                  {isOnline
+                  {effectiveOnline
                     ? 'Online · Lesson & Scripture search'
                     : 'Offline · Searching saved lessons'}
                 </span>
               </div>
-              <details
-                data-testid="tutor-technical-details"
-                className="mt-2 text-[11px] text-ink-muted"
-              >
-                <summary className="inline-flex min-h-[28px] cursor-pointer select-none items-center font-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-                  Search diagnostics
-                </summary>
-                <p className="mt-1 font-mono text-[11px] text-ink-secondary">
-                  Engine: {isOnline ? 'Hybrid Vector + BM25' : 'Local Rust/WASM BM25'} ·{' '}
-                  {offlineDocs.length} local excerpts indexed
-                </p>
-              </details>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]">
+                <div
+                  role="group"
+                  aria-label="Study Companion mode"
+                  data-testid="tutor-mode-toggle"
+                  className="inline-flex items-center rounded-full border border-hairline bg-inset p-0.5 text-[11px]"
+                >
+                  <button
+                    type="button"
+                    data-testid="tutor-mode-online"
+                    aria-pressed={effectiveOnline}
+                    disabled={!isOnline}
+                    title={
+                      isOnline
+                        ? 'Use online AI answers with lesson citations'
+                        : 'Available when connected'
+                    }
+                    onClick={() => selectModePreference('online')}
+                    className={`min-h-[28px] rounded-full px-2.5 py-0.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-45 ${
+                      effectiveOnline
+                        ? 'bg-card text-ink shadow-sm'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    Online AI
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="tutor-mode-offline"
+                    aria-pressed={!effectiveOnline}
+                    title="Search saved lessons instantly on this device"
+                    onClick={() => selectModePreference('offline')}
+                    className={`min-h-[28px] rounded-full px-2.5 py-0.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                      !effectiveOnline
+                        ? 'bg-card text-ink shadow-sm'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    Instant Offline
+                  </button>
+                </div>
+                <details
+                  data-testid="tutor-technical-details"
+                  className="text-[11px] text-ink-muted"
+                >
+                  <summary className="inline-flex min-h-[28px] cursor-pointer select-none items-center font-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                    Search diagnostics
+                  </summary>
+                  <p className="mt-1 font-mono text-[11px] text-ink-secondary">
+                    Engine: {effectiveOnline ? 'Hybrid Vector + BM25' : 'Local Rust/WASM BM25'} ·{' '}
+                    {offlineDocs.length} local excerpts indexed
+                  </p>
+                </details>
+              </div>
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Study Tutor"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:h-11 sm:w-11"
             >
               ✕
             </button>
@@ -391,7 +503,7 @@ function renderInlineMarkdown(text: string) {
 
         {/* Optional deck scope toggle */}
         {activeDeckId && (
-          <div className="flex items-center justify-between border-b border-hairline bg-inset/80 px-6 py-2.5 text-xs">
+          <div className="flex items-center justify-between border-b border-hairline bg-inset/80 px-4 py-2 text-xs sm:px-6 sm:py-2.5">
             <span className="truncate text-ink-secondary">
               Scope:{' '}
               <strong className="font-medium text-ink">
@@ -590,7 +702,7 @@ function renderInlineMarkdown(text: string) {
         {/* Serene Composer Bar */}
         <form
           onSubmit={handleFormSubmit}
-          className="border-t border-hairline bg-inset/70 px-5 py-4"
+          className="border-t border-hairline bg-inset/70 px-4 py-3 sm:px-5 sm:py-4"
         >
           <div className="flex items-center gap-2">
             <input
@@ -601,7 +713,7 @@ function renderInlineMarkdown(text: string) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={
-                isOnline
+                effectiveOnline
                   ? 'Ask about a lesson or verse…'
                   : 'Search saved lessons offline…'
               }
