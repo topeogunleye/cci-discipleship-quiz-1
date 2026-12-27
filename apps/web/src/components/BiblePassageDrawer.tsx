@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import ModalDrawer from './ModalDrawer';
 import {
   fetchBiblePassage,
   type BiblePassageResult,
@@ -28,11 +29,6 @@ export default function BiblePassageDrawer({
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (!reference) return;
-    closeBtnRef.current?.focus();
-  }, [reference]);
-
-  useEffect(() => {
     if (!reference) {
       setResult(null);
       return;
@@ -55,15 +51,11 @@ export default function BiblePassageDrawer({
   if (!reference) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex justify-end bg-[#14100D]/55 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
+    <ModalDrawer
+      initialFocus={closeBtnRef}
+      onClose={onClose}
       aria-labelledby="bible-drawer-title"
       data-testid="bible-passage-drawer"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
     >
       <aside className="animate-sheet-in flex h-full w-full max-w-md flex-col border-l border-hairline bg-card shadow-paper-lg">
         {/* Fine-print Folio Header */}
@@ -97,7 +89,7 @@ export default function BiblePassageDrawer({
         </header>
 
         {/* Translation Segmented Bar */}
-        <div className="flex items-center justify-between border-b border-hairline bg-inset/80 px-6 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-inset/80 px-6 py-3">
           <div
             className="inline-flex items-center gap-1 rounded-full border border-hairline bg-card p-0.5"
             role="group"
@@ -136,7 +128,7 @@ export default function BiblePassageDrawer({
         </div>
 
         {/* Fine-Print Bible Page Body */}
-        <div className="editorial-scroll flex-1 overflow-y-auto px-6 py-7 sm:px-8">
+        <div tabIndex={0} aria-label="Passage" role="region" className="editorial-scroll flex-1 overflow-y-auto px-6 py-7 sm:px-8">
           {loading ? (
             <div className="space-y-3.5" aria-busy="true">
               <div className="h-4 w-1/3 animate-pulse rounded bg-subtle" />
@@ -179,7 +171,7 @@ export default function BiblePassageDrawer({
         </div>
 
         {/* Sheet Footer */}
-        <footer className="flex items-center justify-between gap-2.5 border-t border-hairline bg-inset/60 px-6 py-4">
+        <footer className="flex flex-wrap items-center justify-between gap-2.5 border-t border-hairline bg-inset/60 px-6 py-4">
           {onAskTutor && (
             <button
               type="button"
@@ -201,6 +193,6 @@ export default function BiblePassageDrawer({
           </button>
         </footer>
       </aside>
-    </div>
+    </ModalDrawer>
   );
 }

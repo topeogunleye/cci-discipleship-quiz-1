@@ -109,6 +109,26 @@
   }
 }
 
+html:has(.study-drawer[open]) {
+  overflow: hidden;
+}
+
+.study-drawer::backdrop {
+  background: rgb(20 16 13 / 52%);
+  backdrop-filter: blur(2px);
+}
+
+.study-drawer > aside {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+}
+
+.study-drawer .editorial-scroll {
+  min-height: 9rem;
+}
+
 /* Subtle uncoated paper grain overlay — zero layout cost, pure tactile warmth */
 .paper-grain {
   position: fixed;
@@ -139,6 +159,24 @@
   background-color: var(--bg-card);
   border: 1px solid var(--border-hairline);
   box-shadow: var(--shadow-index-card);
+}
+
+.quiz-active {
+  padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
+}
+
+.quiz-active > header {
+  position: relative;
+}
+
+.quiz-active main :is(button, h2, h3) {
+  scroll-margin-block: 1.5rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .quiz-key-hint {
+    display: none;
+  }
 }
 
 /* Tactile keyboard keycap */

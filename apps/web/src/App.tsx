@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   loadCurricula,
   loadDeckArtifact,
@@ -24,11 +24,12 @@ import {
 } from './lib/syncEngine';
 import { loadCachedBiblePassages } from './lib/bibleClient';
 import { registerNativeLifecycle } from './lib/nativeBridge';
-import type {
-  CachedBiblePassage,
-  DeckQuestion,
-  QuizDeckSuggestion,
-  TutorSearchDoc,
+import { readQuizSession, saveQuizSession } from './lib/quizSession';
+import {
+  buildFsrsQuizQueue,
+  type CachedBiblePassage,
+  type QuizDeckSuggestion,
+  type TutorSearchDoc,
 } from './lib/tutorClient';
 import SyncStatusPill from './components/SyncStatusPill';
 import TodayReviewView from './components/TodayReviewView';
@@ -91,31 +92,49 @@ export default function App() {
   const [tutorInitialPrompt, setTutorInitialPrompt] = useState<string | null>(null);
   const [bibleRef, setBibleRef] = useState<string | null>(null);
   const [hostCohortDeck, setHostCohortDeck] = useState<DeckSummary | null>(null);
-  const [activeQuiz, setActiveQuiz] = useState<{
-    suggestion: QuizDeckSuggestion;
-    questions: DeckQuestion[];
-  } | null>(null);
+  const [quiz, setQuiz] = useState(readQuizSession);
+  useLayoutEffect(() => saveQuizSession(quiz), [quiz]);
   const [quizError, setQuizError] = useState<string | null>(null);
 
   // Ignore a late quiz artifact if the learner has moved on.
   const quizRequest = useRef(0);
   const restoreView = useCallback(() => {
     quizRequest.current++;
-    setActiveQuiz(null);
     setQuizError(null);
     setTutorOpen(false);
     setBibleRef(null);
   }, []);
-  const navigation = useDeckNavigation(restoreView);
+  const navigation = useDeckNavigation(restoreView, quiz?.id);
   const { view: activeView, setActiveView, studio, library, beginPractice, openStudio } = navigation;
+  const activeQuiz = quiz && navigation.quizId === quiz.id ? quiz : null;
+  const pausedQuiz = quiz && !activeQuiz && quiz.completed.length < quiz.queue.length ? quiz : null;
+  const resumeButton = useRef<HTMLButtonElement>(null);
+  const focusResume = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusResume.current || !pausedQuiz) return;
+    focusResume.current = false;
+    resumeButton.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [pausedQuiz]);
+
   useEffect(() => {
     quizRequest.current++;
     setQuizError(null);
   }, [activeView, library, studio]);
 
-  function exitQuiz() {
-    setActiveQuiz(null);
+  function leaveQuiz() {
     if (navigation.practice) history.back();
+    else setActiveView('today');
+  }
+
+  function pauseQuiz() {
+    focusResume.current = !!activeQuiz && activeQuiz.completed.length < activeQuiz.queue.length;
+    leaveQuiz();
+  }
+
+  function exitQuiz() {
+    setQuiz(null);
+    leaveQuiz();
   }
 
   // Persist & apply Papier (light) / Vesper (dark) theme
@@ -194,7 +213,7 @@ export default function App() {
           return true;
         }
         if (activeView === 'today' && activeQuiz) {
-          exitQuiz();
+          pauseQuiz();
           return true;
         }
         if (activeView !== 'today') {
@@ -209,27 +228,17 @@ export default function App() {
     });
   }, [bibleRef, tutorOpen, activeQuiz, activeView, studio, library, navigation.practice]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl + / toggles AI Study Tutor; Escape closes topmost drawer
+  // The browser dispatches Escape to the topmost modal's cancel handler.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === '/') {
+      if ((e.metaKey || e.ctrlKey) && e.key === '/' && !bibleRef) {
         e.preventDefault();
         setTutorOpen((open) => !open);
-        return;
-      }
-      if (e.key === 'Escape') {
-        if (bibleRef) {
-          e.preventDefault();
-          setBibleRef(null);
-        } else if (tutorOpen) {
-          e.preventDefault();
-          setTutorOpen(false);
-        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [bibleRef, tutorOpen]);
+  }, [bibleRef]);
 
   const bookmarks = useMemo(() => {
     if (!wasmReady) return {} as Record<string, boolean>;
@@ -262,30 +271,36 @@ export default function App() {
     try {
       const selected = manifest?.decks.find(d => d.id === deck.deckId || d.legacyDeckId === deck.deckId);
       if (!selected) throw new Error('This quiz is unavailable in the current library.');
-      const artifact = await loadDeckArtifact(selected.id);
+      const [artifact] = await Promise.all([loadDeckArtifact(selected.id), initStudyCore()]);
       if (request !== quizRequest.current) return;
       if (artifact.deck.id !== selected.id || artifact.deck.curriculum !== selected.curriculum ||
           artifact.deck.questions.some(q => q.deckId !== selected.id)) {
         throw new Error('The questions do not match this deck. Please reload the library.');
       }
-      setActiveQuiz({
+      const id = `${selected.id}-${Date.now()}`;
+      setQuiz({
+        id,
         suggestion: {
           ...deck,
           deckId: selected.id,
           legacyDeckId: selected.legacyDeckId,
           deckTitle: artifact.deck.title || deck.deckTitle,
         },
-        questions: artifact.deck.questions,
+        queue: buildFsrsQuizQueue(artifact.deck.questions, eventLog, {
+          focusQuestionIds: deck.focusQuestionIds, limit: 10,
+        }),
+        selectedOption: null,
+        completed: [],
       });
       setTutorOpen(false);
-      beginPractice(selected.id);
+      beginPractice(selected.id, id);
     } catch (err) {
       if (request !== quizRequest.current) return;
       setQuizError(
         err instanceof Error ? err.message : `Could not load FSRS deck ${deck.deckId}.`,
       );
     }
-  }, [beginPractice, manifest]);
+  }, [beginPractice, manifest, eventLog]);
 
   const handleStartDeckReview = useCallback(
     (deck: DeckSummary) => {
@@ -304,7 +319,6 @@ export default function App() {
 
   const handleJumpToTimestamp = useCallback((target: LessonJumpTarget) => {
     setTutorOpen(false);
-    setActiveQuiz(null);
     openStudio({ deckId: target.deckId, lessonId: target.lessonId,
       timestampStart: target.timestampStart, citation: target });
   }, [openStudio]);
@@ -330,7 +344,7 @@ export default function App() {
   const tutorDeckTitle = studioDeck?.title ?? quizDeck?.deckTitle;
 
   return (
-    <div className="relative min-h-screen bg-canvas pb-24 text-ink md:pb-12">
+    <div className={`relative min-h-screen bg-canvas text-ink ${activeQuiz ? 'quiz-active' : 'pb-24 md:pb-12'}`}>
       {/* Subtle tactile paper grain overlay */}
       <div className="paper-grain" aria-hidden="true" />
 
@@ -349,10 +363,7 @@ export default function App() {
           <button
             type="button"
             aria-label="DiscipleOS — Go to Today's Study"
-            onClick={() => {
-              setActiveQuiz(null);
-              setActiveView('today');
-            }}
+            onClick={() => setActiveView('today')}
             className="group flex min-h-[44px] min-w-[44px] shrink-0 items-center gap-2 rounded-xl py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-2.5 lg:gap-3"
           >
             <span
@@ -537,7 +548,21 @@ export default function App() {
           </div>
         )}
 
-        {!manifest && !error ? (
+        {pausedQuiz && activeView !== 'cohort' && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-card p-4 text-sm [overflow-wrap:anywhere]">
+            <span>Paused · {pausedQuiz.suggestion.deckTitle} · Card {pausedQuiz.completed.length + 1} of {pausedQuiz.queue.length}</span>
+            <button
+              ref={resumeButton}
+              type="button"
+              onClick={() => beginPractice(pausedQuiz.suggestion.deckId, pausedQuiz.id)}
+              className="min-h-11 rounded-full bg-brand px-5 font-semibold text-white"
+            >
+              Resume quiz
+            </button>
+          </div>
+        )}
+
+        {(!manifest || (activeQuiz && !wasmReady)) && !error ? (
           /* Fixed-dimension editorial skeleton prevents CLS while manifest loads */
           <div className="space-y-6" aria-busy="true" aria-label="Loading study content">
             <div className="grid gap-6 lg:grid-cols-12">
@@ -554,12 +579,12 @@ export default function App() {
           <>
             {activeView === 'today' && (
               <div id="panel-today" role="tabpanel" aria-labelledby="tab-today">
-                {activeQuiz ? (
+                {activeQuiz && wasmReady ? (
                   <FsrsQuizPanel
-                    key={activeQuiz.suggestion.deckId}
-                    deckSuggestion={activeQuiz.suggestion}
-                    questions={activeQuiz.questions}
-                    eventLog={eventLog}
+                    key={activeQuiz.id}
+                    session={activeQuiz}
+                    onUpdate={next => setQuiz(prev => prev?.id === next.id ? next : prev)}
+                    onPause={pauseQuiz}
                     deviceId={syncStatus.deviceId}
                     onRecordEvents={handleRecordEvents}
                     onOpenBibleRef={(ref) => setBibleRef(ref)}
@@ -593,14 +618,8 @@ export default function App() {
                   videoSessionReady={syncStatus.videoSessionReady}
                   library={library}
                   studio={studio}
-                  onLibraryChange={next => {
-                    if (next.filter !== library.filter) setActiveQuiz(null);
-                    navigation.updateLibrary(next);
-                  }}
-                  onOpenStudio={next => {
-                    setActiveQuiz(null);
-                    openStudio(next);
-                  }}
+                  onLibraryChange={navigation.updateLibrary}
+                  onOpenStudio={openStudio}
                   onUpdateStudio={navigation.updateStudio}
                   onBack={navigation.backToLibrary}
                   onToggleBookmark={handleToggleBookmark}
@@ -632,6 +651,7 @@ export default function App() {
       {/* Mobile Floating Glass Pill Dock (Capacitor iOS/Android & small viewports) */}
       <nav
         aria-label="Mobile navigation"
+        hidden={!!activeQuiz}
         className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 sm:inset-x-4 md:hidden"
       >
         <div className="study-pill-dock mx-auto grid h-14 max-w-sm grid-cols-3 rounded-full p-1.5">

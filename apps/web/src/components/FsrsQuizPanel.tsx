@@ -1,34 +1,28 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   makeStudyEvent,
   scheduleReview,
   type FsrsResult,
   type StudyEvent,
 } from '../lib/studyCore';
-import {
-  buildFsrsQuizQueue,
-  type DeckQuestion,
-  type QuizDeckSuggestion,
-} from '../lib/tutorClient';
+import type { QuizSession } from '../lib/quizSession';
 import { extractBibleReferences } from '../lib/bibleClient';
 
 export interface FsrsQuizPanelProps {
-  deckSuggestion: QuizDeckSuggestion;
-  questions: DeckQuestion[];
-  eventLog: StudyEvent[];
+  session: QuizSession;
+  onUpdate: (session: QuizSession) => void;
+  onPause: () => void;
   deviceId: string;
   onRecordEvents: (newEvents: StudyEvent[]) => Promise<void> | void;
   onOpenBibleRef?: (reference: string) => void;
   onAskTutor?: (prompt: string) => void;
   onClose: () => void;
-  limit?: number;
 }
 
 const FSRS_GRADES: Array<{
   grade: 1 | 2 | 3 | 4;
   label: string;
   keyHint: string;
-  subHint?: string;
   chipClass: string;
   badgeClass: string;
 }> = [
@@ -52,7 +46,6 @@ const FSRS_GRADES: Array<{
     grade: 3,
     label: 'Good',
     keyHint: '3',
-    subHint: 'Space',
     chipClass:
       'border-[#5B7355]/45 bg-[#5B7355]/15 text-[#374B32] hover:bg-[#4E6848] hover:text-white dark:border-[#6E8D67]/45 dark:bg-[#6E8D67]/20 dark:text-[#B4D6AC] dark:hover:bg-[#5B7355] dark:hover:text-white',
     badgeClass: 'bg-[#5B7355]/20 text-current',
@@ -76,39 +69,36 @@ function formatInterval(days: number): string {
 }
 
 export default function FsrsQuizPanel({
-  deckSuggestion,
-  questions,
-  eventLog,
+  session,
+  onUpdate,
+  onPause,
   deviceId,
   onRecordEvents,
   onOpenBibleRef,
   onAskTutor,
   onClose,
-  limit = 10,
 }: FsrsQuizPanelProps) {
-  // Snapshot the queue once when the session starts so cards do not jump mid-session
-  const [sessionQueue] = useState(() =>
-    buildFsrsQuizQueue(questions, eventLog, {
-      focusQuestionIds: deckSuggestion.focusQuestionIds,
-      limit,
-    }),
-  );
-
-  const [index, setIndex] = useState(0);
-  const [selectedOption, setSelectedOption] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
-  const [lastSchedule, setLastSchedule] = useState<{
-    question: string;
-    result: FsrsResult;
-    gradeLabel: string;
-  } | null>(null);
-  const [completedSchedules, setCompletedSchedules] = useState<
-    Array<{ questionId: string; question: string; grade: number; schedule: FsrsResult }>
-  >([]);
+  const { suggestion: deckSuggestion, queue: sessionQueue, selectedOption, completed } = session;
+  const index = completed.length;
+  const lastSchedule = completed.at(-1);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [grading, setGrading] = useState(false);
 
   const card = sessionQueue[index];
   const revealed = selectedOption !== null;
   const isCorrect = card ? selectedOption === card.question.answer : false;
+
+  useLayoutEffect(() => {
+    const target = heading.current;
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (!revealed) window.scrollTo({ top: 0, behavior: 'instant' });
+    const viewport = window.visualViewport;
+    if (revealed || (viewport && viewport.scale > 1) ||
+        target.getBoundingClientRect().bottom > window.innerHeight * 0.7) {
+      target.scrollIntoView({ block: 'start', inline: 'start', behavior: 'instant' });
+    }
+  }, [index, revealed]);
 
   const gradePreviews = useMemo(() => {
     if (!card) return {} as Record<1 | 2 | 3 | 4, FsrsResult>;
@@ -125,105 +115,71 @@ export default function FsrsQuizPanel({
     };
   }, [card]);
 
-  const handleGrade = useCallback(
-    async (grade: 1 | 2 | 3 | 4) => {
-      if (!card || !revealed || grading) return;
-      setGrading(true);
-      try {
-        const nowMs = Date.now();
-        const today = new Date(nowMs).toISOString().slice(0, 10);
-        const prior =
-          card.priorStability !== null && card.priorDifficulty !== null
-            ? { stability: card.priorStability, difficulty: card.priorDifficulty }
-            : null;
-        const schedule = scheduleReview(prior, grade, nowMs, card.lastReviewMs);
-        const suffix = Math.random().toString(36).slice(2, 8);
-        const answerEvent = makeStudyEvent({
-          id: `ans_${card.question.id}_${nowMs}_${suffix}`,
-          kind: 'answer_submitted',
-          ts_ms: nowMs,
-          device_id: deviceId,
-          card_id: card.question.id,
-          lesson_id: deckSuggestion.deckId,
-          correct: isCorrect,
-        });
-        const reviewEvent = makeStudyEvent({
-          id: `rev_${card.question.id}_${nowMs + 1}_${suffix}`,
-          kind: 'review_rated',
-          ts_ms: nowMs + 1,
-          device_id: deviceId,
-          card_id: card.question.id,
-          lesson_id: deckSuggestion.deckId,
-          grade,
-        });
-        const heartbeatEvent = makeStudyEvent({
-          id: `hb_${today}_${deviceId}`,
-          kind: 'streak_heartbeat',
-          ts_ms: nowMs + 2,
-          device_id: deviceId,
-          day: today,
-        });
+  async function handleGrade(grade: 1 | 2 | 3 | 4) {
+    if (!card || !revealed || grading) return;
+    setGrading(true);
+    try {
+      const nowMs = Date.now();
+      const today = new Date(nowMs).toISOString().slice(0, 10);
+      const prior =
+        card.priorStability !== null && card.priorDifficulty !== null
+          ? { stability: card.priorStability, difficulty: card.priorDifficulty }
+          : null;
+      const schedule = scheduleReview(prior, grade, nowMs, card.lastReviewMs);
+      const suffix = Math.random().toString(36).slice(2, 8);
+      const answerEvent = makeStudyEvent({
+        id: `ans_${card.question.id}_${nowMs}_${suffix}`,
+        kind: 'answer_submitted',
+        ts_ms: nowMs,
+        device_id: deviceId,
+        card_id: card.question.id,
+        lesson_id: deckSuggestion.deckId,
+        correct: isCorrect,
+      });
+      const reviewEvent = makeStudyEvent({
+        id: `rev_${card.question.id}_${nowMs + 1}_${suffix}`,
+        kind: 'review_rated',
+        ts_ms: nowMs + 1,
+        device_id: deviceId,
+        card_id: card.question.id,
+        lesson_id: deckSuggestion.deckId,
+        grade,
+      });
+      const heartbeatEvent = makeStudyEvent({
+        id: `hb_${today}_${deviceId}`,
+        kind: 'streak_heartbeat',
+        ts_ms: nowMs + 2,
+        device_id: deviceId,
+        day: today,
+      });
 
-        await onRecordEvents([answerEvent, reviewEvent, heartbeatEvent]);
+      await onRecordEvents([answerEvent, reviewEvent, heartbeatEvent]);
 
-        const gradeInfo = FSRS_GRADES.find((g) => g.grade === grade);
-        setLastSchedule({
-          question: card.question.question,
-          result: schedule,
-          gradeLabel: gradeInfo?.label ?? String(grade),
-        });
-        setCompletedSchedules((prev) => [
-          ...prev,
-          {
-            questionId: card.question.id,
-            question: card.question.question,
-            grade,
-            schedule,
-          },
-        ]);
-        setSelectedOption(null);
-        setIndex((i) => i + 1);
-      } finally {
-        setGrading(false);
-      }
-    },
-    [card, revealed, grading, deviceId, deckSuggestion.deckId, isCorrect, onRecordEvents],
-  );
+      onUpdate({
+        ...session,
+        completed: [...completed, { grade, schedule }],
+        selectedOption: null,
+      });
+    } finally {
+      setGrading(false);
+    }
+  }
 
-  // Full keyboard navigation for quiz answers (A-D or 1-4) and FSRS grades (1-4 or Space for Good)
-  useEffect(() => {
-    if (!card) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const key = e.key.toLowerCase();
-      if (!revealed) {
-        if (key === 'a' || key === '1') setSelectedOption('A');
-        else if (key === 'b' || key === '2') setSelectedOption('B');
-        else if (key === 'c' || key === '3') setSelectedOption('C');
-        else if (key === 'd' || key === '4') setSelectedOption('D');
-      } else {
-        if (key === '1') void handleGrade(1);
-        else if (key === '2') void handleGrade(2);
-        else if (key === '3') void handleGrade(3);
-        else if (key === '4') void handleGrade(4);
-        else if (e.code === 'Space' && target?.tagName !== 'BUTTON') {
-          e.preventDefault();
-          void handleGrade(3);
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [card, revealed, handleGrade]);
+  // Scope single-key shortcuts to the quiz, leaving dialogs and header controls alone.
+  function handleShortcut(event: KeyboardEvent<HTMLElement>) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    const key = event.key.toUpperCase();
+    if (!revealed) {
+      const option = card.question.options.find((opt, i) => opt.letter === key || String(i + 1) === key);
+      if (option) onUpdate({ ...session, selectedOption: option.letter });
+    } else if (key === ' ' && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      void handleGrade(3);
+    } else {
+      const rating = FSRS_GRADES.find(g => g.keyHint === key);
+      if (rating) void handleGrade(rating.grade);
+    }
+  }
 
   if (!card) {
     return (
@@ -237,7 +193,7 @@ export default function FsrsQuizPanel({
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-olive-text">
               Session Complete
             </p>
-            <h2 className="mt-1 font-serif text-2xl font-medium text-ink sm:text-3xl">
+            <h2 ref={heading} tabIndex={-1} className="mt-1 font-serif text-2xl font-medium text-ink sm:text-3xl">
               {deckSuggestion.deckTitle}
             </h2>
           </div>
@@ -251,19 +207,18 @@ export default function FsrsQuizPanel({
         </div>
 
         <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
-          Reviewed <strong className="font-semibold text-ink">{completedSchedules.length}</strong>{' '}
-          index card{completedSchedules.length === 1 ? '' : 's'}. All answers and FSRS intervals
-          were committed to IndexedDB and merged via Rust/WASM CRDT.
+          Reviewed <strong className="font-semibold text-ink">{completed.length}</strong>{' '}
+          index card{completed.length === 1 ? '' : 's'}.
         </p>
 
-        {completedSchedules.length > 0 && (
+        {completed.length > 0 && (
           <ul className="mt-5 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-inset">
-            {completedSchedules.map((item) => (
+            {completed.map((item, i) => (
               <li
-                key={item.questionId}
+                key={sessionQueue[i].question.id}
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
               >
-                <span className="min-w-0 max-w-md font-medium text-ink">{item.question}</span>
+                <span className="min-w-0 max-w-md font-medium text-ink">{sessionQueue[i].question.question}</span>
                 <span className="font-mono font-semibold text-olive-text">
                   Next in {formatInterval(item.schedule.interval_days)} · S{' '}
                   {item.schedule.stability.toFixed(2)}
@@ -294,8 +249,16 @@ export default function FsrsQuizPanel({
 
         <section
           aria-label="FSRS Study Deck"
+          tabIndex={-1}
           data-testid="fsrs-quiz-panel"
-          className="index-card-surface relative min-w-0 rounded-3xl p-6 [overflow-wrap:anywhere] sm:p-8"
+          onKeyDown={handleShortcut}
+          onFocus={event => {
+            // At pinch zoom, Tab can reveal just the edge of the next column.
+            if (event.target instanceof HTMLButtonElement && (window.visualViewport?.scale ?? 1) > 1) {
+              event.target.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' });
+            }
+          }}
+          className="index-card-surface relative min-w-0 rounded-3xl p-4 [overflow-wrap:anywhere] sm:p-8"
         >
           {/* Top Index Card Header Rule */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
@@ -315,14 +278,21 @@ export default function FsrsQuizPanel({
               </h2>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full border border-hairline bg-inset px-3 py-1 font-mono text-xs font-semibold text-ink">
                 {String(index + 1).padStart(2, '0')} / {String(sessionQueue.length).padStart(2, '0')}
               </span>
               <button
                 type="button"
+                onClick={onPause}
+                className="min-h-11 rounded-full border border-edge bg-card px-3 text-xs font-semibold text-ink hover:bg-subtle"
+              >
+                Pause
+              </button>
+              <button
+                type="button"
                 onClick={onClose}
-                className="rounded-full border border-edge bg-card px-3.5 py-1 text-xs font-semibold text-ink-secondary transition-colors hover:bg-subtle hover:text-ink"
+                className="min-h-11 rounded-full px-3 text-xs font-semibold text-crimson-text hover:bg-crimson-soft"
               >
                 Exit
               </button>
@@ -347,44 +317,43 @@ export default function FsrsQuizPanel({
               className="animate-card-reveal mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-olive/30 bg-olive-soft px-4 py-2.5 text-xs text-olive-text"
             >
               <span>
-                FSRS rescheduled ({lastSchedule.gradeLabel}): next review in{' '}
+                FSRS rescheduled ({FSRS_GRADES[lastSchedule.grade - 1].label}): next review in{' '}
                 <strong className="font-mono font-semibold">
-                  {lastSchedule.result.interval_days.toFixed(1)} days
+                  {lastSchedule.schedule.interval_days.toFixed(1)} days
                 </strong>
               </span>
               <span className="font-mono text-[11px] opacity-85">
-                S {lastSchedule.result.stability.toFixed(2)} · D{' '}
-                {lastSchedule.result.difficulty.toFixed(2)}
+                S {lastSchedule.schedule.stability.toFixed(2)} · D{' '}
+                {lastSchedule.schedule.difficulty.toFixed(2)}
               </span>
             </div>
           )}
 
           {/* Editorial Serif Prompt */}
-          <div className="mt-6">
-            <p className="font-serif text-xl font-medium leading-[1.38] text-ink sm:text-2xl">
+          <div className="mt-4 sm:mt-6">
+            <h3
+              ref={revealed ? null : heading}
+              tabIndex={-1}
+              className="font-serif text-xl font-medium leading-[1.38] text-ink sm:text-2xl"
+            >
               {q.question}
-            </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
-              <span>Select</span>
-              <kbd className="keycap">A</kbd>
-              <span>–</span>
-              <kbd className="keycap">D</kbd>
-              <span>or</span>
-              <kbd className="keycap">1</kbd>
-              <span>–</span>
-              <kbd className="keycap">4</kbd>
-              {revealed && (
-                <>
-                  <span className="mx-0.5" aria-hidden="true">·</span>
-                  <kbd className="keycap">Space</kbd>
-                  <span>Good</span>
-                </>
-              )}
-            </div>
+            </h3>
+            {!revealed && (
+              <div className="quiz-key-hint mt-3 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+                <span>Select</span>
+                <kbd className="keycap">A</kbd>
+                <span>–</span>
+                <kbd className="keycap">D</kbd>
+                <span>or</span>
+                <kbd className="keycap">1</kbd>
+                <span>–</span>
+                <kbd className="keycap">4</kbd>
+              </div>
+            )}
           </div>
 
           {/* Tactile Letterpress Choice Tiles */}
-          <div className="mt-6 space-y-2.5">
+          <div className="mt-4 space-y-2.5 sm:mt-6">
             {q.options.map((opt, optIdx) => {
               const isChosen = selectedOption === opt.letter;
               const isAnswer = opt.letter === q.answer;
@@ -411,8 +380,8 @@ export default function FsrsQuizPanel({
                   type="button"
                   data-testid={`quiz-option-${opt.letter}`}
                   disabled={revealed}
-                  onClick={() => setSelectedOption(opt.letter)}
-                  className={`group flex w-full items-start gap-3.5 rounded-2xl border px-4 py-3.5 text-left text-sm transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${optionClasses}`}
+                  onClick={() => onUpdate({ ...session, selectedOption: opt.letter })}
+                  className={`group flex w-full items-start gap-2 rounded-2xl border px-3 py-2.5 text-left text-sm transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-3.5 sm:px-4 sm:py-3.5 ${optionClasses}`}
                 >
                   <span
                     className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-semibold transition-colors ${keycapClasses}`}
@@ -421,7 +390,7 @@ export default function FsrsQuizPanel({
                   </span>
                   <span className="min-w-0 flex-1 leading-relaxed">{opt.text}</span>
                   {!revealed && (
-                    <span className="mt-0.5 hidden font-mono text-[11px] text-ink-muted opacity-60 group-hover:opacity-100 sm:inline">
+                    <span className="quiz-key-hint mt-0.5 hidden font-mono text-[11px] text-ink-muted opacity-60 group-hover:opacity-100 sm:inline">
                       {optIdx + 1}
                     </span>
                   )}
@@ -434,10 +403,13 @@ export default function FsrsQuizPanel({
           {revealed && (
             <div
               aria-live="polite"
-              className="animate-card-reveal mt-6 rounded-2xl border border-hairline bg-inset p-5 text-sm"
+              className="mt-5 rounded-2xl border border-hairline bg-inset p-3 text-sm sm:p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p
+                <h3
+                  ref={heading}
+                  tabIndex={-1}
+                  data-testid="quiz-feedback"
                   className={`inline-flex items-center gap-2 font-serif text-base font-medium ${
                     isCorrect ? 'text-olive-text' : 'text-crimson-text'
                   }`}
@@ -451,7 +423,7 @@ export default function FsrsQuizPanel({
                     {isCorrect ? '✓' : '!'}
                   </span>
                   {isCorrect ? 'Correct Recall' : `Correct Answer: ${q.answer}`}
-                </p>
+                </h3>
                 {onAskTutor && (
                   <button
                     type="button"
@@ -493,13 +465,13 @@ export default function FsrsQuizPanel({
                   <p className="text-xs font-semibold text-ink-secondary">
                     Rate recall to schedule next FSRS interval
                   </p>
-                  <span className="hidden items-center gap-1.5 text-[11px] text-ink-muted sm:inline-flex">
+                  <span className="quiz-key-hint hidden items-center gap-1.5 text-[11px] text-ink-muted sm:inline-flex">
                     Keys <kbd className="keycap">1</kbd>–<kbd className="keycap">4</kbd> or{' '}
-                    <kbd className="keycap">Space</kbd>
+                    <kbd className="keycap">Space</kbd> for Good
                   </span>
                 </div>
 
-                <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="mt-3 grid grid-cols-1 gap-2.5 min-[300px]:grid-cols-2 sm:grid-cols-4">
                   {FSRS_GRADES.map((g) => {
                     const preview = gradePreviews[g.grade];
                     return (
@@ -513,7 +485,7 @@ export default function FsrsQuizPanel({
                       >
                         <span className="flex items-center gap-1.5 text-xs font-bold">
                           <span
-                            className={`inline-flex h-4 w-4 items-center justify-center rounded font-mono text-[10px] ${g.badgeClass}`}
+                            className={`quiz-key-hint inline-flex h-4 w-4 items-center justify-center rounded font-mono text-[10px] ${g.badgeClass}`}
                           >
                             {g.keyHint}
                           </span>
