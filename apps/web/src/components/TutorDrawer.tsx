@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import ModalDrawer from './ModalDrawer';
 import {
   askStudyTutor,
   formatTimestamp,
@@ -82,14 +83,7 @@ export default function TutorDrawer({
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [open]);
+  const stopRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (open && initialPrompt && !isStreaming) {
@@ -129,6 +123,8 @@ export default function TutorDrawer({
     const query = rawQuery.trim();
     if (!query || isStreaming) return;
 
+    // A starter prompt or submit button may disappear during streaming.
+    inputRef.current?.focus();
     const userTurnId = `u_${Date.now()}`;
     const assistantTurnId = `a_${Date.now() + 1}`;
 
@@ -226,6 +222,7 @@ export default function TutorDrawer({
         ),
       );
     } finally {
+      if (document.activeElement === stopRef.current) inputRef.current?.focus();
       setIsStreaming(false);
       abortRef.current = null;
     }
@@ -326,14 +323,10 @@ function renderInlineMarkdown(text: string) {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#14100D]/50 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Citation-Locked AI Study Tutor"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalDrawer
+      initialFocus={inputRef}
+      onClose={onClose}
+      aria-label="Study Companion — Citation-Locked AI Study Tutor"
     >
       <aside className="animate-sheet-in flex h-full w-full max-w-lg flex-col border-l border-hairline bg-card shadow-paper-lg">
         {/* Serene Margin Sheet Header */}
@@ -407,7 +400,10 @@ function renderInlineMarkdown(text: string) {
               </span>
               <button
                 type="button"
-                onClick={() => setSelectedScripture(null)}
+                onClick={() => {
+                  setSelectedScripture(null);
+                  inputRef.current?.focus();
+                }}
                 className="font-semibold text-brass-text hover:underline"
               >
                 Dismiss
@@ -582,6 +578,7 @@ function renderInlineMarkdown(text: string) {
               ref={inputRef}
               type="text"
               data-testid="tutor-input"
+              aria-label="Ask Study Companion"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={
@@ -589,11 +586,12 @@ function renderInlineMarkdown(text: string) {
                   ? 'Ask about any lesson, doctrine, or scripture…'
                   : 'Search offline transcripts (Rust/WASM BM25)…'
               }
-              disabled={isStreaming}
-              className="flex-1 rounded-full border border-edge bg-card px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+              readOnly={isStreaming}
+              className="min-w-0 flex-1 rounded-full border border-edge bg-card px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
             />
             {isStreaming ? (
               <button
+                ref={stopRef}
                 type="button"
                 onClick={() => abortRef.current?.abort()}
                 className="rounded-full border border-edge bg-card px-4 py-2.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
@@ -613,6 +611,6 @@ function renderInlineMarkdown(text: string) {
           </div>
         </form>
       </aside>
-    </div>
+    </ModalDrawer>
   );
 }
