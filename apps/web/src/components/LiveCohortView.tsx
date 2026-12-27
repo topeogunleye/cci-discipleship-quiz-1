@@ -320,14 +320,14 @@ export default function LiveCohortView({
     try {
       const res = await flushRoom(serverUrl, activeCode);
       if (!res) {
-        setFlushStatus('Room is not finalized yet.');
+        setFlushStatus('Session summary is not ready yet.');
       } else {
         setFlushStatus(
-          `Flushed summary for ${res.players} player(s) across ${res.questions} question(s).`,
+          `Saved summary for ${res.players} participant(s) across ${res.questions} question(s).`,
         );
       }
     } catch (err) {
-      setFlushStatus(err instanceof Error ? err.message : 'Flush failed.');
+      setFlushStatus(err instanceof Error ? err.message : 'Could not save session summary.');
     }
   }
 
@@ -405,8 +405,8 @@ export default function LiveCohortView({
                 Live Cohort Rooms
               </h2>
               <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-[#CBC1B6]">
-                Launch a synchronized WebSocket discipleship quiz from any CCI deck or enter your
-                group&apos;s 6-character studio code.
+                Host a live group quiz from any CCI deck or enter your group&apos;s 6-character
+                room code to study together in real time.
               </p>
             </div>
 
@@ -455,8 +455,8 @@ export default function LiveCohortView({
             </div>
           )}
 
-          {/* Shared Studio Identity & Server Controls */}
-          <div className="relative mt-6 grid gap-4 sm:grid-cols-2">
+          {/* Shared Studio Identity Control */}
+          <div className="relative mt-6 max-w-md">
             <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
               Your Display Name
               <input
@@ -467,17 +467,6 @@ export default function LiveCohortView({
                 maxLength={40}
                 required
                 className="mt-2 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 text-sm font-medium text-[#F3EDE4] placeholder:text-[#9F9387] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-              />
-            </label>
-            <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
-              Cohort Server URL
-              <input
-                type="url"
-                data-testid="cohort-server-url"
-                value={serverUrl}
-                onChange={(e) => setServerUrl(e.target.value)}
-                placeholder="http://127.0.0.1:8080"
-                className="mt-2 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 font-mono text-xs text-[#F3EDE4] placeholder:text-[#9F9387] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
               />
             </label>
           </div>
@@ -573,6 +562,33 @@ export default function LiveCohortView({
               </button>
             </form>
           )}
+
+          {/* Accessible Advanced Connection Settings (Cohort Server URL & WebSocket Diagnostics) */}
+          <details
+            data-testid="cohort-advanced-settings"
+            className="relative mt-6 border-t border-white/10 pt-4 text-xs text-[#CBC1B6]"
+          >
+            <summary className="cursor-pointer select-none rounded-lg py-1 font-semibold text-[#E6C67D] transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+              Advanced connection settings
+            </summary>
+            <div className="mt-3 max-w-md space-y-2 rounded-2xl border border-white/10 bg-black/30 p-4">
+              <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
+                Cohort Server URL
+                <input
+                  type="url"
+                  data-testid="cohort-server-url"
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:8080"
+                  className="mt-2 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 font-mono text-xs text-[#F3EDE4] placeholder:text-[#9F9387] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                />
+              </label>
+              <p className="text-[11px] leading-relaxed text-[#9F9387]">
+                Connects over live WebSocket to your group&apos;s room server. Change this only if
+                your host gave you a custom server address.
+              </p>
+            </div>
+          </details>
         </section>
       ) : (
         /* Active Broadcast Studio Shell */
@@ -906,7 +922,7 @@ export default function LiveCohortView({
                   {revealData.deltas.length > 0 && (
                     <div className="rounded-2xl border border-white/10 bg-black/30 p-4">
                       <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#9F9387]">
-                        Round Score Deltas
+                        Points Earned This Round
                       </p>
                       <div className="mt-2.5 flex flex-wrap gap-2">
                         {revealData.deltas.map((d) => (
@@ -999,7 +1015,7 @@ export default function LiveCohortView({
                         onClick={() => void handleFlushSummary()}
                         className="rounded-full bg-brand px-6 py-2.5 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
                       >
-                        Flush Session Summary
+                        Save Session Summary
                       </button>
                       {flushStatus && (
                         <p className="mt-2 text-xs font-medium text-[#CBC1B6]">{flushStatus}</p>
@@ -1088,6 +1104,29 @@ export default function LiveCohortView({
                   );
                 })}
               </ul>
+
+              <details
+                data-testid="cohort-connection-details"
+                className="mt-4 border-t border-hairline pt-3 text-xs text-ink-secondary"
+              >
+                <summary className="cursor-pointer select-none rounded-lg py-1 font-semibold text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                  Connection details
+                </summary>
+                <dl className="mt-2 space-y-1 rounded-xl border border-hairline bg-inset p-3 font-mono text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <dt className="text-ink-muted">Transport</dt>
+                    <dd className="text-ink">WebSocket ({status})</dd>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <dt className="text-ink-muted">Server</dt>
+                    <dd className="truncate text-ink">{serverUrl}</dd>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <dt className="text-ink-muted">Queued msgs</dt>
+                    <dd className="text-ink">{queueDepth}</dd>
+                  </div>
+                </dl>
+              </details>
             </aside>
           </div>
         </section>
