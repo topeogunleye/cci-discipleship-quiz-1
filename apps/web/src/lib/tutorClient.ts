@@ -448,7 +448,7 @@ export function runOfflineTutorSearch(
     if (dedupedHits.length >= 4) break;
   }
 
-  const lines: string[] = ["Instant offline excerpts (Rust/WASM BM25):"];
+  const lines: string[] = ["Instant offline excerpts:"];
   for (const { hit, meta } of dedupedHits) {
     const refTags = meta.refs.slice(0, 2).map((r) => `[${r}]`);
     lines.push(

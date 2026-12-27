@@ -69,7 +69,7 @@ test('Sync releases Tab into the header and yields to the Tutor shortcut', async
   await expect(panel).toBeHidden();
   await expect(trigger).toBeFocused();
   await trigger.press('Enter');
-  await panel.getByRole('button', { name: 'Close' }).press('Tab');
+  await panel.getByText('Technical details').press('Tab');
   await expect(page.getByTestId('theme-toggle')).toBeFocused();
   await expect(panel).toBeHidden();
   await trigger.press('Enter');

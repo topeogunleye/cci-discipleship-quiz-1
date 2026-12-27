@@ -191,7 +191,7 @@ test.describe('Unified DiscipleOS v2 E2E', () => {
     // Verify FSRS reschedule banner appears immediately from Rust/WASM FSRS!
     const rescheduleBanner = page.getByTestId('fsrs-reschedule-banner');
     await expect(rescheduleBanner).toBeVisible();
-    await expect(rescheduleBanner).toContainText('FSRS rescheduled (Good)');
+    await expect(rescheduleBanner).toContainText('Next review scheduled (Good)');
     await expect(rescheduleBanner).toContainText('days');
 
     // Sync pill shows queued offline deltas (answer_submitted + review_rated + streak_heartbeat = 3)
@@ -265,8 +265,9 @@ test.describe('Unified DiscipleOS v2 E2E', () => {
     await page.getByTestId('nav-cohort').click();
     await expect(page.getByTestId('live-cohort-view')).toBeVisible();
 
-    // Join the real room as a player
+    // Join the real room as a player (configure server URL under Advanced settings)
     await page.getByTestId('cohort-display-name').fill('Tope (E2E)');
+    await page.getByTestId('cohort-advanced-settings').locator('summary').click();
     await page.getByTestId('cohort-server-url').fill(COHORT_URL);
     await page.getByTestId('cohort-join-code').fill(createdRoom.code);
     await page.getByTestId('cohort-join-submit').click();

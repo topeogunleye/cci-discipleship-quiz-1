@@ -172,7 +172,10 @@ export default function FsrsQuizPanel({
     if (!revealed) {
       const option = card.question.options.find((opt, i) => opt.letter === key || String(i + 1) === key);
       if (option) onUpdate({ ...session, selectedOption: option.letter });
-    } else if (key === ' ' && !(event.target instanceof HTMLButtonElement)) {
+    } else if (
+      key === ' ' &&
+      !(event.target instanceof HTMLElement && (event.target.tagName === 'BUTTON' || event.target.tagName === 'SUMMARY'))
+    ) {
       event.preventDefault();
       void handleGrade(3);
     } else {
@@ -265,7 +268,7 @@ export default function FsrsQuizPanel({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-crimson-text">
-                  Adaptive FSRS Card
+                  Adaptive Review Card
                 </span>
                 {card.isFocusCard && (
                   <span className="rounded-full bg-crimson-soft px-2 py-0.5 text-[10px] font-semibold text-crimson-text">
@@ -317,15 +320,20 @@ export default function FsrsQuizPanel({
               className="animate-card-reveal mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-olive/30 bg-olive-soft px-4 py-2.5 text-xs text-olive-text"
             >
               <span>
-                FSRS rescheduled ({FSRS_GRADES[lastSchedule.grade - 1].label}): next review in{' '}
+                Next review scheduled ({FSRS_GRADES[lastSchedule.grade - 1].label}): in{' '}
                 <strong className="font-mono font-semibold">
                   {lastSchedule.schedule.interval_days.toFixed(1)} days
                 </strong>
               </span>
-              <span className="font-mono text-[11px] opacity-85">
-                S {lastSchedule.schedule.stability.toFixed(2)} · D{' '}
-                {lastSchedule.schedule.difficulty.toFixed(2)}
-              </span>
+              <details className="text-[11px] opacity-85">
+                <summary className="cursor-pointer select-none font-semibold">
+                  Scheduler details
+                </summary>
+                <span className="mt-1 block font-mono">
+                  FSRS S {lastSchedule.schedule.stability.toFixed(2)} · D{' '}
+                  {lastSchedule.schedule.difficulty.toFixed(2)}
+                </span>
+              </details>
             </div>
           )}
 
@@ -463,7 +471,7 @@ export default function FsrsQuizPanel({
               <div className="mt-5 border-t border-hairline pt-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-ink-secondary">
-                    Rate recall to schedule next FSRS interval
+                    Rate your recall to schedule your next review
                   </p>
                   <span className="quiz-key-hint hidden items-center gap-1.5 text-[11px] text-ink-muted sm:inline-flex">
                     Keys <kbd className="keycap">1</kbd>–<kbd className="keycap">4</kbd> or{' '}
