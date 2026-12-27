@@ -112,10 +112,19 @@ function LessonStudio({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const activeCueRef = useRef<HTMLDivElement | null>(null);
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    window.scrollTo({top: 0, behavior: 'instant'});
-  }, [selectedDeck.id]);
+    if (jumpTarget && stageRef.current) {
+      const scrollToStage = () => {
+        stageRef.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
+      };
+      scrollToStage();
+      const raf = window.requestAnimationFrame(scrollToStage);
+      return () => window.cancelAnimationFrame(raf);
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [selectedDeck.id, jumpTarget]);
 
   // Build lesson list for the selected deck (LMS videos or YouTube curriculum episodes)
   const deckLessons = useMemo(() => {
@@ -387,59 +396,6 @@ function LessonStudio({
 
   return (
     <>
-      {jumpTarget && showCitation && activeLesson && (
-        <section
-          aria-label="Active lesson timestamp jump"
-          data-testid="lesson-jump-banner"
-          className="animate-card-reveal relative rounded-2xl border border-brand/30 bg-card p-5 shadow-paper"
-        >
-          <span className="absolute inset-y-0 left-0 w-1 bg-brand" aria-hidden="true" />
-          <div className="flex flex-wrap items-center justify-between gap-4 pl-2">
-            <div>
-              <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-crimson-text">
-                Jumped to {jumpTarget.label}
-              </p>
-              <h2 className="mt-0.5 font-serif text-xl font-medium text-ink">
-                Lesson {jumpTarget.lessonNumber}: {jumpTarget.lessonTitle}
-              </h2>
-              <p className="mt-0.5 text-xs text-ink-secondary">
-                Lesson timestamp{' '}
-                <strong className="font-mono text-ink">
-                  {formatTimestamp(jumpTarget.timestampStart)}
-                </strong>{' '}
-                ({jumpTarget.timestampStart}s)
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {pausedQuizDeckId === selectedDeck.id && onResumePausedQuiz ? (
-                <button
-                  type="button"
-                  onClick={onResumePausedQuiz}
-                  className="inline-flex min-h-[40px] items-center rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
-                >
-                  Resume quiz
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onStartQuiz(selectedDeck)}
-                  className="inline-flex min-h-[40px] items-center rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
-                >
-                  Quiz me on this lesson
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowCitation(false)}
-                className="inline-flex min-h-[40px] items-center rounded-full border border-edge bg-inset px-3.5 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
       {/* Cinema + Editorial Split Stage */}
       <section
           aria-label="Lesson video and synchronized transcript"
@@ -517,7 +473,7 @@ function LessonStudio({
                       onUpdateStudio({ deckId: selectedDeck.id, lessonId: lesson.key });
                     }}
                     aria-pressed={active}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
                       active
                         ? 'bg-ink text-canvas shadow-sm'
                         : 'border border-hairline bg-inset text-ink-secondary hover:border-edge hover:text-ink'
@@ -532,6 +488,70 @@ function LessonStudio({
               })}
             </div>
           )}
+
+          {/* Direct Citation Jump Target + Video & Transcript Stage */}
+          <div ref={stageRef} className="scroll-mt-20">
+            {jumpTarget && showCitation && activeLesson && (
+              <section
+                aria-label="Active lesson timestamp jump"
+                data-testid="lesson-jump-banner"
+                className="animate-card-reveal relative mt-4 overflow-hidden rounded-2xl border border-brand/30 bg-crimson-soft/35 px-4 py-3"
+              >
+                <span className="absolute inset-y-0 left-0 w-1 bg-brand" aria-hidden="true" />
+                <div className="flex flex-wrap items-center justify-between gap-3 pl-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-crimson-text">
+                      Jumped to {jumpTarget.label}
+                    </p>
+                    <p className="mt-0.5 text-sm font-medium text-ink">
+                      Lesson {jumpTarget.lessonNumber}: {jumpTarget.lessonTitle}{' '}
+                      <span className="font-mono text-xs text-ink-secondary">
+                        · {formatTimestamp(jumpTarget.timestampStart)}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!embedded && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          seekToMs(startMs);
+                          if (!isPlaying) handleTogglePlay();
+                        }}
+                        className="inline-flex min-h-[36px] items-center rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                      >
+                        Play at {formatTimestamp(jumpTarget.timestampStart)}
+                      </button>
+                    )}
+                    {pausedQuizDeckId === selectedDeck.id && onResumePausedQuiz ? (
+                      <button
+                        type="button"
+                        onClick={onResumePausedQuiz}
+                        className="inline-flex min-h-[36px] items-center rounded-full border border-brand/35 bg-card px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
+                      >
+                        Resume quiz
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onStartQuiz(selectedDeck)}
+                        className="inline-flex min-h-[36px] items-center rounded-full border border-brand/35 bg-card px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
+                      >
+                        Quiz me on this lesson
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowCitation(false)}
+                      className="inline-flex min-h-[36px] items-center rounded-full border border-edge bg-card px-3 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+          </div>
 
           {/* Side-by-Side Split: 16:9 Cinema Stage (7 cols) + Transcript Column (5 cols) */}
           <div className="mt-5 grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-12">

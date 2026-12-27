@@ -590,3 +590,35 @@ test('Transient primary Gemini 503 automatically retries with gemini-flash-lite-
   assert.equal(done.data.fallbackReason, null);
   assert.match(done.data.answer, /by faith alone/);
 });
+
+test('Unrelated client-cached Bible passages are filtered out and curly quotes are not doubled', async () => {
+  const endpoint = await import(pathToFileURL(path.join(REPO, 'functions/api/tutor.js')).href);
+  const req = new Request('https://study.example.org/api/tutor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: 'How does the lesson use the criminal on the cross to explain justification?',
+      cachedPassages: [
+        {
+          reference: 'Acts 9:23-25',
+          translation: 'AMP',
+          text: '“After considerable time had passed, the Jews plotted together to kill him.”',
+        },
+      ],
+    }),
+  });
+
+  const res = await endpoint.onRequestPost({
+    request: req,
+    env: {},
+    localRetriever: retriever,
+  });
+
+  assert.equal(res.status, 200);
+  const events = await parseSseResponse(res);
+  const done = events.find((e) => e.event === 'done');
+  assert.ok(done);
+  assert.doesNotMatch(done.data.answer, /Acts 9:23-25/);
+  assert.doesNotMatch(done.data.answer, /Cached Scripture Passage/i);
+  assert.doesNotMatch(done.data.answer, /"“/);
+});

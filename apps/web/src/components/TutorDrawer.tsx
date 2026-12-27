@@ -281,58 +281,105 @@ function renderInlineMarkdown(text: string) {
   });
 }
 
+  function renderRichLine(lineText: string, citations: ResolvedCitation[]) {
+    const segments = parseAnswerSegments(lineText, citations);
+    return segments.map((seg, idx) => {
+      if (seg.kind === 'text') {
+        return <span key={idx}>{renderInlineMarkdown(seg.text)}</span>;
+      }
+      if (seg.kind === 'lesson-citation') {
+        const c: LessonCitation = seg.citation;
+        return (
+          <button
+            key={idx}
+            type="button"
+            data-testid="tutor-lesson-citation"
+            onClick={() =>
+              onJumpToTimestamp({
+                deckId: c.deckId,
+                lessonId: c.lessonId,
+                lessonNumber: c.lessonNumber,
+                lessonTitle: c.lessonTitle,
+                timestampStart: c.timestampStart,
+                label: c.label,
+              })
+            }
+            title={`Jump to ${c.lessonTitle} at ${c.timestampLabel}`}
+            className="mx-0.5 inline-flex items-center rounded-full border border-brand/30 bg-crimson-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold not-italic text-crimson-text transition-colors hover:bg-brand hover:text-white"
+          >
+            {c.label}
+          </button>
+        );
+      }
+      const s: ScriptureCitation = seg.citation;
+      return (
+        <button
+          key={idx}
+          type="button"
+          data-testid="tutor-scripture-citation"
+          onClick={() => {
+            setSelectedScripture(s);
+            onOpenBibleRef?.(s.reference);
+          }}
+          title={
+            s.cachedText
+              ? `View cached ${s.reference} (${s.translation})`
+              : `Open ${s.reference} in Scripture Reading Sheet`
+          }
+          className="mx-0.5 inline-flex items-center rounded-full border border-brass/40 bg-brass-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold not-italic text-brass-text transition-colors hover:bg-brass hover:text-white"
+        >
+          {s.label}
+        </button>
+      );
+    });
+  }
+
   function renderAnswerBody(turn: TutorTurn) {
-    const segments = parseAnswerSegments(turn.text, turn.citations ?? []);
+    const citations = turn.citations ?? [];
+    const lines = turn.text ? turn.text.split(/\r?\n/) : [];
     return (
       <div className="space-y-3">
-        <div className="whitespace-pre-wrap text-[14.5px] leading-[1.72] text-ink">
-          {segments.map((seg, idx) => {
-            if (seg.kind === 'text') {
-              return <span key={idx}>{renderInlineMarkdown(seg.text)}</span>;
+        <div className="space-y-1.5 text-[14.5px] leading-[1.72] text-ink">
+          {lines.map((rawLine, lineIdx) => {
+            const trimmed = rawLine.trim();
+            if (!trimmed) {
+              return <div key={lineIdx} className="h-1" aria-hidden="true" />;
             }
-            if (seg.kind === 'lesson-citation') {
-              const c: LessonCitation = seg.citation;
+            const quoteMatch = /^\s*>\s?(.*)$/.exec(rawLine);
+            if (quoteMatch) {
               return (
-                <button
-                  key={idx}
-                  type="button"
-                  data-testid="tutor-lesson-citation"
-                  onClick={() =>
-                    onJumpToTimestamp({
-                      deckId: c.deckId,
-                      lessonId: c.lessonId,
-                      lessonNumber: c.lessonNumber,
-                      lessonTitle: c.lessonTitle,
-                      timestampStart: c.timestampStart,
-                      label: c.label,
-                    })
-                  }
-                  title={`Jump to ${c.lessonTitle} at ${c.timestampLabel}`}
-                  className="mx-0.5 inline-flex items-center rounded-full border border-brand/30 bg-crimson-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
+                <blockquote
+                  key={lineIdx}
+                  className="my-1.5 rounded-r-xl border-l-2 border-brass/70 bg-brass-soft/45 py-2 pl-3.5 pr-3 italic leading-[1.68] text-ink-secondary"
                 >
-                  {c.label}
-                </button>
+                  {renderRichLine(quoteMatch[1], citations)}
+                </blockquote>
               );
             }
-            const s: ScriptureCitation = seg.citation;
+            const bulletMatch = /^(\s*)(?:[-*•])\s+(.*)$/.exec(rawLine);
+            if (bulletMatch) {
+              const nested = bulletMatch[1].length >= 2;
+              return (
+                <div
+                  key={lineIdx}
+                  className={`flex items-start gap-2 ${nested ? 'pl-5' : 'pl-1'}`}
+                >
+                  <span
+                    className={`mt-[0.65em] h-1.5 w-1.5 shrink-0 rounded-full ${
+                      nested ? 'bg-ink-muted/60' : 'bg-brand/70'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    {renderRichLine(bulletMatch[2], citations)}
+                  </div>
+                </div>
+              );
+            }
             return (
-              <button
-                key={idx}
-                type="button"
-                data-testid="tutor-scripture-citation"
-                onClick={() => {
-                  setSelectedScripture(s);
-                  onOpenBibleRef?.(s.reference);
-                }}
-                title={
-                  s.cachedText
-                    ? `View cached ${s.reference} (${s.translation})`
-                    : `Open ${s.reference} in Scripture Reading Sheet`
-                }
-                className="mx-0.5 inline-flex items-center rounded-full border border-brass/40 bg-brass-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white"
-              >
-                {s.label}
-              </button>
+              <p key={lineIdx}>
+                {renderRichLine(rawLine, citations)}
+              </p>
             );
           })}
         </div>

@@ -965,10 +965,15 @@ function synthesizeGroundedAnswer({ query, chunks, cachedPassages, grounded, clo
 
   if (cachedPassages && cachedPassages.length > 0) {
     lines.push('');
-    lines.push('**Cached Scripture Passage:**');
+    lines.push('**Scripture Passage:**');
     for (const p of cachedPassages.slice(0, 2)) {
       const ref = normalizeScriptureRef(p.reference);
-      lines.push(`> "${p.text.trim()}" [${ref}] (${p.translation})`);
+      const cleanText = String(p.text || '')
+        .trim()
+        .replace(/^["“‘]+|["”’]+$/g, '')
+        .trim();
+      if (!cleanText) continue;
+      lines.push(`> "${cleanText}" [${ref}] (${p.translation})`);
     }
   }
 
@@ -1436,12 +1441,23 @@ function createTutorSseStream({
   fetcher = fetch,
   llmStreamFn = null,
 }) {
+  const referencedRefs = new Set();
+  for (const r of extractScriptureRefsFromText(query)) {
+    referencedRefs.add(normalizeScriptureRef(r));
+  }
+  for (const c of retrieval.chunks || []) {
+    for (const r of c.scripture_refs || []) {
+      referencedRefs.add(normalizeScriptureRef(r));
+    }
+  }
+
   const mergedPassages = [...(retrieval.cachedPassages || [])];
   const seenRefs = new Set(mergedPassages.map((p) => normalizeScriptureRef(p.reference)));
   for (const cp of clientCachedPassages || []) {
     if (!cp || !cp.reference || !cp.text) continue;
     if (String(cp.translation || '').toUpperCase() === 'ESV') continue;
     const norm = normalizeScriptureRef(cp.reference);
+    if (referencedRefs.size > 0 && !referencedRefs.has(norm)) continue;
     if (!seenRefs.has(norm)) {
       seenRefs.add(norm);
       mergedPassages.push({
