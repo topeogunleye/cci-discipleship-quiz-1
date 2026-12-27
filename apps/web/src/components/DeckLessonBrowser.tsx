@@ -9,6 +9,8 @@ import {
   type TranscriptIndexEntry,
 } from '../content';
 import { extractBibleReferences } from '../lib/bibleClient';
+import { apiCredentials, apiUrl, withPlaybackTicket } from '../lib/apiBase';
+import { isNativePlatform } from '../lib/nativeBridge';
 import { formatTimestamp } from '../lib/tutorClient';
 import DeckLibrary from './DeckLibrary';
 import { curriculumName, type LibraryState, type StudioLocation } from '../lib/deckNavigation';
@@ -32,6 +34,9 @@ export interface DeckLessonBrowserProps {
   onHostCohort: (deck: DeckSummary) => void;
   onOpenBibleRef: (reference: string) => void;
   onAskTutor: (prompt: string, deckId?: string) => void;
+  pausedQuizDeckId?: string | null;
+  onResumePausedQuiz?: () => void;
+  onPreparePlaybackTicket?: (videoId: string, force?: boolean) => Promise<string | null>;
 }
 
 function normalizeKey(s: string): string {
@@ -77,7 +82,8 @@ export default function DeckLessonBrowser(props: DeckLessonBrowserProps) {
 function LessonStudio({
   selectedDeck, studio, lessonVideos, curricula, transcriptIndex, bookmarks,
   accountEmail, videoSessionReady, onUpdateStudio, onToggleBookmark, onStartQuiz,
-  onHostCohort, onOpenBibleRef, onAskTutor,
+  onHostCohort, onOpenBibleRef, onAskTutor, pausedQuizDeckId, onResumePausedQuiz,
+  onPreparePlaybackTicket,
 }: DeckLessonBrowserProps & { selectedDeck: DeckSummary; studio: StudioLocation }) {
   const jumpTarget = studio.citation;
   const [showCitation, setShowCitation] = useState(true);
@@ -144,6 +150,20 @@ function LessonStudio({
       if (deckPos < 0) return [];
       const episode = cur.episodes[deckPos] ?? cur.edition;
       if (!episode?.videoId) return [];
+      const partEntries =
+        'meta' in episode && episode.meta?.parts ? Object.entries(episode.meta.parts) : [];
+      if (partEntries.length > 1) {
+        return partEntries.map(([partLabel, partVideoId], idx) => ({
+          key: partVideoId,
+          index: idx + 1,
+          title: `${episode.title} (${partLabel})`,
+          kind: 'youtube' as const,
+          videoId: partVideoId,
+          objectKey: null,
+          youtubeId: partVideoId,
+          transcriptId: null,
+        }));
+      }
       return [{
         key: episode.videoId,
         index: deckPos + 1,
@@ -218,15 +238,41 @@ function LessonStudio({
     };
   }, [activeLesson?.transcriptId, activeLesson?.title]);
 
+  const [nativeTicket, setNativeTicket] = useState<string | null>(null);
+  const [ticketReloadCount, setTicketReloadCount] = useState(0);
+
+  useEffect(() => {
+    setNativeTicket(null);
+    if (
+      !isNativePlatform() ||
+      activeLesson?.kind !== 'lms' ||
+      !activeLesson.videoId ||
+      !videoSessionReady ||
+      !onPreparePlaybackTicket
+    ) {
+      return;
+    }
+    let cancelled = false;
+    void onPreparePlaybackTicket(activeLesson.videoId, ticketReloadCount > 0).then((ticket) => {
+      if (!cancelled) setNativeTicket(ticket);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLesson?.kind, activeLesson?.videoId, videoSessionReady, onPreparePlaybackTicket, ticketReloadCount]);
+
   const videoSrc = useMemo(() => {
     if (activeLesson?.kind !== 'lms' || !activeLesson.objectKey) return null;
-    return `/api/videos?key=${encodeURIComponent(activeLesson.objectKey)}`;
-  }, [activeLesson?.kind, activeLesson?.objectKey]);
+    const base = apiUrl(`/api/videos?key=${encodeURIComponent(activeLesson.objectKey)}`);
+    return isNativePlatform() ? withPlaybackTicket(base, nativeTicket) : base;
+  }, [activeLesson?.kind, activeLesson?.objectKey, nativeTicket]);
 
   const captionsSrc = useMemo(() => {
     if (activeLesson?.kind !== 'lms' || !activeLesson.videoId) return null;
-    return captionMap[activeLesson.videoId] ?? null;
-  }, [activeLesson?.kind, activeLesson?.videoId, captionMap]);
+    const base = captionMap[activeLesson.videoId] ?? null;
+    if (!base) return null;
+    return isNativePlatform() ? withPlaybackTicket(base, nativeTicket) : base;
+  }, [activeLesson?.kind, activeLesson?.videoId, captionMap, nativeTicket]);
 
   const useRealVideo = Boolean(videoSrc && mediaStatus !== 'auth' && mediaStatus !== 'offline');
 
@@ -281,7 +327,7 @@ function LessonStudio({
       return;
     }
     try {
-      const probe = await fetch(videoSrc, { method: 'HEAD', credentials: 'same-origin' });
+      const probe = await fetch(videoSrc, { method: 'HEAD', credentials: apiCredentials() });
       if (probe.status === 401 || probe.status === 403) {
         setMediaStatus('auth');
         setIsPlaying(false);
@@ -365,17 +411,27 @@ function LessonStudio({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {pausedQuizDeckId === selectedDeck.id && onResumePausedQuiz ? (
+                <button
+                  type="button"
+                  onClick={onResumePausedQuiz}
+                  className="inline-flex min-h-[40px] items-center rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                >
+                  Resume quiz
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={() => onStartQuiz(selectedDeck)}
-                  className="rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                  className="inline-flex min-h-[40px] items-center rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
                 >
                   Quiz me on this lesson
                 </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowCitation(false)}
-                className="rounded-full border border-edge bg-inset px-3.5 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
+                className="inline-flex min-h-[40px] items-center rounded-full border border-edge bg-inset px-3.5 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
               >
                 Dismiss
               </button>
@@ -578,8 +634,11 @@ function LessonStudio({
                         {mediaStatus === 'auth' && (
                           <button
                             type="button"
-                            onClick={() => setMediaStatus('idle')}
-                            className="mt-4 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                            onClick={() => {
+                              setTicketReloadCount((n) => n + 1);
+                              setMediaStatus('idle');
+                            }}
+                            className="mt-4 inline-flex min-h-[40px] items-center rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
                           >
                             Retry Video Stream
                           </button>
@@ -593,21 +652,21 @@ function LessonStudio({
                     <button
                       type="button"
                       onClick={handleTogglePlay}
-                      className="rounded-full bg-brand px-4 py-1.5 font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                      className="inline-flex min-h-[40px] items-center rounded-full bg-brand px-4 py-2 font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
                     >
                       {isPlaying ? 'Pause' : 'Play'}
                     </button>
                     <button
                       type="button"
                       onClick={() => seekToMs(currentTimeMs - 15_000)}
-                      className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
+                      className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center rounded-full border border-white/15 bg-white/5 px-3 py-2 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
                     >
                       -15s
                     </button>
                     <button
                       type="button"
                       onClick={() => seekToMs(currentTimeMs + 15_000)}
-                      className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
+                      className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center rounded-full border border-white/15 bg-white/5 px-3 py-2 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
                     >
                       +15s
                     </button>
@@ -642,7 +701,7 @@ function LessonStudio({
                 <button
                   type="button"
                   onClick={() => onHostCohort(selectedDeck)}
-                  className="font-semibold text-crimson-text hover:underline"
+                  className="inline-flex min-h-[40px] items-center font-semibold text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   Host Live Cohort Room →
                 </button>
@@ -709,7 +768,7 @@ function LessonStudio({
                           <button
                             type="button"
                             onClick={() => seekToMs(cue.startMs)}
-                            className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+                            className={`mt-0.5 inline-flex min-h-[28px] min-w-[48px] shrink-0 items-center justify-center rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
                               isActive
                                 ? 'bg-brand text-white'
                                 : 'border border-hairline bg-card text-ink-muted hover:border-brand hover:text-crimson-text'

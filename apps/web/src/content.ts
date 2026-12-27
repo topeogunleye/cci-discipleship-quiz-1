@@ -4,6 +4,7 @@
  * in IndexedDB so the Rust/WASM BM25 fallback works with zero network.
  */
 import { loadSearchDocs, saveSearchDocs } from './lib/studyCore';
+import { apiUrl } from './lib/apiBase';
 import type { DeckQuestion, TutorSearchDoc } from './lib/tutorClient';
 
 export interface DeckSummary {
@@ -54,6 +55,7 @@ export interface CurriculumEpisode {
     series?: string;
     speaker?: string;
     playlistId?: string;
+    parts?: Record<string, string>;
   };
 }
 
@@ -230,7 +232,9 @@ export async function loadLessonTranscriptMap(
     const out: Record<string, string> = {};
     for (const entry of json.transcripts ?? []) {
       if (entry.videoId && entry.file) {
-        out[entry.videoId] = `/transcript/${encodeURIComponent(entry.file.replace(/\.srt$/i, '.vtt'))}`;
+        out[entry.videoId] = apiUrl(
+          `/transcript/${encodeURIComponent(entry.file.replace(/\.srt$/i, '.vtt'))}`,
+        );
       }
     }
     return out;

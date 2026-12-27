@@ -1225,6 +1225,18 @@ async function* streamTextChunks(text, chunkSize = 36) {
   }
 }
 
+function classifyLlmFallbackReason(err) {
+  if (!err) return 'stream-error';
+  if (err.name === 'AbortError' || /abort|timeout/i.test(String(err.message || ''))) {
+    return 'timeout';
+  }
+  const statusMatch = /\((\d{3})\)/.exec(String(err.message || ''));
+  if (statusMatch) {
+    return `upstream-${statusMatch[1]}`;
+  }
+  return 'stream-error';
+}
+
 /**
  * Create a streaming SSE ReadableStream for a tutor query.
  * Supports:
@@ -1280,6 +1292,8 @@ function createTutorSseStream({
         });
 
         let rawAnswer = '';
+        let synthesisMode = 'extractive-fallback';
+        let fallbackReason = null;
         const hasGeminiKey = Boolean(env && env.GEMINI_API_KEY);
         const hasOpenAiKey = Boolean(env && env.OPENAI_API_KEY);
         const preferredProvider = String((env && env.TUTOR_LLM_PROVIDER) || '').toLowerCase();
@@ -1289,6 +1303,9 @@ function createTutorSseStream({
             : preferredProvider === 'openai'
               ? false
               : hasGeminiKey;
+        const llmModel = useGemini
+          ? (env && env.TUTOR_LLM_MODEL) || 'gemini-flash-latest'
+          : (env && env.TUTOR_LLM_MODEL) || 'gpt-4o-mini';
         const shouldUseLlm =
           retrieval.grounded &&
           (typeof llmStreamFn === 'function' ||
@@ -1314,22 +1331,43 @@ function createTutorSseStream({
               rawAnswer += delta;
               emit('token', { delta });
             }
-          } catch (_llmError) {
-            if (!rawAnswer.trim()) {
-              const fallbackText = synthesizeGroundedAnswer({
-                query,
-                chunks: retrieval.chunks,
-                cachedPassages: mergedPassages,
-                grounded: retrieval.grounded,
-                closestLessons: retrieval.closestLessons,
+            if (rawAnswer.trim()) {
+              synthesisMode = 'llm-stream';
+            } else {
+              fallbackReason = 'empty-stream';
+            }
+          } catch (llmError) {
+            fallbackReason = classifyLlmFallbackReason(llmError);
+            if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+              console.warn('[tutor] LLM stream fallback', {
+                provider: typeof llmStreamFn === 'function' ? 'custom' : useGemini ? 'gemini' : 'openai',
+                model: llmModel,
+                reason: fallbackReason,
               });
-              for await (const delta of streamTextChunks(fallbackText)) {
-                rawAnswer += delta;
-                emit('token', { delta });
-              }
+            }
+          }
+
+          if (!rawAnswer.trim()) {
+            const fallbackText = synthesizeGroundedAnswer({
+              query,
+              chunks: retrieval.chunks,
+              cachedPassages: mergedPassages,
+              grounded: retrieval.grounded,
+              closestLessons: retrieval.closestLessons,
+            });
+            for await (const delta of streamTextChunks(fallbackText)) {
+              rawAnswer += delta;
+              emit('token', { delta });
             }
           }
         } else {
+          if (!retrieval.grounded) {
+            fallbackReason = 'ungrounded';
+          } else if (env && env.TUTOR_USE_LLM === 'false') {
+            fallbackReason = 'disabled';
+          } else {
+            fallbackReason = 'no-llm-key';
+          }
           const groundedText = synthesizeGroundedAnswer({
             query,
             chunks: retrieval.chunks,
@@ -1363,6 +1401,8 @@ function createTutorSseStream({
 
         emit('done', {
           mode: 'online-hybrid',
+          synthesisMode,
+          fallbackReason,
           grounded: retrieval.grounded,
           confidence: retrieval.confidence,
           answer: verified.answer,

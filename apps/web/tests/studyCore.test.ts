@@ -1,8 +1,8 @@
 /**
  * Vitest coverage for the study-core WASM module (loaded via the typed
- * wrapper) and its persistence layer. Node has no IndexedDB, so persistence
- * tests are skipped there; the pure WASM logic is fully covered everywhere.
+ * wrapper) and its persistence layer (via fake-indexeddb in Node).
  */
+import "fake-indexeddb/auto";
 import { describe, it, expect, beforeAll } from "vitest";
 import { readFile } from "node:fs/promises";
 import {

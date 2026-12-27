@@ -5,8 +5,16 @@ import {
   type FsrsResult,
   type StudyEvent,
 } from '../lib/studyCore';
+import type {
+  CurriculumPayload,
+  DeckSummary,
+  LessonVideoEntry,
+  TranscriptIndexEntry,
+} from '../content';
+import type { LessonJumpTarget } from '../lib/deckNavigation';
 import type { QuizSession } from '../lib/quizSession';
 import { extractBibleReferences } from '../lib/bibleClient';
+import { resolveLessonRefLinks } from '../lib/lessonRefs';
 
 export interface FsrsQuizPanelProps {
   session: QuizSession;
@@ -16,6 +24,11 @@ export interface FsrsQuizPanelProps {
   onRecordEvents: (newEvents: StudyEvent[]) => Promise<void> | void;
   onOpenBibleRef?: (reference: string) => void;
   onAskTutor?: (prompt: string) => void;
+  onJumpToTimestamp?: (target: LessonJumpTarget) => void;
+  decks?: DeckSummary[];
+  lessonVideos?: LessonVideoEntry[];
+  curricula?: Record<string, CurriculumPayload['curriculum']>;
+  transcriptIndex?: TranscriptIndexEntry[];
   onClose: () => void;
 }
 
@@ -76,6 +89,11 @@ export default function FsrsQuizPanel({
   onRecordEvents,
   onOpenBibleRef,
   onAskTutor,
+  onJumpToTimestamp,
+  decks = [],
+  lessonVideos = [],
+  curricula = {},
+  transcriptIndex = [],
   onClose,
 }: FsrsQuizPanelProps) {
   const { suggestion: deckSuggestion, queue: sessionQueue, selectedOption, completed } = session;
@@ -236,6 +254,15 @@ export default function FsrsQuizPanel({
 
   const q = card.question;
   const bibleRefs = extractBibleReferences(`${q.bible} ${q.explanation}`);
+  const parsedLessonRef = q.ref
+    ? resolveLessonRefLinks(q.ref, {
+        deckId: deckSuggestion.deckId,
+        decks,
+        lessonVideos,
+        curricula,
+        transcriptIndex,
+      })
+    : null;
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -436,7 +463,7 @@ export default function FsrsQuizPanel({
                   <button
                     type="button"
                     onClick={() => onAskTutor(`Explain this question: ${q.question}`)}
-                    className="text-xs font-semibold text-crimson-text hover:underline"
+                    className="inline-flex min-h-[36px] items-center text-xs font-semibold text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     Ask Study Companion →
                   </button>
@@ -447,7 +474,51 @@ export default function FsrsQuizPanel({
                 <p className="mt-2.5 leading-relaxed text-ink-secondary">{q.explanation}</p>
               )}
               {q.ref && (
-                <p className="mt-2 font-mono text-[11px] text-ink-muted">Lesson ref · {q.ref}</p>
+                parsedLessonRef && parsedLessonRef.links.length > 0 && onJumpToTimestamp ? (
+                  <div className="mt-3 space-y-1.5" data-testid="quiz-lesson-refs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                        Lesson
+                      </span>
+                      {parsedLessonRef.sharedLessonLabel && (
+                        <span className="text-xs font-medium text-ink-secondary">
+                          {parsedLessonRef.sharedLessonLabel}
+                        </span>
+                      )}
+                      {parsedLessonRef.links.map((link) => (
+                        <button
+                          key={link.key}
+                          type="button"
+                          data-testid="quiz-lesson-ref-btn"
+                          aria-label={link.ariaLabel}
+                          title={`${link.ariaLabel} (3s lead-in)`}
+                          onClick={() => onJumpToTimestamp(link.target)}
+                          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-edge bg-card px-3 py-1 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-crimson-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        >
+                          <span className="text-[10px] text-crimson-text" aria-hidden="true">
+                            ▶
+                          </span>
+                          {!parsedLessonRef.sharedLessonLabel && (
+                            <>
+                              <span>{link.lessonLabel}</span>
+                              <span className="text-ink-muted" aria-hidden="true">
+                                ·
+                              </span>
+                            </>
+                          )}
+                          <span className="font-mono">{link.timeLabel}</span>
+                        </button>
+                      ))}
+                    </div>
+                    {parsedLessonRef.fallbackNotes.length > 0 && (
+                      <p className="font-mono text-[11px] text-ink-muted">
+                        {parsedLessonRef.fallbackNotes.join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-2 font-mono text-[11px] text-ink-muted">Lesson ref · {q.ref}</p>
+                )
               )}
 
               {bibleRefs.length > 0 && (
@@ -460,7 +531,7 @@ export default function FsrsQuizPanel({
                       key={ref}
                       type="button"
                       onClick={() => onOpenBibleRef?.(ref)}
-                      className="rounded-full border border-brass/35 bg-brass-soft px-2.5 py-0.5 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white"
+                      className="inline-flex min-h-[32px] items-center rounded-full border border-brass/35 bg-brass-soft px-3 py-1 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                     >
                       {ref}
                     </button>

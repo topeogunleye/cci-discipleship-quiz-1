@@ -74,3 +74,14 @@ test('generated deck copies match the canonical sources', () => {
     assert.equal(generated, canonical, `${file} should match its generated copy`);
   });
 });
+
+test('Nationals SOURCE citations parse into source with zero extra-text warnings', () => {
+  const nationalsText = fs.readFileSync(path.join(root, 'curricula', 'discipleship-nationals', 'quiz.txt'), 'utf8');
+  const result = parser.parseDecks(nationalsText);
+  assert.equal(result.errors.length, 0, JSON.stringify(result.errors));
+  assert.equal(result.warnings.length, 0, JSON.stringify(result.warnings));
+  const themeDeck = result.decks.find(d => /Theme Challenge/i.test(d.title));
+  assert.ok(themeDeck, 'expected Theme Challenge deck');
+  const sourced = themeDeck.questions.filter(q => /<https?:\/\//.test(q.source));
+  assert.equal(sourced.length, 4, `expected 4 SOURCE-cited Nationals questions, got ${sourced.length}`);
+});

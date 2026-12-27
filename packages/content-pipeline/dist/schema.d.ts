@@ -318,14 +318,17 @@ export declare const EpisodeMeta: z.ZodObject<{
     series: z.ZodOptional<z.ZodString>;
     speaker: z.ZodOptional<z.ZodString>;
     playlistId: z.ZodOptional<z.ZodString>;
+    parts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
 }, "strip", z.ZodTypeAny, {
     series?: string | undefined;
     speaker?: string | undefined;
     playlistId?: string | undefined;
+    parts?: Record<string, string> | undefined;
 }, {
     series?: string | undefined;
     speaker?: string | undefined;
     playlistId?: string | undefined;
+    parts?: Record<string, string> | undefined;
 }>;
 export declare const Episode: z.ZodObject<{
     videoId: z.ZodString;
@@ -334,14 +337,17 @@ export declare const Episode: z.ZodObject<{
         series: z.ZodOptional<z.ZodString>;
         speaker: z.ZodOptional<z.ZodString>;
         playlistId: z.ZodOptional<z.ZodString>;
+        parts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
     }, "strip", z.ZodTypeAny, {
         series?: string | undefined;
         speaker?: string | undefined;
         playlistId?: string | undefined;
+        parts?: Record<string, string> | undefined;
     }, {
         series?: string | undefined;
         speaker?: string | undefined;
         playlistId?: string | undefined;
+        parts?: Record<string, string> | undefined;
     }>>;
 }, "strip", z.ZodTypeAny, {
     title: string;
@@ -350,6 +356,7 @@ export declare const Episode: z.ZodObject<{
         series?: string | undefined;
         speaker?: string | undefined;
         playlistId?: string | undefined;
+        parts?: Record<string, string> | undefined;
     };
 }, {
     title: string;
@@ -358,6 +365,7 @@ export declare const Episode: z.ZodObject<{
         series?: string | undefined;
         speaker?: string | undefined;
         playlistId?: string | undefined;
+        parts?: Record<string, string> | undefined;
     } | undefined;
 }>;
 export type Episode = z.infer<typeof Episode>;
@@ -400,14 +408,17 @@ export declare const CurriculumArtifact: z.ZodObject<{
                 series: z.ZodOptional<z.ZodString>;
                 speaker: z.ZodOptional<z.ZodString>;
                 playlistId: z.ZodOptional<z.ZodString>;
+                parts: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
             }, "strip", z.ZodTypeAny, {
                 series?: string | undefined;
                 speaker?: string | undefined;
                 playlistId?: string | undefined;
+                parts?: Record<string, string> | undefined;
             }, {
                 series?: string | undefined;
                 speaker?: string | undefined;
                 playlistId?: string | undefined;
+                parts?: Record<string, string> | undefined;
             }>>;
         }, "strip", z.ZodTypeAny, {
             title: string;
@@ -416,6 +427,7 @@ export declare const CurriculumArtifact: z.ZodObject<{
                 series?: string | undefined;
                 speaker?: string | undefined;
                 playlistId?: string | undefined;
+                parts?: Record<string, string> | undefined;
             };
         }, {
             title: string;
@@ -424,6 +436,7 @@ export declare const CurriculumArtifact: z.ZodObject<{
                 series?: string | undefined;
                 speaker?: string | undefined;
                 playlistId?: string | undefined;
+                parts?: Record<string, string> | undefined;
             } | undefined;
         }>, "many">;
         decks: z.ZodArray<z.ZodString, "many">;
@@ -440,6 +453,7 @@ export declare const CurriculumArtifact: z.ZodObject<{
                 series?: string | undefined;
                 speaker?: string | undefined;
                 playlistId?: string | undefined;
+                parts?: Record<string, string> | undefined;
             };
         }[];
         decks: string[];
@@ -456,6 +470,7 @@ export declare const CurriculumArtifact: z.ZodObject<{
                 series?: string | undefined;
                 speaker?: string | undefined;
                 playlistId?: string | undefined;
+                parts?: Record<string, string> | undefined;
             } | undefined;
         }[];
         decks: string[];
@@ -474,6 +489,7 @@ export declare const CurriculumArtifact: z.ZodObject<{
                 series?: string | undefined;
                 speaker?: string | undefined;
                 playlistId?: string | undefined;
+                parts?: Record<string, string> | undefined;
             };
         }[];
         decks: string[];
@@ -499,6 +515,7 @@ export declare const CurriculumArtifact: z.ZodObject<{
                 series?: string | undefined;
                 speaker?: string | undefined;
                 playlistId?: string | undefined;
+                parts?: Record<string, string> | undefined;
             } | undefined;
         }[];
         decks: string[];

@@ -238,3 +238,39 @@ test('reload, pause, navigation, and drawers preserve an unrated answer until ex
   await expect(page.getByTestId('today-review-view')).toBeVisible();
   await expect(page.getByText('Resume quiz')).toHaveCount(0);
 });
+
+test('Lesson ref pills jump to Lesson Studio at the timestamp and resume the exact quiz card', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('start-adaptive-review-btn').click();
+  const panel = page.getByTestId('fsrs-quiz-panel');
+  await expect(panel.locator('h3')).toBeFocused();
+  const cardQuestion = await panel.locator('h3').first().textContent();
+
+  await page.keyboard.press('a');
+  await expect(page.getByTestId('quiz-feedback')).toBeFocused();
+
+  const refButtons = panel.getByTestId('quiz-lesson-ref-btn');
+  await expect(refButtons.first()).toBeVisible();
+  await refButtons.first().click();
+
+  await expect(page.getByTestId('deck-lesson-browser')).toBeVisible();
+  await expect(page.getByTestId('lesson-jump-banner')).toBeVisible();
+  await expect(page).toHaveURL(/[?&]lesson=/);
+  await expect(page).toHaveURL(/[?&]t=\d+/);
+
+  // Jump banner offers Resume quiz instead of resetting the paused quiz
+  const jumpResume = page.getByTestId('lesson-jump-banner').getByRole('button', { name: 'Resume quiz' });
+  await expect(jumpResume).toBeVisible();
+  await jumpResume.click();
+
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText(cardQuestion!);
+  await expect(page.getByTestId('quiz-feedback')).toBeFocused();
+
+  // Browser Back also restores the exact card when jumping again
+  await panel.getByTestId('quiz-lesson-ref-btn').first().click();
+  await expect(page.getByTestId('lesson-jump-banner')).toBeVisible();
+  await page.goBack();
+  await expect(panel).toContainText(cardQuestion!);
+  await expect(page.getByTestId('quiz-feedback')).toBeFocused();
+});

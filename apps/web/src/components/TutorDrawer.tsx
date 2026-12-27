@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import ModalDrawer from './ModalDrawer';
+import { apiUrl } from '../lib/apiBase';
 import {
   askStudyTutor,
   formatTimestamp,
@@ -66,7 +67,7 @@ export default function TutorDrawer({
   onClearInitialPrompt,
   offlineDocs,
   cachedPassages = [],
-  endpoint = '/api/tutor',
+  endpoint = apiUrl('/api/tutor'),
   onJumpToTimestamp,
   onOpenBibleRef,
   onStartQuiz,
@@ -363,7 +364,7 @@ function renderInlineMarkdown(text: string) {
                 data-testid="tutor-technical-details"
                 className="mt-2 text-[11px] text-ink-muted"
               >
-                <summary className="cursor-pointer select-none font-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                <summary className="inline-flex min-h-[28px] cursor-pointer select-none items-center font-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
                   Search diagnostics
                 </summary>
                 <p className="mt-1 font-mono text-[11px] text-ink-secondary">
@@ -376,7 +377,7 @@ function renderInlineMarkdown(text: string) {
               type="button"
               onClick={onClose}
               aria-label="Close Study Tutor"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
               ✕
             </button>

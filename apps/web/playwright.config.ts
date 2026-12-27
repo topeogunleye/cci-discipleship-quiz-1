@@ -31,8 +31,9 @@ export default defineConfig({
       timeout: 30_000,
     },
     {
-      command: `PORT=${COHORT_PORT} cargo run --quiet -p cohort-server`,
+      command: 'cargo run --quiet -p cohort-server',
       cwd: '../..',
+      env: { PORT: String(COHORT_PORT) },
       url: `http://127.0.0.1:${COHORT_PORT}/health`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

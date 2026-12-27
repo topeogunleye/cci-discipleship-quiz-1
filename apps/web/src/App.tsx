@@ -225,6 +225,7 @@ export default function App() {
         return false;
       },
       onResume: () => {
+        void syncControllerRef.current?.renewVideoSession();
         void syncControllerRef.current?.syncNow();
       },
     });
@@ -591,6 +592,11 @@ export default function App() {
                     onRecordEvents={handleRecordEvents}
                     onOpenBibleRef={(ref) => setBibleRef(ref)}
                     onAskTutor={handleAskTutor}
+                    onJumpToTimestamp={handleJumpToTimestamp}
+                    decks={decks}
+                    lessonVideos={lessonVideos}
+                    curricula={curricula}
+                    transcriptIndex={transcriptIndex}
                     onClose={exitQuiz}
                   />
                 ) : (
@@ -632,6 +638,17 @@ export default function App() {
                   }}
                   onOpenBibleRef={(ref) => setBibleRef(ref)}
                   onAskTutor={(prompt) => handleAskTutor(prompt)}
+                  pausedQuizDeckId={pausedQuiz?.suggestion.deckId ?? null}
+                  onResumePausedQuiz={
+                    pausedQuiz
+                      ? () => beginPractice(pausedQuiz.suggestion.deckId, pausedQuiz.id)
+                      : undefined
+                  }
+                  onPreparePlaybackTicket={(videoId, force) =>
+                    syncControllerRef.current
+                      ? syncControllerRef.current.preparePlaybackTicket(videoId, force)
+                      : Promise.resolve(null)
+                  }
                 />
               </div>
             )}

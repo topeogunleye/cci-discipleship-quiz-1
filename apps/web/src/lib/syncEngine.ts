@@ -13,6 +13,7 @@
  *    canonical merged log + updated checkpoint to IndexedDB.
  */
 import { createClient, type SupabaseClient, type Session } from '@supabase/supabase-js';
+import { apiCredentials, apiUrl } from './apiBase';
 import {
   canonicalizeLog,
   loadEvents,
@@ -169,7 +170,7 @@ export class DefaultSyncTransport implements SyncTransport {
 
   constructor(opts: { fetcher?: typeof fetch; syncEndpoint?: string } = {}) {
     this.fetcher = opts.fetcher ?? ((input, init) => globalThis.fetch(input, init));
-    this.syncEndpoint = opts.syncEndpoint ?? '/api/sync';
+    this.syncEndpoint = opts.syncEndpoint ?? apiUrl('/api/sync');
   }
 
   setSupabase(client: SupabaseClient | null, session: Session | null): void {
@@ -285,6 +286,8 @@ export class DefaultSyncTransport implements SyncTransport {
   }
 }
 
+const VIDEO_SESSION_RENEWAL_MS = 4 * 60 * 1000;
+
 export class OfflineSyncController {
   private deviceId = 'web-local';
   private checkpoint: SyncCheckpoint = emptyCheckpoint();
@@ -294,12 +297,16 @@ export class OfflineSyncController {
   private localOnly = false;
   private lastError: string | null = null;
   private supabaseClient: SupabaseClient | null = null;
+  private currentSession: Session | null = null;
   private accountEmail: string | null = null;
   private accountId: string | null = null;
   private sessionEpoch = 0;
   private authChecked = false;
   private supabaseConfigured = false;
   private videoSessionReady = false;
+  private playbackTickets = new Map<string, { ticket: string; expiresAt: number }>();
+  private playbackTicketRequests = new Map<string, Promise<string | null>>();
+  private videoRenewalTimer: ReturnType<typeof setInterval> | null = null;
   private transport: SyncTransport;
   private listeners = new Set<(status: SyncStatusSnapshot, log: StudyEvent[]) => void>();
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -323,6 +330,9 @@ export class OfflineSyncController {
           this.localOnly = false;
         }
         this.emit();
+        if (this.currentSession) {
+          void this.renewVideoSession();
+        }
         if (this.canSyncNow()) {
           void this.syncNow();
         }
@@ -488,7 +498,10 @@ export class OfflineSyncController {
       return;
     }
     try {
-      const res = await fetch('/api/auth/config', { cache: 'no-store' });
+      const res = await fetch(apiUrl('/api/auth/config'), {
+        cache: 'no-store',
+        credentials: apiCredentials(),
+      });
       if (!res.ok) return;
       const cfg = (await res.json()) as {
         configured?: boolean;
@@ -516,26 +529,143 @@ export class OfflineSyncController {
     }
   }
 
+  private stopVideoRenewalTimer(): void {
+    if (this.videoRenewalTimer) {
+      clearInterval(this.videoRenewalTimer);
+      this.videoRenewalTimer = null;
+    }
+  }
+
+  private startVideoRenewalTimer(): void {
+    this.stopVideoRenewalTimer();
+    if (typeof setInterval === 'undefined') return;
+    this.videoRenewalTimer = setInterval(() => {
+      if (this.isOnline && this.currentSession?.access_token) {
+        void this.renewVideoSession();
+      }
+    }, VIDEO_SESSION_RENEWAL_MS);
+  }
+
+  async renewVideoSession(): Promise<boolean> {
+    if (!this.isOnline || !this.currentSession?.access_token) return this.videoSessionReady;
+    let activeSession: Session | null = this.currentSession;
+    if (this.supabaseClient) {
+      try {
+        const { data } = await this.supabaseClient.auth.getSession();
+        if (data.session?.access_token) {
+          activeSession = data.session;
+          this.currentSession = data.session;
+        }
+      } catch {
+        // Keep current in-memory token on transient Supabase read errors
+      }
+    }
+    await this.syncVideoSessionCookie(activeSession);
+    return this.videoSessionReady;
+  }
+
+  async preparePlaybackTicket(videoId: string, force = false): Promise<string | null> {
+    if (
+      typeof fetch === 'undefined' ||
+      !this.isOnline ||
+      !videoId ||
+      !/^[A-Za-z0-9._-]{1,120}$/.test(videoId) ||
+      !this.currentSession?.access_token
+    ) {
+      return null;
+    }
+    const now = Math.floor(Date.now() / 1000);
+    const cached = this.playbackTickets.get(videoId);
+    if (!force && cached && cached.expiresAt > now + 60) {
+      return cached.ticket;
+    }
+    const inflight = this.playbackTicketRequests.get(videoId);
+    if (!force && inflight) return inflight;
+
+    const epoch = this.sessionEpoch;
+    const token = this.currentSession.access_token;
+    const req: Promise<string | null> = (async (): Promise<string | null> => {
+      try {
+        const res = await fetch(apiUrl('/api/auth/session'), {
+          method: 'POST',
+          credentials: apiCredentials(),
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ accessToken: token, videoId }),
+        });
+        if (epoch !== this.sessionEpoch) return null;
+        if (res.status === 401 || res.status === 403) {
+          this.videoSessionReady = false;
+          this.playbackTickets.clear();
+          this.emit();
+          return null;
+        }
+        if (!res.ok) return null;
+        const data = (await res.json().catch(() => null)) as {
+          ticket?: string;
+          ticketExpiresAt?: number;
+        } | null;
+        if (!data?.ticket || !Number.isFinite(data.ticketExpiresAt)) return null;
+        this.playbackTickets.set(videoId, {
+          ticket: data.ticket,
+          expiresAt: Number(data.ticketExpiresAt),
+        });
+        this.videoSessionReady = true;
+        this.emit();
+        return data.ticket;
+      } catch {
+        return null;
+      }
+    })();
+
+    this.playbackTicketRequests.set(videoId, req);
+    void req.finally(() => {
+      if (this.playbackTicketRequests.get(videoId) === req) {
+        this.playbackTicketRequests.delete(videoId);
+      }
+    });
+    return req;
+  }
+
   private async syncVideoSessionCookie(session: Session | null): Promise<void> {
     if (typeof fetch === 'undefined' || !this.isOnline) return;
+    const epoch = this.sessionEpoch;
+    const clearing = !session?.access_token;
     try {
-      const res = await fetch('/api/auth/session', {
+      const res = await fetch(apiUrl('/api/auth/session'), {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: apiCredentials(),
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           session?.access_token ? { accessToken: session.access_token } : { clear: true },
         ),
       });
-      this.videoSessionReady = Boolean(session?.access_token && res.ok);
+      if (epoch !== this.sessionEpoch) return;
+      if (clearing) {
+        this.videoSessionReady = false;
+        this.playbackTickets.clear();
+      } else if (res.ok) {
+        this.videoSessionReady = true;
+      } else if (res.status === 401 || res.status === 403) {
+        this.videoSessionReady = false;
+        this.playbackTickets.clear();
+      }
+      // Transient 5xx/429 responses leave an existing active videoSessionReady intact
+      // so playback is not interrupted during temporary service degradation.
       this.emit();
     } catch {
-      this.videoSessionReady = false;
-      this.emit();
+      if (epoch !== this.sessionEpoch) return;
+      if (clearing) {
+        this.videoSessionReady = false;
+        this.playbackTickets.clear();
+        this.emit();
+      }
     }
   }
 
   private async applySession(session: Session | null): Promise<void> {
+    this.currentSession = session;
     const nextEmail = session?.user?.email ?? null;
     const nextAccountId = deriveAccountId(session);
     const accountChanged =
@@ -543,6 +673,8 @@ export class OfflineSyncController {
 
     if (accountChanged) {
       this.sessionEpoch += 1;
+      this.playbackTickets.clear();
+      this.playbackTicketRequests.clear();
       if (this.debounceTimer) {
         clearTimeout(this.debounceTimer);
         this.debounceTimer = null;
@@ -559,6 +691,10 @@ export class OfflineSyncController {
 
     if (!session) {
       this.videoSessionReady = false;
+      this.playbackTickets.clear();
+      this.stopVideoRenewalTimer();
+    } else {
+      this.startVideoRenewalTimer();
     }
     if (this.transport instanceof DefaultSyncTransport) {
       this.transport.setSupabase(this.supabaseClient, session);
@@ -843,6 +979,9 @@ export class OfflineSyncController {
   }
 
   destroy(): void {
+    this.stopVideoRenewalTimer();
+    this.playbackTickets.clear();
+    this.playbackTicketRequests.clear();
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     if (typeof window !== 'undefined') {
       if (this.onlineHandler) window.removeEventListener('online', this.onlineHandler);

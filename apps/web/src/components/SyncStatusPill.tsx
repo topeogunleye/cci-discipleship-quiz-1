@@ -320,6 +320,8 @@ export default function SyncStatusPill({
                   </p>
                   <input
                     type="email"
+                    aria-label="Email"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Email"
@@ -328,6 +330,8 @@ export default function SyncStatusPill({
                   />
                   <input
                     type="password"
+                    aria-label="Password"
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Password"
