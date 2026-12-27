@@ -82,6 +82,12 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
+      - name: Restore stable CI debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
+
       - name: Install apps/web dependencies (v2 native build)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.app_version == 'v2' }}
         run: npm --prefix apps/web ci
@@ -96,15 +102,20 @@ jobs:
             npm run sync:android
           fi
 
-      - name: Build debug APK
+      - name: Build APK
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        run: |
+          if [ "${{ inputs.app_version }}" = "v2" ]; then
+            ./gradlew --no-daemon --stacktrace assembleQa
+          else
+            ./gradlew --no-daemon --stacktrace assembleDebug
+          fi
 
       - name: Upload Android APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.app_version == 'v2' && 'cci-android-debug-apk-v2' || 'cci-android-debug-apk' }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: ${{ inputs.app_version == 'v2' && 'cci-android-qa-apk-v2' || 'cci-android-debug-apk' }}
+          path: ${{ inputs.app_version == 'v2' && 'android/app/build/outputs/apk/qa/app-qa.apk' || 'android/app/build/outputs/apk/debug/app-debug.apk' }}
           if-no-files-found: error
           retention-days: 14
 

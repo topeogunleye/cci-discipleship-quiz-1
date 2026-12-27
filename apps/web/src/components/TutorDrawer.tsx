@@ -21,6 +21,7 @@ export interface TutorDrawerProps {
   activeDeckId?: string | null;
   activeDeckTitle?: string | null;
   initialPrompt?: string | null;
+  autoScopeToDeck?: boolean;
   onClearInitialPrompt?: () => void;
   offlineDocs: TutorSearchDoc[];
   cachedPassages?: CachedBiblePassage[];
@@ -64,6 +65,7 @@ export default function TutorDrawer({
   activeDeckId = null,
   activeDeckTitle = null,
   initialPrompt = null,
+  autoScopeToDeck = false,
   onClearInitialPrompt,
   offlineDocs,
   cachedPassages = [],
@@ -89,10 +91,12 @@ export default function TutorDrawer({
   useEffect(() => {
     if (open && initialPrompt && !isStreaming) {
       const prompt = initialPrompt;
+      const shouldScope = Boolean(autoScopeToDeck && activeDeckId);
+      if (shouldScope) setScopeToDeck(true);
       onClearInitialPrompt?.();
-      void submitQuestion(prompt);
+      void submitQuestion(prompt, { forceDeckScope: shouldScope });
     }
-  }, [open, initialPrompt]);
+  }, [open, initialPrompt, autoScopeToDeck, activeDeckId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -120,9 +124,10 @@ export default function TutorDrawer({
 
   if (!open) return null;
 
-  async function submitQuestion(rawQuery: string) {
+  async function submitQuestion(rawQuery: string, options?: { forceDeckScope?: boolean }) {
     const query = rawQuery.trim();
     if (!query || isStreaming) return;
+    const useDeckScope = options?.forceDeckScope ?? scopeToDeck;
 
     // A starter prompt or submit button may disappear during streaming.
     inputRef.current?.focus();
@@ -150,7 +155,7 @@ export default function TutorDrawer({
     try {
       const result = await askStudyTutor({
         query,
-        deckId: scopeToDeck && activeDeckId ? activeDeckId : null,
+        deckId: useDeckScope && activeDeckId ? activeDeckId : null,
         endpoint,
         offlineDocs,
         cachedPassages,
@@ -333,10 +338,10 @@ function renderInlineMarkdown(text: string) {
         {/* Serene Margin Sheet Header */}
         <header className="relative border-b border-hairline px-6 pb-4 pt-5">
           <span
-            className="pointer-events-none absolute left-6 top-0 h-4 w-3 rounded-b-sm bg-brand"
+            className="pointer-events-none absolute inset-y-4 left-0 w-1 rounded-r-full bg-brand"
             aria-hidden="true"
           />
-          <div className="flex items-start justify-between gap-3 pt-1">
+          <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-crimson-text">
                 Margin Notes · Citation-Locked
@@ -597,8 +602,8 @@ function renderInlineMarkdown(text: string) {
               onChange={(e) => setInput(e.target.value)}
               placeholder={
                 isOnline
-                  ? 'Ask about any lesson, doctrine, or scripture…'
-                  : 'Search saved lesson transcripts offline…'
+                  ? 'Ask about a lesson or verse…'
+                  : 'Search saved lessons offline…'
               }
               readOnly={isStreaming}
               className="min-w-0 flex-1 rounded-full border border-edge bg-card px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"

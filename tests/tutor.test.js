@@ -460,3 +460,79 @@ test('Gemini Flash requests disable thinking latency and strip thought parts fro
   assert.doesNotMatch(done.data.answer, /Internal chain of thought/);
   assert.match(done.data.answer, /legal declaration/);
 });
+
+test('Deck-scoped summary prompts retrieve diverse deck lessons and stay grounded even when FTS returns 0 rows', async () => {
+  const deckChunk1 = {
+    id: 'c_sot_1',
+    chunk_kind: 'quiz-question',
+    deck_id: 'deck_3c5dcd65aed307d2',
+    legacy_deck_id: 'd-discipleship-experience-section-1-soteriology',
+    lesson_id: 'section-01-original-sin',
+    lesson_number: 1,
+    lesson_title: 'Original Sin',
+    source_file: 'decks/section-01-soteriology.txt',
+    timestamp_start: 139,
+    timestamp_end: 202,
+    scripture_refs: ['Romans 5:12'],
+    content: 'Explanation: Humanity receives mortality and a tendency to sin from Adam.',
+    metadata: {},
+  };
+  const deckChunk2 = {
+    ...deckChunk1,
+    id: 'c_sot_2',
+    lesson_id: 'section-01-justification',
+    lesson_number: 5,
+    lesson_title: 'Justification',
+    timestamp_start: 303,
+    timestamp_end: 367,
+    scripture_refs: ['Romans 8:1'],
+    content: 'Explanation: Justification is the legal declaration that the believer is not guilty.',
+  };
+
+  const fakeFetcher = async (url) => {
+    const u = String(url);
+    if (u.includes('/rpc/match_content_chunks')) {
+      // Simulate Postgres AND-FTS returning 0 rows on a broad "Summarize ..." prompt
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u.includes('deck_id=eq.deck_3c5dcd65aed307d2')) {
+      return new Response(JSON.stringify([deckChunk1, deckChunk2]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (u.includes('chunk_kind=eq.transcript')) {
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u.includes('/rest/v1/content_chunks')) {
+      return new Response(JSON.stringify([deckChunk1]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  const env = { SUPABASE_URL: 'https://fake.supabase.co', SUPABASE_ANON_KEY: 'anon' };
+
+  const summary = await tutor.retrieveHybridFromSupabase({
+    query: 'Summarize the key teachings in Discipleship Experience (Section 1) Soteriology',
+    deckId: 'deck_3c5dcd65aed307d2',
+    env,
+    fetcher: fakeFetcher,
+  });
+  assert.equal(summary.grounded, true);
+  assert.equal(summary.chunks.length, 2);
+  assert.deepEqual(
+    summary.chunks.map((c) => c.lesson_title),
+    ['Original Sin', 'Justification'],
+  );
+
+  // Out-of-scope query on the same deck still gets rejected, and fallback catalog still finds non-transcript chunks
+  const outOfScope = await tutor.retrieveHybridFromSupabase({
+    query: 'How do you cook Nigerian jollof rice?',
+    deckId: 'deck_3c5dcd65aed307d2',
+    env,
+    fetcher: fakeFetcher,
+  });
+  assert.equal(outOfScope.grounded, false);
+  assert.equal(outOfScope.closestLessons.length, 1);
+  assert.equal(outOfScope.closestLessons[0].lessonTitle, 'Original Sin');
+});
