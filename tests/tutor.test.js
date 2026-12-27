@@ -320,3 +320,95 @@ test('Production adapter: GEMINI_API_KEY streams Gemini SSE tokens and enforces 
   assert.match(done.data.answer, /Justification is a legal declaration/);
   assert.equal(done.data.invalidCitationsStripped.length, 0);
 });
+
+test('Supabase keyword-only ts_rank_cd scores ground valid queries while rejecting out-of-scope queries', async () => {
+  const sampleChunk = {
+    id: 'c_pg_justification_1',
+    chunk_kind: 'transcript',
+    deck_id: 'deck_3c5dcd65aed307d2',
+    legacy_deck_id: 'd-discipleship-experience-section-1-soteriology',
+    lesson_id: 'section-01-justification',
+    lesson_number: 5,
+    lesson_title: 'Justification',
+    source_file: 'transcript/JUSTIFICATION.srt',
+    timestamp_start: 564,
+    timestamp_end: 590,
+    scripture_refs: ['Romans 8:1'],
+    content: 'Justification is a legal term declaring the believer righteous by faith in Christ.',
+    metadata: {},
+    vector_score: 0,
+    keyword_score: 0.77,
+    hybrid_score: 0.2,
+  };
+
+  const fakeFetcher = async (url) => {
+    if (String(url).includes('/rpc/match_content_chunks')) {
+      return new Response(JSON.stringify([sampleChunk]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const env = {
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+  };
+
+  const inScope = await tutor.retrieveHybridFromSupabase({
+    query: 'What is justification?',
+    env,
+    fetcher: fakeFetcher,
+  });
+  assert.equal(inScope.grounded, true);
+  assert.ok(inScope.confidence >= 0.7, `expected high confidence, got ${inScope.confidence}`);
+
+  const outOfScope = await tutor.retrieveHybridFromSupabase({
+    query: 'How do you cook Nigerian jollof rice?',
+    env,
+    fetcher: fakeFetcher,
+  });
+  assert.equal(outOfScope.grounded, false);
+});
+
+test('Upstream Gemini failure (e.g. 404/429) falls back cleanly to grounded synthesis without error event', async () => {
+  const endpoint = await import(pathToFileURL(path.join(REPO, 'functions/api/tutor.js')).href);
+  let calledUrl = '';
+  const failingFetcher = async (url) => {
+    calledUrl = String(url);
+    return new Response(JSON.stringify({ error: { code: 404, message: 'Model not found' } }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const req = new Request('https://study.example.org/api/tutor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: 'How does the lesson use the criminal on the cross to explain justification?',
+    }),
+  });
+
+  const res = await endpoint.onRequestPost({
+    request: req,
+    env: { GEMINI_API_KEY: 'test-gemini-key' },
+    localRetriever: retriever,
+    fetcher: failingFetcher,
+  });
+
+  assert.equal(res.status, 200);
+  assert.match(calledUrl, /models\/gemini-flash-latest:streamGenerateContent\?alt=sse$/);
+
+  const events = await parseSseResponse(res);
+  assert.equal(events.some((e) => e.event === 'error'), false, 'should not emit SSE error on fallback');
+  const done = events.find((e) => e.event === 'done');
+  assert.ok(done);
+  assert.equal(done.data.grounded, true);
+  assert.ok(done.data.answer.length > 40);
+  assert.equal(done.data.invalidCitationsStripped.length, 0);
+});

@@ -214,6 +214,9 @@ export default function LiveCohortView({
             case 'leaderboard':
               updatePlayersWithRankDeltas(msg.players);
               break;
+            case 'player_left':
+              setPlayers((prev) => prev.filter((p) => p.session_id !== msg.session_id));
+              break;
             case 'ended':
               setPhase('ended');
               updatePlayersWithRankDeltas(msg.players);

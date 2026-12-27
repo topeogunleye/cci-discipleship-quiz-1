@@ -182,6 +182,29 @@ function pipelineContentPlugin(): Plugin {
         path.join(outContentDir, 'lesson-transcripts.json'),
       );
       fs.writeFileSync(path.join(outContentDir, 'transcript-index.json'), getIndexJson());
+
+      // Inject emitted Vite bundle assets (/assets/*.js, *.css, *.wasm) into dist/sw.js
+      // so first-visit offline reloads never fail with HTTP 503 on shell bundles.
+      const distDir = path.join(__dirname, 'dist');
+      const swPath = path.join(distDir, 'sw.js');
+      const assetsDir = path.join(distDir, 'assets');
+      if (fs.existsSync(swPath) && fs.existsSync(assetsDir)) {
+        const emittedAssets = fs
+          .readdirSync(assetsDir)
+          .filter((name) => fs.statSync(path.join(assetsDir, name)).isFile())
+          .sort()
+          .map((name) => `assets/${name}`);
+        const placeholder = 'const BUILD_SHELL_ASSETS = [];';
+        const swSource = fs.readFileSync(swPath, 'utf8');
+        if (!swSource.includes(placeholder)) {
+          throw new Error('apps/web/public/sw.js is missing BUILD_SHELL_ASSETS placeholder');
+        }
+        const updatedSw = swSource.replace(
+          placeholder,
+          `const BUILD_SHELL_ASSETS = ${JSON.stringify(emittedAssets)};`,
+        );
+        fs.writeFileSync(swPath, updatedSw);
+      }
     },
   };
 }

@@ -717,7 +717,8 @@ impl RoomActor {
         }
     }
 
-    /// Send a full RoomState snapshot to a single connection (join/reconnect).
+    /// Send a full RoomState snapshot to a single connection (join/reconnect)
+    /// and notify other connected peers of the updated participant roster.
     fn send_snapshot(&mut self, session_id: &str) {
         let question = self.current_index.and_then(|i| {
             self.questions.get(i as usize).map(|q| QuestionView {
@@ -726,6 +727,7 @@ impl RoomActor {
                 options: q.options.clone(),
             })
         });
+        let players = self.player_views();
         self.send_to(
             session_id,
             ServerMsg::RoomState {
@@ -733,10 +735,21 @@ impl RoomActor {
                 question_index: self.current_index,
                 remaining_ms: self.remaining_ms(),
                 question,
-                players: self.player_views(),
+                players: players.clone(),
                 paused: self.paused,
             },
         );
+        // Broadcast updated participant roster to already-connected peers (e.g.
+        // Host in Lobby or active clients when a learner joins/reconnects)
+        // without disturbing their active question timer or local UI phase.
+        let roster_msg = ServerMsg::Leaderboard { players };
+        for (sid, player) in &self.players {
+            if sid != session_id {
+                if let Some(tx) = &player.tx {
+                    let _ = tx.send(roster_msg.clone());
+                }
+            }
+        }
     }
 }
 

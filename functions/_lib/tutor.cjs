@@ -414,7 +414,13 @@ function pickClosestLessons(chunks, lessonCatalog, allChunks = [], maxLessons = 
   return out;
 }
 
-function assessGrounding(query, retrievedChunks, lessonCatalog = [], allChunks = []) {
+function assessGrounding(
+  query,
+  retrievedChunks,
+  lessonCatalog = [],
+  allChunks = [],
+  { keywordScale = 'bm25' } = {},
+) {
   const contentTerms = [...new Set(tokenize(query, { dropStopwords: true }))];
   const qRefs = extractScriptureRefsFromText(query).map(normalizeScriptureRef);
   const closestLessons = pickClosestLessons(retrievedChunks, lessonCatalog, allChunks, 3);
@@ -460,13 +466,18 @@ function assessGrounding(query, retrievedChunks, lessonCatalog = [], allChunks =
   const topKeyword = Math.max(...topSlice.map((c) => c.keyword_score || 0), 0);
   const hasVectorScores = topSlice.some((c) => (c.vector_score || 0) > 0);
 
-  // Compute combined grounding confidence (0..1)
+  // Compute combined grounding confidence (0..1).
+  // Local Okapi BM25 scores are unbounded (~3..15), while Supabase Postgres
+  // `ts_rank_cd(..., 32)` normalizes scores into [0, 1).
+  const isNormalizedPgRank = keywordScale === 'pg_ts_rank';
+  const keywordDivisor = isNormalizedPgRank ? 1.0 : 8.0;
+  const keywordMinThreshold = isNormalizedPgRank ? 0.05 : 2.5;
   const confidence = Math.min(
     1,
     (refMatched ? 0.5 : 0) +
       termCoverage * 0.55 +
       Math.min(1, topVector / 0.35) * 0.25 +
-      Math.min(1, topKeyword / 8.0) * 0.2,
+      Math.min(1, topKeyword / keywordDivisor) * 0.2,
   );
 
   // Strict single-chunk grounding gate:
@@ -474,7 +485,7 @@ function assessGrounding(query, retrievedChunks, lessonCatalog = [], allChunks =
   //   - It explicitly matches a scripture ref in the retrieved chunks, OR
   //   - A single top chunk covers >= 45% of meaningful query terms (with >= 2 strong terms
   //     when query has >= 3 meaningful terms) AND has vector support (>= 0.18 when vectors
-  //     are present) or strong BM25 support (keyword-only mode), OR
+  //     are present) or strong keyword support (keyword-only mode), OR
   //   - Strong vector similarity (>= 0.40) with at least 1 strong keyword match.
   const minStrongNeeded = contentTerms.length >= 3 ? 2 : 1;
   const vectorOk = !hasVectorScores || topVector >= 0.18;
@@ -483,7 +494,7 @@ function assessGrounding(query, retrievedChunks, lessonCatalog = [], allChunks =
     (termCoverage >= 0.45 &&
       bestChunkStrongHits >= minStrongNeeded &&
       vectorOk &&
-      (topKeyword >= 2.5 || topVector >= 0.2)) ||
+      (topKeyword >= keywordMinThreshold || topVector >= 0.2)) ||
     (topVector >= 0.4 && bestChunkStrongHits >= 1);
 
   return {
@@ -905,47 +916,77 @@ function synthesizeGroundedAnswer({ query, chunks, cachedPassages, grounded, clo
 // Supabase Hybrid Retrieval Client (Production path)
 // ---------------------------------------------------------------------------
 
+const EMBEDDING_CONNECT_TIMEOUT_MS = 5000;
+const LLM_CONNECT_TIMEOUT_MS = 10000;
+
+async function fetchWithConnectTimeout(fetcher, url, init, timeoutMs) {
+  if (typeof AbortController !== 'function' || !timeoutMs || timeoutMs <= 0) {
+    return fetcher(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetcher(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function computeQueryEmbedding(query, env, fetcher = fetch) {
   if (env && String(env.TUTOR_EMBEDDING_PROVIDER || '').toLowerCase() === 'local-hash') {
     return computeLocalHashEmbedding(query, EMBEDDING_DIM);
   }
-  if (env && env.OPENAI_API_KEY) {
-    const url = (env.EMBEDDING_API_URL || 'https://api.openai.com/v1/embeddings').replace(/\/$/, '');
-    const model = env.EMBEDDING_MODEL || 'text-embedding-3-small';
-    const res = await fetcher(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${env.OPENAI_API_KEY}`,
-      },
-      body: JSON.stringify({ model, input: query, dimensions: EMBEDDING_DIM }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const vec = data && data.data && data.data[0] && data.data[0].embedding;
-      if (Array.isArray(vec) && vec.length === EMBEDDING_DIM) return vec;
+  try {
+    if (env && env.OPENAI_API_KEY) {
+      const url = (env.EMBEDDING_API_URL || 'https://api.openai.com/v1/embeddings').replace(/\/$/, '');
+      const model = env.EMBEDDING_MODEL || 'text-embedding-3-small';
+      const res = await fetchWithConnectTimeout(
+        fetcher,
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+          },
+          body: JSON.stringify({ model, input: query, dimensions: EMBEDDING_DIM }),
+        },
+        EMBEDDING_CONNECT_TIMEOUT_MS,
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const vec = data && data.data && data.data[0] && data.data[0].embedding;
+        if (Array.isArray(vec) && vec.length === EMBEDDING_DIM) return vec;
+      }
     }
-  }
-  if (env && env.GEMINI_API_KEY) {
-    const model = env.EMBEDDING_MODEL || 'gemini-embedding-001';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:embedContent`;
-    const res = await fetcher(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        model: `models/${model}`,
-        content: { parts: [{ text: query }] },
-        outputDimensionality: EMBEDDING_DIM,
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const vec = data && data.embedding && data.embedding.values;
-      if (Array.isArray(vec) && vec.length === EMBEDDING_DIM) return vec;
+    if (env && env.GEMINI_API_KEY) {
+      const model = env.EMBEDDING_MODEL || 'gemini-embedding-001';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:embedContent`;
+      const res = await fetchWithConnectTimeout(
+        fetcher,
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': env.GEMINI_API_KEY,
+          },
+          body: JSON.stringify({
+            model: `models/${model}`,
+            content: { parts: [{ text: query }] },
+            outputDimensionality: EMBEDDING_DIM,
+          }),
+        },
+        EMBEDDING_CONNECT_TIMEOUT_MS,
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const vec = data && data.embedding && data.embedding.values;
+        if (Array.isArray(vec) && vec.length === EMBEDDING_DIM) return vec;
+      }
     }
+  } catch (_) {
+    // Non-fatal: fall back to Postgres FTS keyword retrieval if embedding API times out.
   }
   if (env && env.TUTOR_EMBEDDING_PROVIDER === 'local-hash') {
     return computeLocalHashEmbedding(query, EMBEDDING_DIM);
@@ -1040,7 +1081,9 @@ async function retrieveHybridFromSupabase({ query, deckId = null, topK = 8, env,
     } catch (_) {}
   }
 
-  const grounding = assessGrounding(query, chunks, fallbackCatalog, chunks);
+  const grounding = assessGrounding(query, chunks, fallbackCatalog, chunks, {
+    keywordScale: 'pg_ts_rank',
+  });
   return {
     chunks: chunks || [],
     cachedPassages,
@@ -1062,22 +1105,27 @@ function formatSseEvent(eventName, payload) {
 async function* streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher = fetch }) {
   const url = (env.TUTOR_LLM_URL || 'https://api.openai.com/v1/chat/completions').replace(/\/$/, '');
   const model = env.TUTOR_LLM_MODEL || 'gpt-4o-mini';
-  const res = await fetcher(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+  const res = await fetchWithConnectTimeout(
+    fetcher,
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        stream: true,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      }),
     },
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      stream: true,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-    }),
-  });
+    LLM_CONNECT_TIMEOUT_MS,
+  );
   if (!res.ok || !res.body) {
     throw new Error(`Upstream LLM stream failed (${res.status})`);
   }
@@ -1109,23 +1157,28 @@ async function* streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher = fe
 }
 
 async function* streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher = fetch }) {
-  const model = env.TUTOR_LLM_MODEL || 'gemini-2.5-flash';
+  const model = env.TUTOR_LLM_MODEL || 'gemini-flash-latest';
   const url = (
     env.TUTOR_LLM_URL ||
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
   );
-  const res = await fetcher(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': env.GEMINI_API_KEY,
+  const res = await fetchWithConnectTimeout(
+    fetcher,
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': env.GEMINI_API_KEY,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: { temperature: 0.1 },
+      }),
     },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-      generationConfig: { temperature: 0.1 },
-    }),
-  });
+    LLM_CONNECT_TIMEOUT_MS,
+  );
   if (!res.ok || !res.body) {
     throw new Error(`Upstream Gemini LLM stream failed (${res.status})`);
   }
@@ -1256,9 +1309,25 @@ function createTutorSseStream({
                 ? streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher })
                 : streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher });
 
-          for await (const delta of tokenIter) {
-            rawAnswer += delta;
-            emit('token', { delta });
+          try {
+            for await (const delta of tokenIter) {
+              rawAnswer += delta;
+              emit('token', { delta });
+            }
+          } catch (_llmError) {
+            if (!rawAnswer.trim()) {
+              const fallbackText = synthesizeGroundedAnswer({
+                query,
+                chunks: retrieval.chunks,
+                cachedPassages: mergedPassages,
+                grounded: retrieval.grounded,
+                closestLessons: retrieval.closestLessons,
+              });
+              for await (const delta of streamTextChunks(fallbackText)) {
+                rawAnswer += delta;
+                emit('token', { delta });
+              }
+            }
           }
         } else {
           const groundedText = synthesizeGroundedAnswer({

@@ -64,6 +64,22 @@ describe('pipeline chunk enrichment & ingestion', () => {
       expect(c.lesson_number).toBeGreaterThan(0);
       expect(c.lesson_title.length).toBeGreaterThan(0);
     }
+
+    // Verify Nationals Theme Challenge URL-only SOURCE refs keep clean lesson titles & timestamps.
+    const byQid = new Map(
+      chunks
+        .filter((c) => c.chunk_kind === 'quiz-question' && typeof c.metadata.questionId === 'string')
+        .map((c) => [c.metadata.questionId as string, c]),
+    );
+    expect(byQid.get('q_bb990497145cc0fb')?.timestamp_start).toBe(4224);
+    expect(byQid.get('q_bb990497145cc0fb')?.metadata.ref).toBe(
+      'Nationals video - 01:10:24-01:10:49; Source: <https://www.christianevents.com.ng/>',
+    );
+    expect(byQid.get('q_71f50069d499342e')?.timestamp_start).toBe(3861);
+    expect(byQid.get('q_262d3d7889052a26')?.lesson_title).toBe('Discipleship Nationals - Theme Challenge');
+    expect(byQid.get('q_262d3d7889052a26')?.timestamp_start).toBe(0);
+    expect(byQid.get('q_7c1691400903f8f3')?.lesson_title).toBe('Discipleship Nationals - Theme Challenge');
+    expect(byQid.get('q_7c1691400903f8f3')?.timestamp_start).toBe(0);
   });
 
   it('upserts embedded chunks in batches to Supabase REST API', async () => {

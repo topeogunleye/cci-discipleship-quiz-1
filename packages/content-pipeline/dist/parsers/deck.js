@@ -6,6 +6,7 @@ const RE_OPT = /^([A-Ha-h])\s*[.)]\s*(.*)$/;
 const RE_ANS = /^ANSWER\s*:\s*(.*)$/i;
 const RE_EXPLANATION = /^EXPLANATION\s*:\s*(.*)$/i;
 const RE_REF = /^REF\s*:\s*(.*)$/i;
+const RE_SOURCE = /^SOURCE\s*:\s*(.*)$/i;
 const RE_BIBLE = /^BIBLE(?:\s+REFERENCES|\s+REFS)?\s*:\s*(.*)$/i;
 const LETTERS = ['A', 'B', 'C', 'D'];
 /**
@@ -74,6 +75,7 @@ function parseBlock(b, deckTitle, sourceFile, deckId) {
     let answerLine = 0;
     let explanation = '';
     let ref = '';
+    const sources = [];
     let bible = '';
     const extra = [];
     let phase = 'q';
@@ -84,6 +86,7 @@ function parseBlock(b, deckTitle, sourceFile, deckId) {
         if (phase === 'done') {
             const e = RE_EXPLANATION.exec(t);
             const r = RE_REF.exec(t);
+            const s = RE_SOURCE.exec(t);
             const bb = RE_BIBLE.exec(t);
             if (e) {
                 explanation = e[1].trim();
@@ -91,6 +94,10 @@ function parseBlock(b, deckTitle, sourceFile, deckId) {
             }
             if (r) {
                 ref = r[1].trim();
+                continue;
+            }
+            if (s && s[1].trim()) {
+                sources.push(s[1].trim());
                 continue;
             }
             if (bb) {
@@ -150,6 +157,8 @@ function parseBlock(b, deckTitle, sourceFile, deckId) {
         return { q: null, errors, warnings };
     const options = LETTERS.map((L) => opts[L]);
     const body = { question, options, answer };
+    const sourcePart = sources.length ? `Source: ${sources.join('; ')}` : '';
+    const combinedRef = [ref, sourcePart].filter(Boolean).join('; ');
     return {
         q: {
             id: questionIdFor(deckId, body),
@@ -163,7 +172,7 @@ function parseBlock(b, deckTitle, sourceFile, deckId) {
             options: LETTERS.map((letter, i) => ({ letter, text: options[i] })),
             answer,
             explanation,
-            ref,
+            ref: combinedRef,
             bible,
             bodyHash: questionBodyHash(body),
         },
