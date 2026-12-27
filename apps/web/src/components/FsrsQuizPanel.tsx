@@ -230,7 +230,7 @@ export default function FsrsQuizPanel({
       <section
         aria-label="FSRS Practice Complete"
         data-testid="fsrs-quiz-complete"
-        className="index-card-surface mx-auto max-w-3xl rounded-3xl p-7 sm:p-9"
+        className="index-card-surface mx-auto min-w-0 max-w-3xl rounded-3xl p-7 [overflow-wrap:anywhere] sm:p-9"
       >
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-5">
           <div>
@@ -263,7 +263,7 @@ export default function FsrsQuizPanel({
                 key={item.questionId}
                 className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
               >
-                <span className="max-w-md truncate font-medium text-ink">{item.question}</span>
+                <span className="min-w-0 max-w-md font-medium text-ink">{item.question}</span>
                 <span className="font-mono font-semibold text-olive-text">
                   Next in {formatInterval(item.schedule.interval_days)} · S{' '}
                   {item.schedule.stability.toFixed(2)}
@@ -295,7 +295,7 @@ export default function FsrsQuizPanel({
         <section
           aria-label="FSRS Study Deck"
           data-testid="fsrs-quiz-panel"
-          className="index-card-surface relative rounded-3xl p-6 sm:p-8"
+          className="index-card-surface relative min-w-0 rounded-3xl p-6 [overflow-wrap:anywhere] sm:p-8"
         >
           {/* Top Index Card Header Rule */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
@@ -310,7 +310,7 @@ export default function FsrsQuizPanel({
                   </span>
                 )}
               </div>
-              <h2 className="mt-0.5 truncate text-sm font-semibold text-ink-secondary">
+              <h2 className="mt-0.5 text-sm font-semibold text-ink-secondary">
                 {deckSuggestion.deckTitle}
               </h2>
             </div>
@@ -419,7 +419,7 @@ export default function FsrsQuizPanel({
                   >
                     {opt.letter}
                   </span>
-                  <span className="flex-1 leading-relaxed">{opt.text}</span>
+                  <span className="min-w-0 flex-1 leading-relaxed">{opt.text}</span>
                   {!revealed && (
                     <span className="mt-0.5 hidden font-mono text-[11px] text-ink-muted opacity-60 group-hover:opacity-100 sm:inline">
                       {optIdx + 1}

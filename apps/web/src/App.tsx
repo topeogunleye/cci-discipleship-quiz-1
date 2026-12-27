@@ -32,13 +32,13 @@ import type {
 } from './lib/tutorClient';
 import SyncStatusPill from './components/SyncStatusPill';
 import TodayReviewView from './components/TodayReviewView';
-import DeckLessonBrowser, { type LessonJumpTarget } from './components/DeckLessonBrowser';
+import DeckLessonBrowser from './components/DeckLessonBrowser';
+import { useDeckNavigation, type PrimaryView, type LessonJumpTarget } from './lib/deckNavigation';
 import LiveCohortView from './components/LiveCohortView';
 import FsrsQuizPanel from './components/FsrsQuizPanel';
 import TutorDrawer from './components/TutorDrawer';
 import BiblePassageDrawer from './components/BiblePassageDrawer';
 
-type PrimaryView = 'today' | 'decks' | 'cohort';
 type ThemeMode = 'light' | 'dark';
 
 const NAV_TABS: Array<{ id: PrimaryView; label: string; shortLabel: string }> = [
@@ -60,7 +60,6 @@ function getInitialTheme(): ThemeMode {
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [activeView, setActiveView] = useState<PrimaryView>('today');
   const [manifest, setManifest] = useState<PipelineManifest | null>(null);
   const [lessonVideos, setLessonVideos] = useState<LessonVideoEntry[]>([]);
   const [curricula, setCurricula] = useState<Record<string, CurriculumPayload['curriculum']>>({});
@@ -91,13 +90,33 @@ export default function App() {
   const [tutorOpen, setTutorOpen] = useState(false);
   const [tutorInitialPrompt, setTutorInitialPrompt] = useState<string | null>(null);
   const [bibleRef, setBibleRef] = useState<string | null>(null);
-  const [jumpTarget, setJumpTarget] = useState<LessonJumpTarget | null>(null);
   const [hostCohortDeck, setHostCohortDeck] = useState<DeckSummary | null>(null);
   const [activeQuiz, setActiveQuiz] = useState<{
     suggestion: QuizDeckSuggestion;
     questions: DeckQuestion[];
   } | null>(null);
   const [quizError, setQuizError] = useState<string | null>(null);
+
+  // Ignore a late quiz artifact if the learner has moved on.
+  const quizRequest = useRef(0);
+  const restoreView = useCallback(() => {
+    quizRequest.current++;
+    setActiveQuiz(null);
+    setQuizError(null);
+    setTutorOpen(false);
+    setBibleRef(null);
+  }, []);
+  const navigation = useDeckNavigation(restoreView);
+  const { view: activeView, setActiveView, studio, library, beginPractice, openStudio } = navigation;
+  useEffect(() => {
+    quizRequest.current++;
+    setQuizError(null);
+  }, [activeView, library, studio]);
+
+  function exitQuiz() {
+    setActiveQuiz(null);
+    if (navigation.practice) history.back();
+  }
 
   // Persist & apply Papier (light) / Vesper (dark) theme
   useEffect(() => {
@@ -170,8 +189,12 @@ export default function App() {
           setTutorOpen(false);
           return true;
         }
-        if (activeQuiz) {
-          setActiveQuiz(null);
+        if (activeView === 'decks' && studio) {
+          navigation.backToLibrary();
+          return true;
+        }
+        if (activeView === 'today' && activeQuiz) {
+          exitQuiz();
           return true;
         }
         if (activeView !== 'today') {
@@ -184,7 +207,7 @@ export default function App() {
         void syncControllerRef.current?.syncNow();
       },
     });
-  }, [bibleRef, tutorOpen, activeQuiz, activeView]);
+  }, [bibleRef, tutorOpen, activeQuiz, activeView, studio, library, navigation.practice]);
 
   // Global keyboard shortcuts: Cmd/Ctrl + / toggles AI Study Tutor; Escape closes topmost drawer
   useEffect(() => {
@@ -234,24 +257,35 @@ export default function App() {
   );
 
   const handleStartQuizSuggestion = useCallback(async (deck: QuizDeckSuggestion) => {
+    const request = ++quizRequest.current;
     setQuizError(null);
     try {
-      const artifact = await loadDeckArtifact(deck.deckId);
+      const selected = manifest?.decks.find(d => d.id === deck.deckId || d.legacyDeckId === deck.deckId);
+      if (!selected) throw new Error('This quiz is unavailable in the current library.');
+      const artifact = await loadDeckArtifact(selected.id);
+      if (request !== quizRequest.current) return;
+      if (artifact.deck.id !== selected.id || artifact.deck.curriculum !== selected.curriculum ||
+          artifact.deck.questions.some(q => q.deckId !== selected.id)) {
+        throw new Error('The questions do not match this deck. Please reload the library.');
+      }
       setActiveQuiz({
         suggestion: {
           ...deck,
+          deckId: selected.id,
+          legacyDeckId: selected.legacyDeckId,
           deckTitle: artifact.deck.title || deck.deckTitle,
         },
         questions: artifact.deck.questions,
       });
       setTutorOpen(false);
-      setActiveView('today');
+      beginPractice(selected.id);
     } catch (err) {
+      if (request !== quizRequest.current) return;
       setQuizError(
         err instanceof Error ? err.message : `Could not load FSRS deck ${deck.deckId}.`,
       );
     }
-  }, []);
+  }, [beginPractice, manifest]);
 
   const handleStartDeckReview = useCallback(
     (deck: DeckSummary) => {
@@ -269,11 +303,11 @@ export default function App() {
   );
 
   const handleJumpToTimestamp = useCallback((target: LessonJumpTarget) => {
-    setJumpTarget(target);
     setTutorOpen(false);
     setActiveQuiz(null);
-    setActiveView('decks');
-  }, []);
+    openStudio({ deckId: target.deckId, lessonId: target.lessonId,
+      timestampStart: target.timestampStart, citation: target });
+  }, [openStudio]);
 
   const handleAskTutor = useCallback((prompt: string) => {
     setTutorInitialPrompt(prompt);
@@ -288,6 +322,12 @@ export default function App() {
   }, []);
 
   const decks = manifest?.decks ?? [];
+  const studioDeck = activeView === 'decks' && studio
+    ? decks.find(d => d.id === studio.deckId || d.legacyDeckId === studio.deckId)
+    : undefined;
+  const quizDeck = activeView === 'today' ? activeQuiz?.suggestion : undefined;
+  const tutorDeckId = studioDeck?.id ?? quizDeck?.deckId;
+  const tutorDeckTitle = studioDeck?.title ?? quizDeck?.deckTitle;
 
   return (
     <div className="relative min-h-screen bg-canvas pb-24 text-ink md:pb-12">
@@ -304,35 +344,36 @@ export default function App() {
 
       {/* Fixed-height sticky editorial header with floating glassmorphic pill navigation */}
       <header className="study-glass sticky top-0 z-30 h-[72px] border-b border-hairline">
-        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-3 px-5 sm:px-8">
+        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-2 px-3 sm:px-5 lg:gap-3 lg:px-8">
           {/* Brand Wax Seal & Wordmark */}
           <button
             type="button"
+            aria-label="DiscipleOS — Go to Today's Study"
             onClick={() => {
               setActiveQuiz(null);
               setActiveView('today');
             }}
-            className="group flex items-center gap-3 rounded-xl py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="group flex min-h-[44px] min-w-[44px] shrink-0 items-center gap-2 rounded-xl py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-2.5 lg:gap-3"
           >
             <span
-              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-brand font-serif text-lg font-medium italic text-white shadow-seal transition-transform duration-200 group-hover:scale-[1.03]"
+              className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand font-serif text-base font-medium italic text-white shadow-seal transition-transform duration-200 group-hover:scale-[1.03] sm:h-9 sm:w-9 sm:text-lg"
               aria-hidden="true"
             >
               <span className="pointer-events-none absolute inset-[3px] rounded-full border border-white/25" />
               D
             </span>
             <span className="flex flex-col leading-none">
-              <span className="font-serif text-[19px] font-medium tracking-tight text-ink">
+              <span className="whitespace-nowrap font-serif text-[17px] font-medium tracking-tight text-ink sm:text-[19px]">
                 DiscipleOS
               </span>
-              <span className="mt-0.5 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted sm:block">
+              <span className="mt-0.5 hidden whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted lg:block">
                 Study Sanctuary
               </span>
             </span>
           </button>
 
-          {/* Center Floating Glassmorphic Pill Navigation (Desktop) */}
-          <nav aria-label="Primary" className="hidden md:flex md:items-center">
+          {/* Center Floating Glassmorphic Pill Navigation (Tablet & Desktop) */}
+          <nav aria-label="Primary" className="hidden md:flex md:min-w-0 md:items-center">
             <div
               role="tablist"
               aria-label="Study workspace views"
@@ -361,11 +402,12 @@ export default function App() {
                     role="tab"
                     id={`tab-${tab.id}`}
                     tabIndex={selected ? 0 : -1}
+                    aria-label={tab.label}
                     aria-selected={selected}
                     aria-controls={`panel-${tab.id}`}
                     data-testid={`nav-${tab.id}`}
                     onClick={() => setActiveView(tab.id)}
-                    className={`relative rounded-full px-4 py-1.5 text-[13px] font-semibold tracking-tight transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                    className={`relative inline-flex min-h-[44px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3.5 py-2 text-[13px] font-semibold tracking-tight transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:px-4 lg:py-1.5 ${
                       selected
                         ? 'bg-ink text-canvas shadow-sm'
                         : 'text-ink-secondary hover:bg-subtle/70 hover:text-ink'
@@ -373,11 +415,12 @@ export default function App() {
                   >
                     {selected && (
                       <span
-                        className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-brand align-middle"
+                        className="mr-1.5 inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-brand"
                         aria-hidden="true"
                       />
                     )}
-                    {tab.label}
+                    <span className="lg:hidden">{tab.shortLabel}</span>
+                    <span className="hidden lg:inline">{tab.label}</span>
                   </button>
                 );
               })}
@@ -385,8 +428,9 @@ export default function App() {
           </nav>
 
           {/* Right Utility Cluster: Sync Capsule + Theme Toggle + AI Study Companion */}
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <SyncStatusPill
+              modalOpen={tutorOpen || bibleRef !== null}
               status={syncStatus}
               onSyncNow={() => void syncControllerRef.current?.syncNow()}
               onSignIn={(email, password) =>
@@ -412,7 +456,7 @@ export default function App() {
                   : 'Switch to Vesper dark theme'
               }
               title={theme === 'dark' ? 'Switch to Papier (Light)' : 'Switch to Vesper (Dark)'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-card/80 text-ink-secondary shadow-pill transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-card/80 text-ink-secondary shadow-pill transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
               {theme === 'dark' ? (
                 <svg
@@ -448,11 +492,12 @@ export default function App() {
               type="button"
               data-testid="open-tutor-btn"
               onClick={() => setTutorOpen(true)}
+              aria-label="Open AI Tutor"
               aria-keyshortcuts="Control+/"
-              className="inline-flex items-center gap-2 rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-white shadow-seal transition-colors duration-200 hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:px-4 sm:py-2"
+              className="inline-flex h-11 min-w-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-brand px-3 text-xs font-semibold text-white shadow-seal transition-colors duration-200 hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:gap-2 sm:px-4 lg:py-2"
             >
               <svg
-                className="h-3.5 w-3.5 opacity-90"
+                className="h-4 w-4 shrink-0 opacity-90 lg:h-3.5 lg:w-3.5"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -463,7 +508,8 @@ export default function App() {
               >
                 <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
               </svg>
-              <span>AI Tutor</span>
+              <span className="sr-only min-[360px]:not-sr-only sm:hidden">Tutor</span>
+              <span className="hidden sm:inline">AI Tutor</span>
               <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white/90 lg:inline">
                 ⌘/
               </span>
@@ -473,7 +519,7 @@ export default function App() {
       </header>
 
       {/* Main Content — generous editorial breathing room */}
-      <main id="main-content" className="relative z-10 mx-auto max-w-6xl px-5 py-7 sm:px-8 sm:py-9">
+      <main id="main-content" className="relative z-10 mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-9">
         {error && (
           <div
             role="alert"
@@ -510,6 +556,7 @@ export default function App() {
               <div id="panel-today" role="tabpanel" aria-labelledby="tab-today">
                 {activeQuiz ? (
                   <FsrsQuizPanel
+                    key={activeQuiz.suggestion.deckId}
                     deckSuggestion={activeQuiz.suggestion}
                     questions={activeQuiz.questions}
                     eventLog={eventLog}
@@ -517,7 +564,7 @@ export default function App() {
                     onRecordEvents={handleRecordEvents}
                     onOpenBibleRef={(ref) => setBibleRef(ref)}
                     onAskTutor={handleAskTutor}
-                    onClose={() => setActiveQuiz(null)}
+                    onClose={exitQuiz}
                   />
                 ) : (
                   <TodayReviewView
@@ -525,7 +572,7 @@ export default function App() {
                     eventLog={eventLog}
                     wasmReady={wasmReady}
                     onStartDeckReview={handleStartDeckReview}
-                    onBrowseDecks={() => setActiveView('decks')}
+                    onBrowseDecks={navigation.backToLibrary}
                     onOpenTutor={() => setTutorOpen(true)}
                     onOpenCohort={() => setActiveView('cohort')}
                     onOpenBibleRef={(ref) => setBibleRef(ref)}
@@ -544,8 +591,18 @@ export default function App() {
                   bookmarks={bookmarks}
                   accountEmail={syncStatus.accountEmail}
                   videoSessionReady={syncStatus.videoSessionReady}
-                  jumpTarget={jumpTarget}
-                  onClearJumpTarget={() => setJumpTarget(null)}
+                  library={library}
+                  studio={studio}
+                  onLibraryChange={next => {
+                    if (next.filter !== library.filter) setActiveQuiz(null);
+                    navigation.updateLibrary(next);
+                  }}
+                  onOpenStudio={next => {
+                    setActiveQuiz(null);
+                    openStudio(next);
+                  }}
+                  onUpdateStudio={navigation.updateStudio}
+                  onBack={navigation.backToLibrary}
                   onToggleBookmark={handleToggleBookmark}
                   onStartQuiz={handleStartDeckReview}
                   onHostCohort={(deck) => {
@@ -575,7 +632,7 @@ export default function App() {
       {/* Mobile Floating Glass Pill Dock (Capacitor iOS/Android & small viewports) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-4 bottom-3 z-30 md:hidden"
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 sm:inset-x-4 md:hidden"
       >
         <div className="study-pill-dock mx-auto grid h-14 max-w-sm grid-cols-3 rounded-full p-1.5">
           {NAV_TABS.map((tab) => {
@@ -585,15 +642,17 @@ export default function App() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveView(tab.id)}
+                aria-label={tab.label}
                 aria-current={selected ? 'page' : undefined}
-                className={`flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors ${
+                data-testid={`mobile-nav-${tab.id}`}
+                className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                   selected
                     ? 'bg-ink text-canvas shadow-sm'
                     : 'text-ink-secondary hover:text-ink'
                 }`}
               >
                 {selected && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" aria-hidden="true" />
                 )}
                 <span>{tab.shortLabel}</span>
               </button>
@@ -606,8 +665,9 @@ export default function App() {
       <TutorDrawer
         open={tutorOpen}
         onClose={handleCloseTutor}
-        activeDeckId={jumpTarget?.deckId ?? activeQuiz?.suggestion.deckId ?? null}
-        activeDeckTitle={jumpTarget?.lessonTitle ?? activeQuiz?.suggestion.deckTitle ?? null}
+        key={tutorDeckId ?? library.filter}
+        activeDeckId={tutorDeckId ?? null}
+        activeDeckTitle={tutorDeckTitle ?? null}
         initialPrompt={tutorInitialPrompt}
         onClearInitialPrompt={() => setTutorInitialPrompt(null)}
         offlineDocs={offlineDocs}

@@ -10,15 +10,8 @@ import {
 } from '../content';
 import { extractBibleReferences } from '../lib/bibleClient';
 import { formatTimestamp } from '../lib/tutorClient';
-
-export interface LessonJumpTarget {
-  deckId: string;
-  lessonId: string;
-  lessonNumber: number;
-  lessonTitle: string;
-  timestampStart: number;
-  label: string;
-}
+import DeckLibrary from './DeckLibrary';
+import { curriculumName, type LibraryState, type StudioLocation } from '../lib/deckNavigation';
 
 export interface DeckLessonBrowserProps {
   decks: DeckSummary[];
@@ -28,8 +21,12 @@ export interface DeckLessonBrowserProps {
   bookmarks: Record<string, boolean>;
   accountEmail?: string | null;
   videoSessionReady?: boolean;
-  jumpTarget: LessonJumpTarget | null;
-  onClearJumpTarget: () => void;
+  library: LibraryState;
+  studio?: StudioLocation;
+  onLibraryChange: (library: LibraryState) => void;
+  onOpenStudio: (location: StudioLocation) => void;
+  onUpdateStudio: (location: StudioLocation) => void;
+  onBack: () => void;
   onToggleBookmark: (deckId: string, nextValue: boolean) => void;
   onStartQuiz: (deck: DeckSummary) => void;
   onHostCohort: (deck: DeckSummary) => void;
@@ -37,45 +34,57 @@ export interface DeckLessonBrowserProps {
   onAskTutor: (prompt: string, deckId?: string) => void;
 }
 
-type CurriculumFilter =
-  | 'all'
-  | 'core'
-  | 'triumph30'
-  | 'plug-podcast'
-  | 'discipleship-nationals'
-  | 'bookmarked';
-
 function normalizeKey(s: string): string {
   return s
     .replace(/^Lesson\s+\d+\s*:\s*/i, '')
+    .split(/[-– ]Celebration[- ]Church|[—–]\s*\[|\bapprox\.?\s+\d+:/i)[0]
+    .replace(/\.mp4$/i, '')
     .replace(/[^a-z0-9]+/gi, ' ')
     .trim()
     .toLowerCase();
 }
 
-export default function DeckLessonBrowser({
-  decks,
-  lessonVideos,
-  curricula,
-  transcriptIndex,
-  bookmarks,
-  accountEmail = null,
-  videoSessionReady = false,
-  jumpTarget,
-  onClearJumpTarget,
-  onToggleBookmark,
-  onStartQuiz,
-  onHostCohort,
-  onOpenBibleRef,
-  onAskTutor,
-}: DeckLessonBrowserProps) {
-  const [filter, setFilter] = useState<CurriculumFilter>('all');
-  const [search, setSearch] = useState('');
-  const [selectedDeckId, setSelectedDeckId] = useState<string | null>(null);
-  const [selectedLessonKey, setSelectedLessonKey] = useState<string | null>(null);
+export default function DeckLessonBrowser(props: DeckLessonBrowserProps) {
+  const { studio, decks, library, onLibraryChange, onOpenStudio, onBack } = props;
+  const selected = studio && decks.find(d => d.id === studio.deckId || d.legacyDeckId === studio.deckId);
 
-  // Video + transcript playback clock (works seamlessly both with HTML5/YouTube and offline!)
-  const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  return (
+    <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]" data-testid="deck-lesson-browser">
+      {studio ? (
+        <>
+          <button type="button" onClick={onBack}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-edge bg-card px-4 text-sm font-semibold text-crimson-text hover:bg-subtle">
+            <span aria-hidden="true">←</span> Back to library
+          </button>
+          {selected ? (
+            <LessonStudio {...props} selectedDeck={selected} studio={studio}
+              key={JSON.stringify([selected.id, studio.citation?.lessonId ?? studio.lessonId, studio.timestampStart])} />
+          ) : (
+            <p role="alert" className="text-ink">This lesson is unavailable. Choose another deck from the library.</p>
+          )}
+        </>
+      ) : (
+        <DeckLibrary {...props} library={library} onChange={onLibraryChange}
+          onOpen={deck => onOpenStudio({
+            deckId: deck.id,
+            lessonId: library.lastDeck === deck.id ? library.lastLesson : undefined,
+          })} />
+      )}
+    </div>
+  );
+}
+
+function LessonStudio({
+  selectedDeck, studio, lessonVideos, curricula, transcriptIndex, bookmarks,
+  accountEmail, videoSessionReady, onUpdateStudio, onToggleBookmark, onStartQuiz,
+  onHostCohort, onOpenBibleRef, onAskTutor,
+}: DeckLessonBrowserProps & { selectedDeck: DeckSummary; studio: StudioLocation }) {
+  const jumpTarget = studio.citation;
+  const [showCitation, setShowCitation] = useState(true);
+  const startMs = Math.max(0, Math.floor((studio.timestampStart ?? 0) * 1000));
+
+  // Local clock for the native player and the offline transcript.
+  const [currentTimeMs, setCurrentTimeMs] = useState(startMs);
   const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDurationMs, setMediaDurationMs] = useState<number | null>(null);
   const [mediaStatus, setMediaStatus] = useState<'idle' | 'ready' | 'auth' | 'offline'>('idle');
@@ -91,31 +100,28 @@ export default function DeckLessonBrowser({
     };
   }, []);
   const [cues, setCues] = useState<TranscriptCue[]>([]);
-  const [transcriptTitle, setTranscriptTitle] = useState<string>('');
   const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [transcriptQuery, setTranscriptQuery] = useState('');
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const activeCueRef = useRef<HTMLDivElement | null>(null);
-  const stageRef = useRef<HTMLElement | null>(null);
+  const transcriptRef = useRef<HTMLDivElement>(null);
 
-  const selectedDeck = useMemo(
-    () => decks.find((d) => d.id === selectedDeckId) ?? decks[0] ?? null,
-    [decks, selectedDeckId],
-  );
+  useEffect(() => {
+    window.scrollTo({top: 0, behavior: 'instant'});
+  }, [selectedDeck.id]);
 
   // Build lesson list for the selected deck (LMS videos or YouTube curriculum episodes)
   const deckLessons = useMemo(() => {
-    if (!selectedDeck) return [];
+    const scopedTranscripts = transcriptIndex.filter(t => t.legacyDeckId === selectedDeck.legacyDeckId);
 
-    // 1. Discipleship Experience LMS videos mapped via legacyDeckId
+    // Prefer caption-sized cues over long paragraphs for the same recording.
     const lmsVideos = lessonVideos
-      .filter((v) => v.deckId === selectedDeck.legacyDeckId)
+      .filter((v) => !selectedDeck.curriculum && v.deckId === selectedDeck.legacyDeckId)
       .map((v, idx) => {
         const transcript =
-          transcriptIndex.find((t) => t.videoId === v.id) ??
-          transcriptIndex.find((t) => normalizeKey(t.title).includes(normalizeKey(v.title))) ??
-          null;
+          scopedTranscripts.find(t => t.videoId === v.id && t.format === 'srt') ??
+          scopedTranscripts.find(t => t.videoId === v.id);
         return {
           key: v.id,
           index: idx + 1,
@@ -130,49 +136,33 @@ export default function DeckLessonBrowser({
 
     if (lmsVideos.length > 0) return lmsVideos;
 
-    // 2. Curriculum YouTube episodes (Triumph30, Plug Podcast, Nationals)
-    if (selectedDeck.curriculum && curricula[selectedDeck.curriculum]) {
+    // Each external curriculum owns its episode list. Nationals shares an edition video.
+    if (selectedDeck.curriculum) {
       const cur = curricula[selectedDeck.curriculum];
+      if (cur?.id !== selectedDeck.curriculum) return [];
       const deckPos = cur.decks.indexOf(selectedDeck.id);
-      if (deckPos >= 0 && cur.episodes[deckPos]) {
-        const ep = cur.episodes[deckPos];
-        return [
-          {
-            key: ep.videoId,
-            index: deckPos + 1,
-            title: ep.title,
-            kind: 'youtube' as const,
-            videoId: ep.videoId,
-            objectKey: null as string | null,
-            youtubeId: ep.videoId,
-            transcriptId: null as string | null,
-          },
-        ];
-      }
-      if (cur.edition) {
-        return [
-          {
-            key: cur.edition.videoId,
-            index: 1,
-            title: cur.edition.title,
-            kind: 'youtube' as const,
-            videoId: cur.edition.videoId,
-            objectKey: null as string | null,
-            youtubeId: cur.edition.videoId,
-            transcriptId: null as string | null,
-          },
-        ];
-      }
+      if (deckPos < 0) return [];
+      const episode = cur.episodes[deckPos] ?? cur.edition;
+      if (!episode?.videoId) return [];
+      return [{
+        key: episode.videoId,
+        index: deckPos + 1,
+        title: episode.title,
+        kind: 'youtube' as const,
+        videoId: episode.videoId,
+        objectKey: null,
+        youtubeId: episode.videoId,
+        transcriptId: null,
+      }];
     }
 
-    // 3. Fallback: any transcript matching the deck title
-    const matchingTranscripts = transcriptIndex
-      .filter((t) => t.legacyDeckId === selectedDeck.legacyDeckId)
-      .slice(0, 8)
+    // Offline catalog fallback. Keep the original video identity for lesson links.
+    const matchingTranscripts = scopedTranscripts
+      .filter((t, i) => !t.videoId || scopedTranscripts.findIndex(s => s.videoId === t.videoId) === i)
       .map((t, idx) => ({
-        key: t.id,
+        key: t.videoId ?? t.id,
         index: idx + 1,
-        title: t.title,
+        title: t.title.split(/ – Celebration Church|[- ]Celebration[- ]Church/i)[0].replace(/-/g, ' '),
         kind: 'lms' as const,
         videoId: t.videoId ?? t.id,
         objectKey: null as string | null,
@@ -183,49 +173,30 @@ export default function DeckLessonBrowser({
   }, [selectedDeck, lessonVideos, curricula, transcriptIndex]);
 
   const activeLesson = useMemo(() => {
-    if (deckLessons.length === 0) return null;
-    return deckLessons.find((l) => l.key === selectedLessonKey) ?? deckLessons[0];
-  }, [deckLessons, selectedLessonKey]);
+    if (!studio.lessonId) return deckLessons[0];
+    const exact = deckLessons.find(lesson => lesson.key === studio.lessonId);
+    if (exact) return exact;
+    // Quiz citations use the deck ID as the lesson ID. Only match titles within this deck.
+    const deckReference = studio.lessonId === selectedDeck.id || studio.lessonId === selectedDeck.legacyDeckId;
+    if (selectedDeck.curriculum && deckReference) return deckLessons[0];
+    if (!jumpTarget) return undefined;
+    const title = normalizeKey(jumpTarget.lessonTitle);
+    return deckLessons.find(lesson => normalizeKey(lesson.title) === title);
+  }, [deckLessons, studio.lessonId, jumpTarget, selectedDeck]);
 
-  // Handle Tutor citation jumps ([Lesson X · MM:SS])
+  // Persist the resolved recording so a shared URL works without the tutor response.
   useEffect(() => {
-    if (!jumpTarget) return;
-    const matchedDeck =
-      decks.find((d) => d.id === jumpTarget.deckId) ??
-      decks.find((d) => d.legacyDeckId === jumpTarget.deckId) ??
-      decks[0];
-
-    if (matchedDeck) {
-      setSelectedDeckId(matchedDeck.id);
-      setFilter('all');
+    const lessonId = studio.lessonId && activeLesson ? activeLesson.key : studio.lessonId;
+    if (studio.deckId !== selectedDeck.id || lessonId !== studio.lessonId) {
+      onUpdateStudio({ ...studio, deckId: selectedDeck.id, lessonId });
     }
-
-    // Find best matching lesson/video inside the target deck
-    const targetNorm = normalizeKey(jumpTarget.lessonTitle);
-    const lmsMatches = lessonVideos.filter(
-      (v) => matchedDeck && v.deckId === matchedDeck.legacyDeckId,
-    );
-    const exactLesson =
-      lmsMatches.find((v) => normalizeKey(v.title) === targetNorm) ??
-      lmsMatches.find(
-        (v) =>
-          targetNorm.includes(normalizeKey(v.title)) ||
-          normalizeKey(v.title).includes(targetNorm),
-      ) ??
-      lmsMatches[Math.max(0, jumpTarget.lessonNumber - 1)];
-
-    if (exactLesson) {
-      setSelectedLessonKey(exactLesson.id);
-    }
-    setCurrentTimeMs(Math.max(0, Math.floor(jumpTarget.timestampStart * 1000)));
-    setIsPlaying(false);
-  }, [jumpTarget, decks, lessonVideos]);
+  }, [studio, selectedDeck.id, activeLesson, onUpdateStudio]);
 
   // Load synchronized transcript cues when activeLesson changes
   useEffect(() => {
+    setCues([]);
     if (!activeLesson?.transcriptId) {
-      setCues([]);
-      setTranscriptTitle(activeLesson?.title ?? '');
+      setTranscriptLoading(false);
       return;
     }
     let cancelled = false;
@@ -234,7 +205,6 @@ export default function DeckLessonBrowser({
       .then((payload) => {
         if (cancelled) return;
         setCues(payload.transcript.cues ?? []);
-        setTranscriptTitle(payload.transcript.title || activeLesson.title);
       })
       .catch(() => {
         if (cancelled) return;
@@ -276,7 +246,7 @@ export default function DeckLessonBrowser({
     return Math.max(60_000, cues[cues.length - 1].endMs);
   }, [cues, mediaDurationMs]);
 
-  // Simulated media clock ONLY when no real video stream is playing (offline / transcript-only fallback)
+  // Advance the reading position offline when the recording cannot play.
   useEffect(() => {
     if (!isPlaying || useRealVideo) return;
     const id = window.setInterval(() => {
@@ -296,9 +266,7 @@ export default function DeckLessonBrowser({
     if (useRealVideo && el) {
       if (el.paused) {
         el.muted = false;
-        void el.play().catch(() => {
-          setIsPlaying((p) => !p);
-        });
+        void el.play().catch(() => setIsPlaying(false));
       } else {
         el.pause();
       }
@@ -345,10 +313,13 @@ export default function DeckLessonBrowser({
       const reducedMotion =
         typeof window !== 'undefined' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      activeCueRef.current.scrollIntoView({
-        block: 'nearest',
-        behavior: reducedMotion ? 'auto' : 'smooth',
-      });
+      const list = transcriptRef.current;
+      if (!list) return;
+      const cue = activeCueRef.current.getBoundingClientRect();
+      const bounds = list.getBoundingClientRect();
+      if (cue.top < bounds.top || cue.bottom > bounds.bottom) {
+        list.scrollBy({ top: cue.top - bounds.top, behavior: reducedMotion ? 'auto' : 'smooth' });
+      }
     }
   }, [activeCueIndex]);
 
@@ -360,59 +331,21 @@ export default function DeckLessonBrowser({
     }
   }
 
-  function handleSelectDeck(deck: DeckSummary) {
-    setSelectedDeckId(deck.id);
-    setSelectedLessonKey(null);
-    setCurrentTimeMs(0);
-    setIsPlaying(false);
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    stageRef.current?.scrollIntoView({
-      block: 'start',
-      behavior: reducedMotion ? 'auto' : 'smooth',
-    });
-  }
-
-  const filteredDecks = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return decks.filter((d) => {
-      if (filter === 'core' && d.curriculum !== null) return false;
-      if (filter === 'triumph30' && d.curriculum !== 'triumph30') return false;
-      if (filter === 'plug-podcast' && d.curriculum !== 'plug-podcast') return false;
-      if (filter === 'discipleship-nationals' && d.curriculum !== 'discipleship-nationals')
-        return false;
-      if (filter === 'bookmarked' && !bookmarks[d.id]) return false;
-      if (q && !d.title.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [decks, filter, search, bookmarks]);
-
   const visibleCues = useMemo(() => {
     const q = transcriptQuery.trim().toLowerCase();
-    if (!q) return cues;
-    return cues.filter((c) => c.text.toLowerCase().includes(q));
+    return cues.filter(cue => !q || cue.text.toLowerCase().includes(q));
   }, [cues, transcriptQuery]);
 
-  const filterTabs: Array<{ id: CurriculumFilter; label: string }> = [
-    { id: 'all', label: `All (${decks.length})` },
-    { id: 'core', label: 'Discipleship' },
-    { id: 'triumph30', label: 'Triumph30' },
-    { id: 'plug-podcast', label: 'Plug Podcast' },
-    { id: 'discipleship-nationals', label: 'Nationals' },
-    { id: 'bookmarked', label: 'Saved' },
-  ];
-
-  const selectedDeckBookmarked = selectedDeck ? Boolean(bookmarks[selectedDeck.id]) : false;
+  const selectedDeckBookmarked = Boolean(bookmarks[selectedDeck.id]);
+  const embedded = activeLesson?.kind === 'youtube' && activeLesson.youtubeId;
 
   return (
-    <div className="space-y-8" data-testid="deck-lesson-browser">
-      {/* Citation Jump Banner */}
-      {jumpTarget && (
+    <>
+      {jumpTarget && showCitation && activeLesson && (
         <section
           aria-label="Active lesson timestamp jump"
           data-testid="lesson-jump-banner"
-          className="animate-card-reveal relative overflow-hidden rounded-2xl border border-brand/30 bg-card p-5 shadow-paper"
+          className="animate-card-reveal relative rounded-2xl border border-brand/30 bg-card p-5 shadow-paper"
         >
           <span className="absolute inset-y-0 left-0 w-1 bg-brand" aria-hidden="true" />
           <div className="flex flex-wrap items-center justify-between gap-4 pl-2">
@@ -424,15 +357,14 @@ export default function DeckLessonBrowser({
                 Lesson {jumpTarget.lessonNumber}: {jumpTarget.lessonTitle}
               </h2>
               <p className="mt-0.5 text-xs text-ink-secondary">
-                Synced video &amp; transcript to{' '}
+                Lesson timestamp{' '}
                 <strong className="font-mono text-ink">
                   {formatTimestamp(jumpTarget.timestampStart)}
                 </strong>{' '}
                 ({jumpTarget.timestampStart}s)
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              {selectedDeck && (
+            <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => onStartQuiz(selectedDeck)}
@@ -440,10 +372,9 @@ export default function DeckLessonBrowser({
                 >
                   Quiz me on this lesson
                 </button>
-              )}
               <button
                 type="button"
-                onClick={onClearJumpTarget}
+                onClick={() => setShowCitation(false)}
                 className="rounded-full border border-edge bg-inset px-3.5 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
               >
                 Dismiss
@@ -454,19 +385,17 @@ export default function DeckLessonBrowser({
       )}
 
       {/* Cinema + Editorial Split Stage */}
-      {selectedDeck && (
-        <section
-          ref={stageRef}
+      <section
           aria-label="Lesson video and synchronized transcript"
-          className="index-card-surface scroll-mt-24 rounded-3xl p-5 sm:p-7"
+          className="index-card-surface min-w-0 rounded-3xl p-4 sm:p-7"
         >
           {/* Studio Top Editorial Header */}
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-5">
-            <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4 sm:gap-4 sm:pb-5">
+            <div className="min-w-0 flex-auto basis-72">
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
-                <span className="text-crimson-text">Lesson Studio</span>
-                <span aria-hidden="true">·</span>
-                <span>{selectedDeck.curriculum ? selectedDeck.curriculum : 'Core Curriculum'}</span>
+                <span className="hidden text-crimson-text sm:inline">Lesson Studio</span>
+                <span className="hidden sm:inline" aria-hidden="true">·</span>
+                <span>{curriculumName(selectedDeck.curriculum)}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono">{selectedDeck.questions} cards</span>
               </div>
@@ -498,7 +427,7 @@ export default function DeckLessonBrowser({
                 onClick={() => onStartQuiz(selectedDeck)}
                 className="rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
               >
-                Practice FSRS ({selectedDeck.questions})
+                Start quiz ({selectedDeck.questions})
               </button>
               <button
                 type="button"
@@ -510,7 +439,7 @@ export default function DeckLessonBrowser({
                 }
                 className="rounded-full border border-edge bg-inset px-4 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink"
               >
-                Ask Study Companion
+                Ask Tutor
               </button>
             </div>
           </div>
@@ -529,9 +458,7 @@ export default function DeckLessonBrowser({
                     key={lesson.key}
                     type="button"
                     onClick={() => {
-                      setSelectedLessonKey(lesson.key);
-                      setCurrentTimeMs(0);
-                      setIsPlaying(false);
+                      onUpdateStudio({ deckId: selectedDeck.id, lessonId: lesson.key });
                     }}
                     aria-pressed={active}
                     className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
@@ -550,10 +477,10 @@ export default function DeckLessonBrowser({
             </div>
           )}
 
-          {/* Side-by-Side Split: 16:9 Cinema Stage (7 cols) + Editorial Transcript Column (5 cols) */}
-          <div className="mt-5 grid items-start gap-6 lg:grid-cols-12">
+          {/* Side-by-Side Split: 16:9 Cinema Stage (7 cols) + Transcript Column (5 cols) */}
+          <div className="mt-5 grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-12">
             {/* Cinema Theater Stage */}
-            <div className="lg:col-span-7">
+            <div className="min-w-0 lg:col-span-7">
               <div className="relative">
                 {/* Ambient warm cinema backdrop glow */}
                 <div
@@ -565,16 +492,16 @@ export default function DeckLessonBrowser({
                   }}
                 />
 
-                {/* Fixed 16:9 Theater Frame (CLS = 0) */}
+                {/* Let fallback messages grow to fit the available width. */}
                 <div className="relative overflow-hidden rounded-2xl border border-black/20 bg-[#120F0D] shadow-paper-lg dark:border-white/10">
-                  <div className="relative aspect-video w-full">
-                    {activeLesson?.kind === 'youtube' && activeLesson.youtubeId ? (
+                  <div className={`relative w-full ${embedded || useRealVideo ? 'aspect-video' : ''}`}>
+                    {embedded ? (
                       <iframe
                         title={activeLesson.title}
                         src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(
-                          activeLesson.youtubeId,
-                        )}?start=${Math.floor(currentTimeMs / 1000)}`}
-                        className="h-full w-full"
+                          embedded,
+                        )}?start=${Math.floor(startMs / 1000)}`}
+                        className="block h-full w-full min-w-0 border-0"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowFullScreen
                       />
@@ -587,7 +514,7 @@ export default function DeckLessonBrowser({
                         playsInline
                         preload="metadata"
                         aria-label={activeLesson?.title || selectedDeck.title}
-                        className="h-full w-full bg-black object-contain"
+                        className="block h-full w-full min-w-0 bg-black object-contain"
                         onLoadedMetadata={(e) => {
                           const dur = e.currentTarget.duration;
                           if (Number.isFinite(dur) && dur > 0) {
@@ -621,7 +548,7 @@ export default function DeckLessonBrowser({
                       </video>
                     ) : (
                       <div
-                        className="flex h-full w-full flex-col items-center justify-center p-6 text-center text-[#F3EDE4]"
+                        className="flex min-h-44 w-full flex-col items-center justify-center p-4 text-center text-[#F3EDE4] sm:min-h-56 sm:p-6"
                         style={{
                           background:
                             'radial-gradient(85% 95% at 50% 15%, rgba(181, 23, 58, 0.28) 0%, rgba(28, 22, 19, 0.96) 62%, #120F0D 100%)',
@@ -630,22 +557,23 @@ export default function DeckLessonBrowser({
                         <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#E6C67D]">
                           {mediaStatus === 'auth'
                             ? 'Sign In Required for Lesson Video'
-                            : 'Offline Transcript Theater'}
+                            : cues.length ? 'Transcript available' : 'Video unavailable'}
                         </span>
                         <h3 className="mt-3 max-w-md font-serif text-xl font-medium leading-snug text-[#F3EDE4] sm:text-2xl">
                           {activeLesson?.title || selectedDeck.title}
                         </h3>
-                        <p className="mt-3 font-mono text-2xl font-semibold tracking-tight text-white">
+                        {cues.length > 0 && <p className="mt-3 font-mono text-xl font-semibold tracking-tight text-white">
                           {formatTimestamp(Math.floor(currentTimeMs / 1000))}{' '}
                           <span className="text-white/40">/</span>{' '}
                           <span className="text-white/75">
                             {formatTimestamp(Math.floor(totalDurationMs / 1000))}
                           </span>
-                        </p>
+                        </p>}
                         <p className="mt-2 max-w-sm text-xs leading-relaxed text-[#CBC1B6]">
                           {mediaStatus === 'auth'
-                            ? 'Open the Sync / Account capsule in the header to sign in with your CCI account and stream full video.'
-                            : 'Select any cue in the editorial transcript column to jump instantly, or press Play to follow along offline.'}
+                            ? 'Open Sync and account in the header and sign in with your CCI account to watch.'
+                            : cues.length ? 'Select a timestamp to read along, or press Play to follow the transcript.'
+                            : 'You can still practice the questions in this deck.'}
                         </p>
                         {mediaStatus === 'auth' && (
                           <button
@@ -660,8 +588,8 @@ export default function DeckLessonBrowser({
                     )}
                   </div>
 
-                  {/* Matte Cinema Transport Scrubber */}
-                  <div className="flex flex-wrap items-center gap-2.5 border-t border-white/10 bg-[#191513] px-4 py-3 text-xs text-[#F3EDE4]">
+                  {/* YouTube provides native controls. Avoid resetting the iframe on every tick. */}
+                  {!embedded && (useRealVideo || cues.length > 0) && <div className="flex flex-wrap items-center gap-2.5 border-t border-white/10 bg-[#191513] px-4 py-3 text-xs text-[#F3EDE4]">
                     <button
                       type="button"
                       onClick={handleTogglePlay}
@@ -683,7 +611,7 @@ export default function DeckLessonBrowser({
                     >
                       +15s
                     </button>
-                    <label className="flex flex-1 items-center gap-2">
+                    <label className="flex min-w-0 grow basis-40 items-center gap-2">
                       <span className="sr-only">Lesson timeline</span>
                       <input
                         type="range"
@@ -692,7 +620,7 @@ export default function DeckLessonBrowser({
                         step={1000}
                         value={Math.min(currentTimeMs, totalDurationMs)}
                         onChange={(e) => seekToMs(Number(e.target.value))}
-                        className="h-1.5 flex-1 cursor-pointer accent-brand"
+                        className="h-1.5 min-w-0 w-full cursor-pointer accent-brand"
                       />
                     </label>
                     <span
@@ -702,7 +630,7 @@ export default function DeckLessonBrowser({
                       {formatTimestamp(Math.floor(currentTimeMs / 1000))} /{' '}
                       {formatTimestamp(Math.floor(totalDurationMs / 1000))}
                     </span>
-                  </div>
+                  </div>}
                 </div>
               </div>
 
@@ -722,14 +650,14 @@ export default function DeckLessonBrowser({
             </div>
 
             {/* Magazine-Style Synchronized Transcript Column (Side-by-side on desktop) */}
-            <div className="flex flex-col rounded-2xl border border-hairline bg-inset/75 p-4 sm:p-5 lg:col-span-5 lg:h-[472px]">
+            <div className="flex min-w-0 flex-col rounded-2xl border border-hairline bg-inset/75 p-3 sm:p-5 lg:col-span-5 lg:max-h-[560px]">
               <div className="flex flex-wrap items-start justify-between gap-2 border-b border-hairline pb-3">
                 <div className="min-w-0">
                   <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
-                    Editorial Transcript
+                    Transcript
                   </p>
-                  <h3 className="mt-0.5 truncate font-serif text-base font-medium text-ink">
-                    {transcriptTitle || 'Synchronized Reading'}
+                  <h3 className="mt-0.5 font-serif text-base font-medium text-ink">
+                    {activeLesson?.title || 'Synchronized Reading'}
                   </h3>
                   <p className="font-mono text-[11px] text-ink-muted">
                     {cues.length > 0
@@ -745,7 +673,7 @@ export default function DeckLessonBrowser({
                     onChange={(e) => setTranscriptQuery(e.target.value)}
                     placeholder="Find phrase…"
                     aria-label="Filter transcript cues"
-                    className="w-36 rounded-full border border-edge bg-card px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                    className="w-full min-w-0 rounded-full border border-edge bg-card px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                   />
                 )}
               </div>
@@ -758,12 +686,12 @@ export default function DeckLessonBrowser({
                 </div>
               ) : visibleCues.length > 0 ? (
                 <div
+                  ref={transcriptRef}
                   data-testid="transcript-cue-list"
-                  className="editorial-scroll mt-3 max-h-96 flex-1 space-y-2 overflow-y-auto pr-1 lg:max-h-none"
+                  className="editorial-scroll mt-3 min-h-0 max-h-96 space-y-2 overflow-y-auto pr-1"
                 >
                   {visibleCues.map((cue) => {
-                    const originalIndex = cues.indexOf(cue);
-                    const isActive = originalIndex === activeCueIndex;
+                    const isActive = cue === cues[activeCueIndex];
                     const refs = extractBibleReferences(cue.text);
                     return (
                       <div
@@ -777,7 +705,7 @@ export default function DeckLessonBrowser({
                             : 'border-l-transparent bg-transparent hover:border-l-edge hover:bg-card/65'
                         }`}
                       >
-                        <div className="flex items-start gap-2.5">
+                        <div className="flex flex-col items-start gap-2.5 sm:flex-row">
                           <button
                             type="button"
                             onClick={() => seekToMs(cue.startMs)}
@@ -789,7 +717,7 @@ export default function DeckLessonBrowser({
                           >
                             {formatTimestamp(Math.floor(cue.startMs / 1000))}
                           </button>
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 w-full sm:flex-1">
                             {cue.speaker && (
                               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
                                 {cue.speaker}
@@ -826,147 +754,14 @@ export default function DeckLessonBrowser({
               ) : (
                 <div className="mt-4 flex flex-1 items-center justify-center rounded-xl border border-dashed border-edge p-6 text-center">
                   <p className="max-w-xs text-xs leading-relaxed text-ink-muted">
-                    No timed transcript cues are linked to this episode yet. Watch the lesson
-                    stage, practice FSRS flashcards, or consult the Study Companion.
+                    {cues.length ? 'No matching phrases. Try another search.' :
+                      'No timed transcript is available for this lesson.'}
                   </p>
                 </div>
               )}
             </div>
           </div>
         </section>
-      )}
-
-      {/* Editorial Curriculum Library */}
-      <section aria-label="Deck catalog" className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
-              Complete Catalog
-            </p>
-            <h3 className="mt-0.5 font-serif text-2xl font-medium text-ink">
-              Study Decks &amp; Series
-            </h3>
-          </div>
-          <label className="relative w-full sm:w-72">
-            <span className="sr-only">Filter decks</span>
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search decks, doctrines, or series…"
-              className="w-full rounded-full border border-edge bg-card px-4 py-2 text-sm text-ink placeholder:text-ink-muted shadow-pill focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-            />
-          </label>
-        </div>
-
-        {/* Curriculum Filter Pills */}
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Curriculum filter">
-          {filterTabs.map((t) => {
-            const active = filter === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilter(t.id)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'bg-ink text-canvas shadow-sm'
-                    : 'border border-hairline bg-card/85 text-ink-secondary hover:border-edge hover:text-ink'
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Deck Index Card Grid */}
-        {filteredDecks.length === 0 ? (
-          <p className="index-card-surface rounded-2xl p-6 text-sm text-ink-muted">
-            No decks match this filter.
-          </p>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredDecks.map((deck) => {
-              const isSelected = selectedDeck?.id === deck.id;
-              const isBookmarked = Boolean(bookmarks[deck.id]);
-              return (
-                <article
-                  key={deck.id}
-                  className={`index-card-surface relative flex flex-col justify-between rounded-2xl p-5 transition-all duration-200 ${
-                    isSelected
-                      ? 'border-brand/60 ring-1 ring-brand/25'
-                      : 'hover:-translate-y-0.5 hover:border-edge hover:shadow-paper-lg'
-                  }`}
-                >
-                  {isSelected && (
-                    <span
-                      className="absolute inset-y-4 left-0 w-[3px] rounded-r-full bg-brand"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <div className="flex items-start justify-between gap-3">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectDeck(deck)}
-                      className="rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                    >
-                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-                        {deck.curriculum ? deck.curriculum : 'Core Curriculum'} · {deck.questions}q
-                      </p>
-                      <h4 className="mt-1.5 font-serif text-lg font-medium leading-snug text-ink">
-                        {deck.title}
-                      </h4>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onToggleBookmark(deck.id, !isBookmarked)}
-                      aria-pressed={isBookmarked}
-                      aria-label={
-                        isBookmarked
-                          ? `Remove bookmark for ${deck.title}`
-                          : `Bookmark ${deck.title}`
-                      }
-                      className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                        isBookmarked
-                          ? 'border-brass/40 bg-brass-soft text-brass-text'
-                          : 'border-hairline bg-inset text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      {isBookmarked ? '★' : '☆'}
-                    </button>
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectDeck(deck)}
-                      className="rounded-full border border-edge bg-inset px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-ink/40"
-                    >
-                      {isSelected ? 'Viewing' : 'Open Studio'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onStartQuiz(deck)}
-                      className="rounded-full bg-brand px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-dark"
-                    >
-                      FSRS Quiz
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onHostCohort(deck)}
-                      className="ml-auto text-xs font-semibold text-ink-muted transition-colors hover:text-crimson-text"
-                    >
-                      Cohort →
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-    </div>
+    </>
   );
 }
