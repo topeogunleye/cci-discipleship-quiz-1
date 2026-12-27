@@ -320,3 +320,57 @@ test('Production adapter: GEMINI_API_KEY streams Gemini SSE tokens and enforces 
   assert.match(done.data.answer, /Justification is a legal declaration/);
   assert.equal(done.data.invalidCitationsStripped.length, 0);
 });
+
+test('Supabase keyword-only ts_rank_cd scores ground valid queries while rejecting out-of-scope queries', async () => {
+  const sampleChunk = {
+    id: 'c_pg_justification_1',
+    chunk_kind: 'transcript',
+    deck_id: 'deck_3c5dcd65aed307d2',
+    legacy_deck_id: 'd-discipleship-experience-section-1-soteriology',
+    lesson_id: 'section-01-justification',
+    lesson_number: 5,
+    lesson_title: 'Justification',
+    source_file: 'transcript/JUSTIFICATION.srt',
+    timestamp_start: 564,
+    timestamp_end: 590,
+    scripture_refs: ['Romans 8:1'],
+    content: 'Justification is a legal term declaring the believer righteous by faith in Christ.',
+    metadata: {},
+    vector_score: 0,
+    keyword_score: 0.77,
+    hybrid_score: 0.2,
+  };
+
+  const fakeFetcher = async (url) => {
+    if (String(url).includes('/rpc/match_content_chunks')) {
+      return new Response(JSON.stringify([sampleChunk]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const env = {
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+  };
+
+  const inScope = await tutor.retrieveHybridFromSupabase({
+    query: 'What is justification?',
+    env,
+    fetcher: fakeFetcher,
+  });
+  assert.equal(inScope.grounded, true);
+  assert.ok(inScope.confidence >= 0.7, `expected high confidence, got ${inScope.confidence}`);
+
+  const outOfScope = await tutor.retrieveHybridFromSupabase({
+    query: 'How do you cook Nigerian jollof rice?',
+    env,
+    fetcher: fakeFetcher,
+  });
+  assert.equal(outOfScope.grounded, false);
+});

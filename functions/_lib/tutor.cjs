@@ -414,7 +414,13 @@ function pickClosestLessons(chunks, lessonCatalog, allChunks = [], maxLessons = 
   return out;
 }
 
-function assessGrounding(query, retrievedChunks, lessonCatalog = [], allChunks = []) {
+function assessGrounding(
+  query,
+  retrievedChunks,
+  lessonCatalog = [],
+  allChunks = [],
+  { keywordScale = 'bm25' } = {},
+) {
   const contentTerms = [...new Set(tokenize(query, { dropStopwords: true }))];
   const qRefs = extractScriptureRefsFromText(query).map(normalizeScriptureRef);
   const closestLessons = pickClosestLessons(retrievedChunks, lessonCatalog, allChunks, 3);
@@ -460,13 +466,18 @@ function assessGrounding(query, retrievedChunks, lessonCatalog = [], allChunks =
   const topKeyword = Math.max(...topSlice.map((c) => c.keyword_score || 0), 0);
   const hasVectorScores = topSlice.some((c) => (c.vector_score || 0) > 0);
 
-  // Compute combined grounding confidence (0..1)
+  // Compute combined grounding confidence (0..1).
+  // Local Okapi BM25 scores are unbounded (~3..15), while Supabase Postgres
+  // `ts_rank_cd(..., 32)` normalizes scores into [0, 1).
+  const isNormalizedPgRank = keywordScale === 'pg_ts_rank';
+  const keywordDivisor = isNormalizedPgRank ? 1.0 : 8.0;
+  const keywordMinThreshold = isNormalizedPgRank ? 0.05 : 2.5;
   const confidence = Math.min(
     1,
     (refMatched ? 0.5 : 0) +
       termCoverage * 0.55 +
       Math.min(1, topVector / 0.35) * 0.25 +
-      Math.min(1, topKeyword / 8.0) * 0.2,
+      Math.min(1, topKeyword / keywordDivisor) * 0.2,
   );
 
   // Strict single-chunk grounding gate:
@@ -474,7 +485,7 @@ function assessGrounding(query, retrievedChunks, lessonCatalog = [], allChunks =
   //   - It explicitly matches a scripture ref in the retrieved chunks, OR
   //   - A single top chunk covers >= 45% of meaningful query terms (with >= 2 strong terms
   //     when query has >= 3 meaningful terms) AND has vector support (>= 0.18 when vectors
-  //     are present) or strong BM25 support (keyword-only mode), OR
+  //     are present) or strong keyword support (keyword-only mode), OR
   //   - Strong vector similarity (>= 0.40) with at least 1 strong keyword match.
   const minStrongNeeded = contentTerms.length >= 3 ? 2 : 1;
   const vectorOk = !hasVectorScores || topVector >= 0.18;
@@ -483,7 +494,7 @@ function assessGrounding(query, retrievedChunks, lessonCatalog = [], allChunks =
     (termCoverage >= 0.45 &&
       bestChunkStrongHits >= minStrongNeeded &&
       vectorOk &&
-      (topKeyword >= 2.5 || topVector >= 0.2)) ||
+      (topKeyword >= keywordMinThreshold || topVector >= 0.2)) ||
     (topVector >= 0.4 && bestChunkStrongHits >= 1);
 
   return {
@@ -1040,7 +1051,9 @@ async function retrieveHybridFromSupabase({ query, deckId = null, topK = 8, env,
     } catch (_) {}
   }
 
-  const grounding = assessGrounding(query, chunks, fallbackCatalog, chunks);
+  const grounding = assessGrounding(query, chunks, fallbackCatalog, chunks, {
+    keywordScale: 'pg_ts_rank',
+  });
   return {
     chunks: chunks || [],
     cachedPassages,
