@@ -409,6 +409,8 @@ test('Upstream Gemini failure (e.g. 404/429) falls back cleanly to grounded synt
   const done = events.find((e) => e.event === 'done');
   assert.ok(done);
   assert.equal(done.data.grounded, true);
+  assert.equal(done.data.synthesisMode, 'extractive-fallback');
+  assert.equal(done.data.fallbackReason, 'upstream-404');
   assert.ok(done.data.answer.length > 40);
   assert.equal(done.data.invalidCitationsStripped.length, 0);
 });
