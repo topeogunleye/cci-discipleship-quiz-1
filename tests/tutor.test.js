@@ -536,3 +536,57 @@ test('Deck-scoped summary prompts retrieve diverse deck lessons and stay grounde
   assert.equal(outOfScope.closestLessons.length, 1);
   assert.equal(outOfScope.closestLessons[0].lessonTitle, 'Original Sin');
 });
+
+test('Transient primary Gemini 503 automatically retries with gemini-flash-lite-latest before extractive fallback', async () => {
+  const endpoint = await import(pathToFileURL(path.join(REPO, 'functions/api/tutor.js')).href);
+  const retrieved = retriever.retrieve('How does the lesson use the criminal on the cross to explain justification?');
+  const first = retrieved.chunks[0];
+  const validCite = tutor.formatLessonCitation(first.lesson_number, first.timestamp_start);
+
+  const calledUrls = [];
+  const flakyFetcher = async (url) => {
+    const u = String(url);
+    calledUrls.push(u);
+    if (u.includes('models/gemini-flash-latest:')) {
+      return new Response(JSON.stringify({ error: { code: 503, message: 'Overloaded' } }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    const sseBody = `data: ${JSON.stringify({
+      candidates: [{ content: { parts: [{ text: `Justification is by faith alone ${validCite}.` }] } }],
+    })}\n\n`;
+    return new Response(sseBody, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  };
+
+  const req = new Request('https://study.example.org/api/tutor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: 'How does the lesson use the criminal on the cross to explain justification?',
+    }),
+  });
+
+  const res = await endpoint.onRequestPost({
+    request: req,
+    env: { GEMINI_API_KEY: 'test-gemini-key' },
+    localRetriever: retriever,
+    fetcher: flakyFetcher,
+  });
+
+  assert.equal(res.status, 200);
+
+  const events = await parseSseResponse(res);
+  assert.equal(calledUrls.length, 2);
+  assert.match(calledUrls[0], /models\/gemini-flash-latest:streamGenerateContent\?alt=sse$/);
+  assert.match(calledUrls[1], /models\/gemini-flash-lite-latest:streamGenerateContent\?alt=sse$/);
+  const done = events.find((e) => e.event === 'done');
+  assert.ok(done);
+  assert.equal(done.data.synthesisMode, 'llm-stream');
+  assert.equal(done.data.llmModel, 'gemini-flash-lite-latest');
+  assert.equal(done.data.fallbackReason, null);
+  assert.match(done.data.answer, /by faith alone/);
+});

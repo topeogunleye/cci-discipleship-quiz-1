@@ -363,12 +363,29 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
         await tutorDiag.locator('summary').click();
 
         if (vpLabel === 'desktop' && theme === 'light') {
-          await context.setOffline(true);
-          await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+          // Manual Online AI -> Instant Offline toggle while online
+          await tutorDialog.getByTestId('tutor-mode-offline').click();
+          await expect(tutorDialog.getByTestId('tutor-mode-offline')).toHaveAttribute('aria-pressed', 'true');
           await expect(tutorDialog).toContainText('Offline · Searching saved lessons');
           await expect(tutorDialog.getByTestId('tutor-input')).toHaveAttribute(
             'placeholder',
-            'Search saved lesson transcripts offline…',
+            'Search saved lessons offline…',
+          );
+          await expectNoVisibleJargon(tutorDialog, 'Tutor manual offline (desktop light)');
+          await tutorDiag.locator('summary').click();
+          await expect(tutorDiag).toContainText('Local Rust/WASM BM25');
+          await tutorDiag.locator('summary').click();
+          await tutorDialog.getByTestId('tutor-mode-online').click();
+          await expect(tutorDialog.getByTestId('tutor-mode-online')).toHaveAttribute('aria-pressed', 'true');
+
+          // Browser network offline lock
+          await context.setOffline(true);
+          await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+          await expect(tutorDialog).toContainText('Offline · Searching saved lessons');
+          await expect(tutorDialog.getByTestId('tutor-mode-online')).toBeDisabled();
+          await expect(tutorDialog.getByTestId('tutor-input')).toHaveAttribute(
+            'placeholder',
+            'Search saved lessons offline…',
           );
           await expectNoVisibleJargon(tutorDialog, 'Tutor offline (desktop light)');
           await tutorDiag.locator('summary').click();

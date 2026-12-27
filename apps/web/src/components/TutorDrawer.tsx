@@ -59,6 +59,20 @@ const STARTER_PROMPTS = [
   'How should believers apply hermeneutics when interpreting scripture?',
 ];
 
+type TutorModePreference = 'online' | 'offline';
+const TUTOR_MODE_STORAGE_KEY = 'discipleos-tutor-mode';
+
+function getInitialTutorMode(): TutorModePreference {
+  if (typeof window === 'undefined') return 'online';
+  try {
+    return window.localStorage.getItem(TUTOR_MODE_STORAGE_KEY) === 'offline'
+      ? 'offline'
+      : 'online';
+  } catch {
+    return 'online';
+  }
+}
+
 export default function TutorDrawer({
   open,
   onClose,
@@ -81,7 +95,18 @@ export default function TutorDrawer({
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
   );
+  const [modePreference, setModePreference] = useState<TutorModePreference>(getInitialTutorMode);
   const [selectedScripture, setSelectedScripture] = useState<ScriptureCitation | null>(null);
+  const effectiveOnline = isOnline && modePreference === 'online';
+
+  function selectModePreference(next: TutorModePreference) {
+    setModePreference(next);
+    try {
+      window.localStorage.setItem(TUTOR_MODE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -144,7 +169,7 @@ export default function TutorDrawer({
         role: 'assistant',
         text: '',
         streaming: true,
-        mode: isOnline ? 'online-hybrid' : 'offline-wasm-bm25',
+        mode: effectiveOnline ? 'online-hybrid' : 'offline-wasm-bm25',
       },
     ]);
 
@@ -159,7 +184,7 @@ export default function TutorDrawer({
         endpoint,
         offlineDocs,
         cachedPassages,
-        isOnline,
+        isOnline: effectiveOnline,
         signal: controller.signal,
         onMetadata: (meta) => {
           setTurns((prev) =>
@@ -352,18 +377,58 @@ function renderInlineMarkdown(text: string) {
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium ${
-                    isOnline
+                    effectiveOnline
                       ? 'border-olive/30 bg-olive-soft text-olive-text'
                       : 'border-brass/35 bg-brass-soft text-brass-text'
                   }`}
                 >
                   <span
-                    className={`h-1.5 w-1.5 rounded-full ${isOnline ? 'bg-olive' : 'bg-brass'}`}
+                    className={`h-1.5 w-1.5 rounded-full ${effectiveOnline ? 'bg-olive' : 'bg-brass'}`}
                   />
-                  {isOnline
+                  {effectiveOnline
                     ? 'Online · Lesson & Scripture search'
                     : 'Offline · Searching saved lessons'}
                 </span>
+                <div
+                  role="group"
+                  aria-label="Study Companion mode"
+                  data-testid="tutor-mode-toggle"
+                  className="inline-flex items-center rounded-full border border-hairline bg-inset p-0.5 text-[11px]"
+                >
+                  <button
+                    type="button"
+                    data-testid="tutor-mode-online"
+                    aria-pressed={effectiveOnline}
+                    disabled={!isOnline}
+                    title={
+                      isOnline
+                        ? 'Use online AI answers with lesson citations'
+                        : 'Available when connected'
+                    }
+                    onClick={() => selectModePreference('online')}
+                    className={`min-h-[28px] rounded-full px-2.5 py-0.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-45 ${
+                      effectiveOnline
+                        ? 'bg-card text-ink shadow-sm'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    Online AI
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="tutor-mode-offline"
+                    aria-pressed={!effectiveOnline}
+                    title="Search saved lessons instantly on this device"
+                    onClick={() => selectModePreference('offline')}
+                    className={`min-h-[28px] rounded-full px-2.5 py-0.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                      !effectiveOnline
+                        ? 'bg-card text-ink shadow-sm'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    Instant Offline
+                  </button>
+                </div>
               </div>
               <details
                 data-testid="tutor-technical-details"
@@ -373,7 +438,7 @@ function renderInlineMarkdown(text: string) {
                   Search diagnostics
                 </summary>
                 <p className="mt-1 font-mono text-[11px] text-ink-secondary">
-                  Engine: {isOnline ? 'Hybrid Vector + BM25' : 'Local Rust/WASM BM25'} ·{' '}
+                  Engine: {effectiveOnline ? 'Hybrid Vector + BM25' : 'Local Rust/WASM BM25'} ·{' '}
                   {offlineDocs.length} local excerpts indexed
                 </p>
               </details>
@@ -601,7 +666,7 @@ function renderInlineMarkdown(text: string) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={
-                isOnline
+                effectiveOnline
                   ? 'Ask about a lesson or verse…'
                   : 'Search saved lessons offline…'
               }
