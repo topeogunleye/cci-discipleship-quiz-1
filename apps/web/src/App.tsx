@@ -92,6 +92,7 @@ export default function App() {
   // Drawers & cross-view handoffs
   const [tutorOpen, setTutorOpen] = useState(false);
   const [tutorInitialPrompt, setTutorInitialPrompt] = useState<string | null>(null);
+  const [tutorAutoScope, setTutorAutoScope] = useState(false);
   const [bibleRef, setBibleRef] = useState<string | null>(null);
   const [hostCohortDeck, setHostCohortDeck] = useState<DeckSummary | null>(null);
   const [quiz, setQuiz] = useState(readQuizSession);
@@ -326,8 +327,9 @@ export default function App() {
       timestampStart: target.timestampStart, citation: target });
   }, [openStudio]);
 
-  const handleAskTutor = useCallback((prompt: string) => {
+  const handleAskTutor = useCallback((prompt: string, scopeToActiveDeck = false) => {
     setTutorInitialPrompt(prompt);
+    setTutorAutoScope(scopeToActiveDeck);
     setTutorOpen(true);
   }, []);
 
@@ -361,13 +363,13 @@ export default function App() {
 
       {/* Fixed-height sticky editorial header with floating glassmorphic pill navigation */}
       <header className="study-glass sticky top-0 z-30 h-[72px] border-b border-hairline">
-        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-2 px-3 sm:px-5 lg:gap-3 lg:px-8">
+        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-1.5 px-2.5 min-[360px]:gap-2 min-[360px]:px-3 sm:px-5 lg:gap-3 lg:px-8">
           {/* Brand Wax Seal & Wordmark */}
           <button
             type="button"
             aria-label="DiscipleOS — Go to Today's Study"
             onClick={() => setActiveView('today')}
-            className="group flex min-h-[44px] min-w-[44px] shrink-0 items-center gap-2 rounded-xl py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-2.5 lg:gap-3"
+            className="group flex min-h-[44px] min-w-[44px] shrink-0 items-center gap-1.5 rounded-xl py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand min-[360px]:gap-2 sm:gap-2.5 lg:gap-3"
           >
             <span
               className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand font-serif text-base font-medium italic text-white shadow-seal transition-transform duration-200 group-hover:scale-[1.03] sm:h-9 sm:w-9 sm:text-lg"
@@ -377,7 +379,7 @@ export default function App() {
               D
             </span>
             <span className="flex flex-col leading-none">
-              <span className="whitespace-nowrap font-serif text-[17px] font-medium tracking-tight text-ink sm:text-[19px]">
+              <span className="whitespace-nowrap font-serif text-[15px] font-medium tracking-tight text-ink min-[360px]:text-[17px] sm:text-[19px]">
                 DiscipleOS
               </span>
               <span className="mt-0.5 hidden whitespace-nowrap text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted lg:block">
@@ -442,7 +444,7 @@ export default function App() {
           </nav>
 
           {/* Right Utility Cluster: Sync Capsule + Theme Toggle + AI Study Companion */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="flex shrink-0 items-center gap-1 min-[360px]:gap-1.5 sm:gap-2">
             <SyncStatusPill
               modalOpen={tutorOpen || bibleRef !== null}
               status={syncStatus}
@@ -591,7 +593,7 @@ export default function App() {
                     deviceId={syncStatus.deviceId}
                     onRecordEvents={handleRecordEvents}
                     onOpenBibleRef={(ref) => setBibleRef(ref)}
-                    onAskTutor={handleAskTutor}
+                    onAskTutor={(prompt) => handleAskTutor(prompt, true)}
                     onJumpToTimestamp={handleJumpToTimestamp}
                     decks={decks}
                     lessonVideos={lessonVideos}
@@ -637,7 +639,7 @@ export default function App() {
                     setActiveView('cohort');
                   }}
                   onOpenBibleRef={(ref) => setBibleRef(ref)}
-                  onAskTutor={(prompt) => handleAskTutor(prompt)}
+                  onAskTutor={(prompt, deckId) => handleAskTutor(prompt, Boolean(deckId))}
                   pausedQuizDeckId={pausedQuiz?.suggestion.deckId ?? null}
                   onResumePausedQuiz={
                     pausedQuiz
@@ -708,7 +710,11 @@ export default function App() {
         activeDeckId={tutorDeckId ?? null}
         activeDeckTitle={tutorDeckTitle ?? null}
         initialPrompt={tutorInitialPrompt}
-        onClearInitialPrompt={() => setTutorInitialPrompt(null)}
+        autoScopeToDeck={tutorAutoScope}
+        onClearInitialPrompt={() => {
+          setTutorInitialPrompt(null);
+          setTutorAutoScope(false);
+        }}
         offlineDocs={offlineDocs}
         cachedPassages={cachedPassages}
         onJumpToTimestamp={handleJumpToTimestamp}

@@ -277,7 +277,39 @@ export function runOfflineTutorSearch(
   );
 
   const limit = Math.max(1, Math.min(opts.limit ?? 6, 12));
-  const rawHits: SearchHit[] = searchLessons(query, limit * 2);
+  const isOverview =
+    Boolean(opts.deckId) &&
+    filteredDocs.length > 0 &&
+    /\b(?:summarize|summarise|summary|overview|key\s+teachings?|main\s+(?:points?|themes?|ideas?)|takeaways?|recap|highlights?)\b/i.test(
+      query,
+    );
+
+  let rawHits: SearchHit[] = searchLessons(query, limit * 2);
+  if (isOverview) {
+    // Pick diverse excerpts across lessons inside the scoped deck for summary prompts.
+    const seenLesson = new Set<string>();
+    const diverse: TutorSearchDoc[] = [];
+    for (const d of filteredDocs) {
+      const k = d.lesson_id || d.title || `${d.deck_id}:${d.timestamp_s ?? 0}`;
+      if (seenLesson.has(k)) continue;
+      seenLesson.add(k);
+      diverse.push(d);
+      if (diverse.length >= limit) break;
+    }
+    for (const d of filteredDocs) {
+      if (diverse.length >= limit) break;
+      if (!diverse.includes(d)) diverse.push(d);
+    }
+    rawHits = diverse.map((d) => ({
+      lesson_id: d.lesson_id,
+      deck_id: d.deck_id ?? "",
+      title: d.title ?? "",
+      snippet: d.text.slice(0, 260),
+      snippet_start: 0,
+      timestamp_s: d.timestamp_s ?? 0,
+      score: 10,
+    }));
+  }
 
   // Lookup original enriched metadata by (lesson_id, timestamp_s)
   const docByKey = new Map<string, TutorSearchDoc>();
@@ -320,9 +352,10 @@ export function runOfflineTutorSearch(
   const topScore = topHits[0]?.score ?? 0;
   const minStrong = qTerms.length >= 3 ? 2 : 1;
   const grounded =
-    topHits.length > 0 &&
-    ((termCoverage >= 0.45 && bestStrong >= minStrong && topScore >= 4.0) ||
-      (termCoverage >= 0.6 && topScore >= 2.5));
+    isOverview ||
+    (topHits.length > 0 &&
+      ((termCoverage >= 0.45 && bestStrong >= minStrong && topScore >= 4.0) ||
+        (termCoverage >= 0.6 && topScore >= 2.5)));
 
   const passageMap = new Map<string, CachedBiblePassage>();
   for (const p of opts.cachedPassages ?? []) {

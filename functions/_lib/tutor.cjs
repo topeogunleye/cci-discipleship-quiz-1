@@ -56,6 +56,45 @@ const SCRIPTURE_TEXT_RE = new RegExp(
 const GENERIC_SCRIPTURE_CITATION_RE =
   /\[((?:[1-3]\s+)?[A-Za-z][A-Za-z\s]{1,28}?)\s+(\d{1,3}:\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)\]/g;
 const LESSON_CITATION_RE = /\[Lesson\s+(\d+)\s*[·•\-:]\s*(\d{1,3}):(\d{2})\]/gi;
+const DECK_OVERVIEW_RE =
+  /\b(?:summarize|summarise|summary|overview|key\s+teachings?|main\s+(?:points?|themes?|ideas?)|takeaways?|recap|highlights?|what\s+(?:is|are)\s+(?:this|the)\s+(?:deck|lesson|section|chapter)\s+(?:about|covering|teaching))\b/i;
+
+function isDeckOverviewQuery(query) {
+  return DECK_OVERVIEW_RE.test(String(query || ''));
+}
+
+function selectDiverseDeckChunks(deckChunks, limit = 8) {
+  if (!Array.isArray(deckChunks) || deckChunks.length === 0) return [];
+  const lim = Math.max(1, Math.min(Number(limit) || 8, 24));
+  const sorted = [...deckChunks].sort(
+    (a, b) =>
+      (a.lesson_number || 0) - (b.lesson_number || 0) ||
+      (a.timestamp_start || 0) - (b.timestamp_start || 0),
+  );
+  const picked = [];
+  const pickedIds = new Set();
+  const seenLessons = new Set();
+
+  // First pass: pick one representative chunk per distinct lesson across the deck.
+  for (const c of sorted) {
+    if (!c || pickedIds.has(c.id)) continue;
+    const lessonKey = String(c.lesson_id || c.lesson_title || c.lesson_number || c.id);
+    if (seenLessons.has(lessonKey)) continue;
+    seenLessons.add(lessonKey);
+    pickedIds.add(c.id);
+    picked.push(c);
+    if (picked.length >= lim) return picked;
+  }
+
+  // Second pass: fill remaining slots chronologically.
+  for (const c of sorted) {
+    if (!c || pickedIds.has(c.id)) continue;
+    pickedIds.add(c.id);
+    picked.push(c);
+    if (picked.length >= lim) break;
+  }
+  return picked;
+}
 
 function formatTimestamp(seconds) {
   const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
@@ -338,8 +377,23 @@ class LocalHybridRetriever {
         (a.timestamp_start || 0) - (b.timestamp_start || 0),
     );
 
-    const results = fused.slice(0, lim);
-    const grounding = assessGrounding(query, results, this.lessonCatalog, this.chunks);
+    let results = fused.slice(0, lim);
+    let deckOverviewMatch = false;
+    if (filterDeckId && isDeckOverviewQuery(query)) {
+      const deckChunks = this.chunks.filter((c) => c.deck_id === filterDeckId);
+      if (deckChunks.length > 0) {
+        results = selectDiverseDeckChunks(deckChunks, lim).map((c) => ({
+          ...c,
+          vector_score: 0,
+          keyword_score: 0,
+          hybrid_score: 0.85,
+        }));
+        deckOverviewMatch = true;
+      }
+    }
+    const grounding = assessGrounding(query, results, this.lessonCatalog, this.chunks, {
+      deckOverviewMatch,
+    });
 
     // Collect any cached Bible passages matching scripture refs in retrieved chunks.
     const matchedPassages = [];
@@ -419,7 +473,7 @@ function assessGrounding(
   retrievedChunks,
   lessonCatalog = [],
   allChunks = [],
-  { keywordScale = 'bm25' } = {},
+  { keywordScale = 'bm25', deckOverviewMatch = false } = {},
 ) {
   const contentTerms = [...new Set(tokenize(query, { dropStopwords: true }))];
   const qRefs = extractScriptureRefsFromText(query).map(normalizeScriptureRef);
@@ -427,6 +481,15 @@ function assessGrounding(
 
   if (!retrievedChunks || retrievedChunks.length === 0) {
     return { grounded: false, confidence: 0, termCoverage: 0, closestLessons };
+  }
+
+  if (deckOverviewMatch) {
+    return {
+      grounded: true,
+      confidence: 0.88,
+      termCoverage: 1,
+      closestLessons,
+    };
   }
 
   const topSlice = retrievedChunks.slice(0, 5);
@@ -1023,7 +1086,41 @@ async function retrieveHybridFromSupabase({ query, deckId = null, topK = 8, env,
   if (!rpcRes.ok) {
     throw new Error(`Supabase match_content_chunks failed (${rpcRes.status})`);
   }
-  const chunks = await rpcRes.json();
+  let chunks = (await rpcRes.json()) || [];
+  const lim = Math.max(1, Math.min(Number(topK) || 8, 24));
+  let deckOverviewMatch = false;
+
+  // Deck-scoped overview/summary prompts ("Summarize the key teachings in ...")
+  // often fail strict Postgres AND-FTS because chunks don't contain meta-words or deck titles.
+  // Fetch diverse representative chunks directly from the scoped deck when overview intent is detected.
+  if (deckId && isDeckOverviewQuery(query)) {
+    try {
+      const deckRes = await fetcher(
+        `${supabaseUrl}/rest/v1/content_chunks?select=id,chunk_kind,deck_id,legacy_deck_id,lesson_id,lesson_number,lesson_title,source_file,timestamp_start,timestamp_end,scripture_refs,content,metadata&deck_id=eq.${encodeURIComponent(deckId)}&order=lesson_number.asc,timestamp_start.asc&limit=32`,
+        {
+          headers: {
+            apikey: apiKey,
+            Authorization: `Bearer ${apiKey}`,
+            Accept: 'application/json',
+          },
+        },
+      );
+      if (deckRes.ok) {
+        const deckRows = await deckRes.json();
+        if (Array.isArray(deckRows) && deckRows.length > 0) {
+          chunks = selectDiverseDeckChunks(deckRows, lim).map((c) => ({
+            ...c,
+            vector_score: 0,
+            keyword_score: 0,
+            hybrid_score: 0.85,
+          }));
+          deckOverviewMatch = true;
+        }
+      }
+    } catch (_) {
+      /* Non-fatal: continue with RPC chunks if direct deck overview query fails */
+    }
+  }
 
   // Fetch cached Bible passages matching scripture_refs in retrieved chunks.
   const refs = new Set();
@@ -1078,11 +1175,25 @@ async function retrieveHybridFromSupabase({ query, deckId = null, topK = 8, env,
         },
       );
       if (fRes.ok) fallbackCatalog = await fRes.json();
+      if (!Array.isArray(fallbackCatalog) || fallbackCatalog.length === 0) {
+        const anyRes = await fetcher(
+          `${supabaseUrl}/rest/v1/content_chunks?select=deck_id,lesson_id,lesson_number,lesson_title,timestamp_start&order=lesson_number.asc,timestamp_start.asc&limit=3`,
+          {
+            headers: {
+              apikey: apiKey,
+              Authorization: `Bearer ${apiKey}`,
+              Accept: 'application/json',
+            },
+          },
+        );
+        if (anyRes.ok) fallbackCatalog = await anyRes.json();
+      }
     } catch (_) {}
   }
 
   const grounding = assessGrounding(query, chunks, fallbackCatalog, chunks, {
     keywordScale: 'pg_ts_rank',
+    deckOverviewMatch,
   });
   return {
     chunks: chunks || [],

@@ -247,6 +247,20 @@ describe("Online SSE streaming client", () => {
     expect(segments.some((s) => s.kind === "lesson-citation" && s.citation.timestampStart === 303)).toBe(true);
     expect(segments.some((s) => s.kind === "scripture-citation" && s.citation.reference === "Romans 8:33-34")).toBe(true);
   });
+
+  it("answers deck-scoped summary prompts offline with diverse citations from that deck", () => {
+    const firstDeckId = offlineDocs.find((d) => d.deck_id)?.deck_id;
+    expect(firstDeckId).toBeTruthy();
+    const res = runOfflineTutorSearch(
+      "Summarize the key teachings in Discipleship Experience (Section 1) Soteriology",
+      offlineDocs,
+      { deckId: firstDeckId },
+    );
+    expect(res.mode).toBe("offline-wasm-bm25");
+    expect(res.grounded).toBe(true);
+    expect(res.citations.length).toBeGreaterThan(0);
+    expect(res.answer).not.toMatch(/do not cover this topic/i);
+  });
 });
 
 describe("Quiz me on this -> FSRS deck integration", () => {

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Disciple QA</string>
+    <string name="title_activity_main">Disciple QA</string>
+    <string name="package_name">com.cci.discipleshipstudy.qa</string>
+    <string name="custom_url_scheme">com.cci.discipleshipstudy.qa</string>
+</resources>
