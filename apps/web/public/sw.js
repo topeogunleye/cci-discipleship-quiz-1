@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const SHELL_CACHE = 'discipleos-v2-shell-v2';
+const SHELL_CACHE = 'discipleos-v2-shell-v3';
 const CONTENT_CACHE = 'discipleos-v2-content-v1';
 
 // Populated at build time by apps/web/vite.config.ts with emitted /assets/* bundles.
@@ -12,7 +12,6 @@ const BUILD_SHELL_ASSETS = [];
 
 const SHELL_ASSETS = [
   './',
-  'index.html',
   ...BUILD_SHELL_ASSETS,
 ];
 
@@ -28,6 +27,20 @@ const CORE_CONTENT_ASSETS = [
 
 function resolveAsset(path) {
   return new URL(path, self.registration.scope).href;
+}
+
+// Cloudflare Pages redirects `/v2/index.html` (and `/v2`) to `/v2/` with 308.
+// Returning a Response with `redirected === true` to a `navigate` fetch aborts
+// with `net::ERR_FAILED`, so strip any redirected flag before replying.
+async function toCleanNavigationResponse(response) {
+  if (!response) return null;
+  if (!response.redirected) return response;
+  const body = await response.arrayBuffer();
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: new Headers(response.headers),
+  });
 }
 
 self.addEventListener('install', (event) => {
@@ -125,20 +138,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation: network-first, falling back to cached index.html for SPA offline boot
+  // Navigation: network-first, falling back to cached canonical app shell for SPA offline boot
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
         const cache = await caches.open(SHELL_CACHE);
         try {
           const response = await fetch(request);
-          if (response.ok) await cache.put(request, response.clone());
+          if (response.ok && !response.redirected) {
+            await cache.put(request, response.clone());
+          }
           return response;
         } catch {
-          return (
+          const fallback =
             (await cache.match(request, { ignoreVary: true })) ||
-            (await cache.match(resolveAsset('index.html'), { ignoreVary: true })) ||
             (await cache.match(resolveAsset('./'), { ignoreVary: true })) ||
+            (await cache.match(resolveAsset('index.html'), { ignoreVary: true }));
+          return (
+            (await toCleanNavigationResponse(fallback)) ||
             new Response('Offline', { status: 503 })
           );
         }

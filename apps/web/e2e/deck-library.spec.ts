@@ -377,4 +377,10 @@ test('first-visit online load survives immediate offline reload without 503 asse
   expect(failedAssets).toEqual([]);
   await page.getByTestId('nav-decks').click();
   await expect(page.getByRole('article')).toHaveCount(119);
+  // Also verify offline reload on a query-string deep link never trips redirected-response errors.
+  await page.getByRole('article').first().getByText('Open lesson').click();
+  await expect(page.locator('main h2')).toBeVisible();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('main h2')).toBeVisible();
+  expect(failedAssets).toEqual([]);
 });
