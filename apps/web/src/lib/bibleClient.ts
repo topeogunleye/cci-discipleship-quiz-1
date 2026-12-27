@@ -8,6 +8,7 @@
  *   for the current browser session only (capped at 500 verses).
  */
 import { loadMeta, saveMeta } from './studyCore';
+import { apiUrl } from './apiBase';
 import type { CachedBiblePassage } from './tutorClient';
 
 export type BibleTranslation = 'ASV' | 'NKJV' | 'ESV';
@@ -141,7 +142,7 @@ export async function fetchBiblePassage(
   const fetcher = opts.fetcher ?? fetch;
   try {
     if (translation === 'ESV') {
-      const res = await fetcher(`/api/esv-passage?q=${encodeURIComponent(reference)}`, {
+      const res = await fetcher(apiUrl(`/api/esv-passage?q=${encodeURIComponent(reference)}`), {
         cache: 'no-store',
       });
       const json = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
@@ -167,7 +168,7 @@ export async function fetchBiblePassage(
     }
 
     const res = await fetcher(
-      `/api/bible?q=${encodeURIComponent(reference)}&version=${encodeURIComponent(translation)}`,
+      apiUrl(`/api/bible?q=${encodeURIComponent(reference)}&version=${encodeURIComponent(translation)}`),
     );
     const json = (await res.json().catch(() => ({}))) as {
       text?: string;

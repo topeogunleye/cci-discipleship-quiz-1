@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import ModalDrawer from './ModalDrawer';
+import { apiUrl } from '../lib/apiBase';
 import {
   askStudyTutor,
   formatTimestamp,
@@ -66,7 +67,7 @@ export default function TutorDrawer({
   onClearInitialPrompt,
   offlineDocs,
   cachedPassages = [],
-  endpoint = '/api/tutor',
+  endpoint = apiUrl('/api/tutor'),
   onJumpToTimestamp,
   onOpenBibleRef,
   onStartQuiz,

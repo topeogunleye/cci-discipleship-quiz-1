@@ -225,6 +225,7 @@ export default function App() {
         return false;
       },
       onResume: () => {
+        void syncControllerRef.current?.renewVideoSession();
         void syncControllerRef.current?.syncNow();
       },
     });
@@ -642,6 +643,11 @@ export default function App() {
                     pausedQuiz
                       ? () => beginPractice(pausedQuiz.suggestion.deckId, pausedQuiz.id)
                       : undefined
+                  }
+                  onPreparePlaybackTicket={(videoId, force) =>
+                    syncControllerRef.current
+                      ? syncControllerRef.current.preparePlaybackTicket(videoId, force)
+                      : Promise.resolve(null)
                   }
                 />
               </div>

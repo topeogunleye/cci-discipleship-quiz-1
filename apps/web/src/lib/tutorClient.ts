@@ -17,6 +17,7 @@ import {
   type StudyEvent,
   type StudyState,
 } from "./studyCore";
+import { apiUrl } from "./apiBase";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -672,7 +673,7 @@ export async function askStudyTutor(opts: AskTutorOptions): Promise<TutorRespons
   }
 
   const fetcher = opts.fetcher ?? fetch;
-  const endpoint = opts.endpoint ?? "/api/tutor";
+  const endpoint = opts.endpoint ?? apiUrl("/api/tutor");
 
   try {
     const res = await fetcher(endpoint, {
