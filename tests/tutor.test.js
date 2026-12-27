@@ -374,3 +374,41 @@ test('Supabase keyword-only ts_rank_cd scores ground valid queries while rejecti
   });
   assert.equal(outOfScope.grounded, false);
 });
+
+test('Upstream Gemini failure (e.g. 404/429) falls back cleanly to grounded synthesis without error event', async () => {
+  const endpoint = await import(pathToFileURL(path.join(REPO, 'functions/api/tutor.js')).href);
+  let calledUrl = '';
+  const failingFetcher = async (url) => {
+    calledUrl = String(url);
+    return new Response(JSON.stringify({ error: { code: 404, message: 'Model not found' } }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const req = new Request('https://study.example.org/api/tutor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: 'How does the lesson use the criminal on the cross to explain justification?',
+    }),
+  });
+
+  const res = await endpoint.onRequestPost({
+    request: req,
+    env: { GEMINI_API_KEY: 'test-gemini-key' },
+    localRetriever: retriever,
+    fetcher: failingFetcher,
+  });
+
+  assert.equal(res.status, 200);
+  assert.match(calledUrl, /models\/gemini-flash-latest:streamGenerateContent\?alt=sse$/);
+
+  const events = await parseSseResponse(res);
+  assert.equal(events.some((e) => e.event === 'error'), false, 'should not emit SSE error on fallback');
+  const done = events.find((e) => e.event === 'done');
+  assert.ok(done);
+  assert.equal(done.data.grounded, true);
+  assert.ok(done.data.answer.length > 40);
+  assert.equal(done.data.invalidCitationsStripped.length, 0);
+});

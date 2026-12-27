@@ -1122,7 +1122,7 @@ async function* streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher = fe
 }
 
 async function* streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher = fetch }) {
-  const model = env.TUTOR_LLM_MODEL || 'gemini-2.5-flash';
+  const model = env.TUTOR_LLM_MODEL || 'gemini-flash-latest';
   const url = (
     env.TUTOR_LLM_URL ||
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`
@@ -1269,9 +1269,25 @@ function createTutorSseStream({
                 ? streamGeminiTokens({ systemPrompt, userPrompt, env, fetcher })
                 : streamOpenAiTokens({ systemPrompt, userPrompt, env, fetcher });
 
-          for await (const delta of tokenIter) {
-            rawAnswer += delta;
-            emit('token', { delta });
+          try {
+            for await (const delta of tokenIter) {
+              rawAnswer += delta;
+              emit('token', { delta });
+            }
+          } catch (_llmError) {
+            if (!rawAnswer.trim()) {
+              const fallbackText = synthesizeGroundedAnswer({
+                query,
+                chunks: retrieval.chunks,
+                cachedPassages: mergedPassages,
+                grounded: retrieval.grounded,
+                closestLessons: retrieval.closestLessons,
+              });
+              for await (const delta of streamTextChunks(fallbackText)) {
+                rawAnswer += delta;
+                emit('token', { delta });
+              }
+            }
           }
         } else {
           const groundedText = synthesizeGroundedAnswer({
