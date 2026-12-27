@@ -75,6 +75,7 @@ export const EpisodeMeta = z.object({
     series: z.string().optional(),
     speaker: z.string().optional(),
     playlistId: z.string().optional(),
+    parts: z.record(z.string(), z.string()).optional(),
 });
 export const Episode = z.object({
     videoId: z.string(),

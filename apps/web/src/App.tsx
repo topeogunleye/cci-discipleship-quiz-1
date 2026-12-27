@@ -591,6 +591,11 @@ export default function App() {
                     onRecordEvents={handleRecordEvents}
                     onOpenBibleRef={(ref) => setBibleRef(ref)}
                     onAskTutor={handleAskTutor}
+                    onJumpToTimestamp={handleJumpToTimestamp}
+                    decks={decks}
+                    lessonVideos={lessonVideos}
+                    curricula={curricula}
+                    transcriptIndex={transcriptIndex}
                     onClose={exitQuiz}
                   />
                 ) : (
@@ -632,6 +637,12 @@ export default function App() {
                   }}
                   onOpenBibleRef={(ref) => setBibleRef(ref)}
                   onAskTutor={(prompt) => handleAskTutor(prompt)}
+                  pausedQuizDeckId={pausedQuiz?.suggestion.deckId ?? null}
+                  onResumePausedQuiz={
+                    pausedQuiz
+                      ? () => beginPractice(pausedQuiz.suggestion.deckId, pausedQuiz.id)
+                      : undefined
+                  }
                 />
               </div>
             )}

@@ -32,6 +32,8 @@ export interface DeckLessonBrowserProps {
   onHostCohort: (deck: DeckSummary) => void;
   onOpenBibleRef: (reference: string) => void;
   onAskTutor: (prompt: string, deckId?: string) => void;
+  pausedQuizDeckId?: string | null;
+  onResumePausedQuiz?: () => void;
 }
 
 function normalizeKey(s: string): string {
@@ -77,7 +79,7 @@ export default function DeckLessonBrowser(props: DeckLessonBrowserProps) {
 function LessonStudio({
   selectedDeck, studio, lessonVideos, curricula, transcriptIndex, bookmarks,
   accountEmail, videoSessionReady, onUpdateStudio, onToggleBookmark, onStartQuiz,
-  onHostCohort, onOpenBibleRef, onAskTutor,
+  onHostCohort, onOpenBibleRef, onAskTutor, pausedQuizDeckId, onResumePausedQuiz,
 }: DeckLessonBrowserProps & { selectedDeck: DeckSummary; studio: StudioLocation }) {
   const jumpTarget = studio.citation;
   const [showCitation, setShowCitation] = useState(true);
@@ -144,6 +146,20 @@ function LessonStudio({
       if (deckPos < 0) return [];
       const episode = cur.episodes[deckPos] ?? cur.edition;
       if (!episode?.videoId) return [];
+      const partEntries =
+        'meta' in episode && episode.meta?.parts ? Object.entries(episode.meta.parts) : [];
+      if (partEntries.length > 1) {
+        return partEntries.map(([partLabel, partVideoId], idx) => ({
+          key: partVideoId,
+          index: idx + 1,
+          title: `${episode.title} (${partLabel})`,
+          kind: 'youtube' as const,
+          videoId: partVideoId,
+          objectKey: null,
+          youtubeId: partVideoId,
+          transcriptId: null,
+        }));
+      }
       return [{
         key: episode.videoId,
         index: deckPos + 1,
@@ -365,17 +381,27 @@ function LessonStudio({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {pausedQuizDeckId === selectedDeck.id && onResumePausedQuiz ? (
+                <button
+                  type="button"
+                  onClick={onResumePausedQuiz}
+                  className="inline-flex min-h-[40px] items-center rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                >
+                  Resume quiz
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={() => onStartQuiz(selectedDeck)}
-                  className="rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                  className="inline-flex min-h-[40px] items-center rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
                 >
                   Quiz me on this lesson
                 </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowCitation(false)}
-                className="rounded-full border border-edge bg-inset px-3.5 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
+                className="inline-flex min-h-[40px] items-center rounded-full border border-edge bg-inset px-3.5 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
               >
                 Dismiss
               </button>

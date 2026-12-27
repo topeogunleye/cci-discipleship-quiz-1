@@ -54,6 +54,7 @@ export interface CurriculumEpisode {
     series?: string;
     speaker?: string;
     playlistId?: string;
+    parts?: Record<string, string>;
   };
 }
 
