@@ -344,6 +344,7 @@ export default function LiveCohortView({
     if (phase !== 'question' || !question || selectedChoice !== null) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (target?.closest('dialog, [role="dialog"]')) return;
       if (
         target &&
         (target.tagName === 'INPUT' ||

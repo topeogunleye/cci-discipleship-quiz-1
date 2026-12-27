@@ -127,7 +127,7 @@ export default function SyncStatusPill({
         triggerRef.current?.focus();
       }
     };
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+    const dismissOutside = (e: Event) => {
       const target = e.target as Node;
       if (
         containerRef.current &&
@@ -135,16 +135,15 @@ export default function SyncStatusPill({
         (!dialogRef.current || !dialogRef.current.contains(target))
       ) {
         setRequested(false);
-        triggerRef.current?.focus({ preventScroll: true });
       }
     };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('touchstart', onPointerDown);
+    window.addEventListener('pointerdown', dismissOutside);
+    window.addEventListener('focusin', dismissOutside);
     return () => {
       window.removeEventListener('keydown', onKey);
-      window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('touchstart', onPointerDown);
+      window.removeEventListener('pointerdown', dismissOutside);
+      window.removeEventListener('focusin', dismissOutside);
     };
   }, [open]);
 
@@ -200,6 +199,19 @@ export default function SyncStatusPill({
         tabIndex={-1}
         aria-label="Offline Sync Details"
         data-testid="sync-details-dialog"
+        id="sync-details"
+        onKeyDown={event => {
+          // The portal is last in the DOM. Continue in the header's tab order.
+          if (event.key === 'Tab') {
+            const actions = event.currentTarget.querySelectorAll('button:enabled, input:enabled');
+            if (event.target !== actions[event.shiftKey ? 0 : actions.length - 1]) return;
+            if (event.shiftKey) event.preventDefault();
+          } else if (!(event.key === '/' && (event.ctrlKey || event.metaKey))) {
+            return;
+          }
+          setRequested(false);
+          triggerRef.current?.focus({ preventScroll: true });
+        }}
         style={{
           ['--sync-panel-w' as string]: `min(${popoverPos.width}px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)))`,
           ['--sync-panel-top' as string]: `max(${popoverPos.top}px, env(safe-area-inset-top, 0px))`,
@@ -341,12 +353,12 @@ export default function SyncStatusPill({
         ref={triggerRef}
         type="button"
         data-testid="sync-status-pill"
-        disabled={modalOpen}
         data-sync-state={status.state}
         data-pending-count={status.pendingCount}
         onClick={() => setRequested((v) => !v)}
         aria-label={accessibleLabel}
         aria-expanded={open}
+        aria-controls={open ? 'sync-details' : undefined}
         aria-haspopup="dialog"
         aria-live="polite"
         className={`inline-flex h-11 w-[52px] shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold shadow-pill transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:w-auto sm:min-w-[44px] sm:gap-2 sm:px-3 lg:min-w-[116px] ${pillClass}`}

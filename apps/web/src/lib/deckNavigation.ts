@@ -47,12 +47,15 @@ interface LocationState {
   studio?: StudioLocation;
   fromLibrary?: boolean;
   practice?: boolean;
+  quizId?: string;
 }
 
-function readLocation(): LocationState {
+function readLocation(quizId?: string): LocationState {
   const saved = history.state?.discipleLibrary as LocationState | undefined;
-  // A reloaded history entry has no in-memory quiz. Restore its parent instead.
-  if (saved?.practice) return { ...saved, view: 'decks', practice: false, fromLibrary: false };
+  // A completed, exited or replaced quiz no longer owns its history entry.
+  if (saved?.practice && (!quizId || saved.quizId !== quizId)) {
+    return { ...saved, view: 'decks', practice: false, quizId: undefined, fromLibrary: false };
+  }
   if (saved) return saved;
   const params = new URLSearchParams(location.search);
   const deckId = params.get('deck');
@@ -84,8 +87,8 @@ function writeLocation(state: LocationState, push = false) {
 }
 
 // Store only navigation in browser history. Progress stays in the study event log.
-export function useDeckNavigation(onRestore: () => void) {
-  const [current, setCurrent] = useState(readLocation);
+export function useDeckNavigation(onRestore: () => void, quizId?: string) {
+  const [current, setCurrent] = useState(() => readLocation(quizId));
   const { studio } = current;
 
   useEffect(() => {
@@ -93,7 +96,7 @@ export function useDeckNavigation(onRestore: () => void) {
     history.scrollRestoration = 'manual';
     const restore = () => {
       onRestore();
-      const next = readLocation();
+      const next = readLocation(quizId);
       // The learner may have picked another lesson after pushing the studio entry.
       if (studio && !next.studio && next.library.lastDeck === studio.deckId) {
         next.library = { ...next.library, lastLesson: studio.lessonId };
@@ -106,7 +109,7 @@ export function useDeckNavigation(onRestore: () => void) {
       history.scrollRestoration = previous;
       window.removeEventListener('popstate', restore);
     };
-  }, [onRestore, studio]);
+  }, [onRestore, studio, quizId]);
 
   function navigate(next: LocationState, push = false) {
     writeLocation(next, push);
@@ -127,7 +130,7 @@ export function useDeckNavigation(onRestore: () => void) {
   }
 
   function setActiveView(view: PrimaryView) {
-    if (view === current.view && !current.practice) return;
+    if (view === current.view && !current.quizId) return;
     if (current.practice && view === 'decks') {
       history.back();
       return;
@@ -136,6 +139,7 @@ export function useDeckNavigation(onRestore: () => void) {
     const next = {
       ...rememberLibrary(),
       view,
+      quizId: undefined,
       practice: false,
       fromLibrary: current.fromLibrary && !current.practice,
     };
@@ -148,7 +152,7 @@ export function useDeckNavigation(onRestore: () => void) {
     const push = current.view !== 'decks' || !current.studio;
     if (push) writeLocation(origin);
     navigate({
-      ...origin, view: 'decks', studio, practice: false,
+      ...origin, view: 'decks', studio, practice: false, quizId: undefined,
       fromLibrary: push ? current.view === 'decks' : current.fromLibrary,
     }, push);
   }
@@ -158,15 +162,11 @@ export function useDeckNavigation(onRestore: () => void) {
     else navigate({ view: 'decks', library: current.library });
   }
 
-  function beginPractice(deckId: string) {
-    if (current.view === 'today') return;
-    if (current.view !== 'decks') {
-      setActiveView('today');
-      return;
-    }
+  function beginPractice(deckId: string, quizId: string) {
     const origin = rememberLibrary(deckId);
-    writeLocation(origin);
-    navigate({ ...origin, view: 'today', practice: true }, true);
+    const push = current.view === 'decks';
+    if (push) writeLocation(origin);
+    navigate({ ...origin, view: 'today', practice: push || current.practice, quizId }, push);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
