@@ -414,3 +414,49 @@ test('Upstream Gemini failure (e.g. 404/429) falls back cleanly to grounded synt
   assert.ok(done.data.answer.length > 40);
   assert.equal(done.data.invalidCitationsStripped.length, 0);
 });
+
+test('Gemini Flash requests disable thinking latency and strip thought parts from streamed output', async () => {
+  const endpoint = await import(pathToFileURL(path.join(REPO, 'functions/api/tutor.js')).href);
+  const retrieved = retriever.retrieve('How does the lesson use the criminal on the cross to explain justification?');
+  const first = retrieved.chunks[0];
+  const validCite = tutor.formatLessonCitation(first.lesson_number, first.timestamp_start);
+
+  let sentBody = null;
+  const geminiFetcher = async (_url, init) => {
+    sentBody = JSON.parse(init.body);
+    const sseBody = [
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Internal chain of thought', thought: true }] } }] })}\n\n`,
+      `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: `Justification is a legal declaration ${validCite}.` }] } }] })}\n\n`,
+    ].join('');
+    return new Response(sseBody, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  };
+
+  const req = new Request('https://study.example.org/api/tutor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: 'How does the lesson use the criminal on the cross to explain justification?',
+    }),
+  });
+
+  const res = await endpoint.onRequestPost({
+    request: req,
+    env: { GEMINI_API_KEY: 'test-gemini-key' },
+    localRetriever: retriever,
+    fetcher: geminiFetcher,
+  });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(sentBody.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+
+  const events = await parseSseResponse(res);
+  const done = events.find((e) => e.event === 'done');
+  assert.ok(done);
+  assert.equal(done.data.synthesisMode, 'llm-stream');
+  assert.equal(done.data.fallbackReason, null);
+  assert.doesNotMatch(done.data.answer, /Internal chain of thought/);
+  assert.match(done.data.answer, /legal declaration/);
+});
