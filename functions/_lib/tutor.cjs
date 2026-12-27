@@ -1097,6 +1097,28 @@ async function computeQueryEmbedding(query, env, fetcher = fetch) {
   return null;
 }
 
+function buildPgWebsearchQuery(query) {
+  const raw = String(query || '').trim();
+  if (!raw) return '';
+  const parts = [];
+  const seen = new Set();
+  for (const ref of extractScriptureRefsFromText(raw)) {
+    const norm = normalizeScriptureRef(ref);
+    const key = norm.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      parts.push(`"${norm}"`);
+    }
+  }
+  for (const tok of tokenize(raw, { dropStopwords: true })) {
+    if (seen.has(tok)) continue;
+    seen.add(tok);
+    parts.push(tok);
+    if (parts.length >= 12) break;
+  }
+  return parts.length > 0 ? parts.join(' OR ') : raw;
+}
+
 async function retrieveHybridFromSupabase({ query, deckId = null, topK = 8, env, fetcher = fetch }) {
   const supabaseUrl = String(env.SUPABASE_URL || '').trim().replace(/\/$/, '');
   const apiKey = String(
@@ -1115,7 +1137,7 @@ async function retrieveHybridFromSupabase({ query, deckId = null, topK = 8, env,
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      query_text: query,
+      query_text: buildPgWebsearchQuery(query),
       query_embedding: embedding ? `[${embedding.join(',')}]` : null,
       match_count: Math.max(1, Math.min(Number(topK) || 8, 24)),
       filter_deck_id: deckId || null,

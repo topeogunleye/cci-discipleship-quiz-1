@@ -622,3 +622,26 @@ test('Unrelated client-cached Bible passages are filtered out and curly quotes a
   assert.doesNotMatch(done.data.answer, /Cached Scripture Passage/i);
   assert.doesNotMatch(done.data.answer, /"“/);
 });
+
+test('Supabase retrieval sends OR-ranked websearch terms while preserving scripture references', async () => {
+  let sentBody = null;
+  const fakeFetcher = async (url, init) => {
+    if (String(url).includes('/rpc/match_content_chunks')) {
+      sentBody = JSON.parse(init.body);
+      return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  await tutor.retrieveHybridFromSupabase({
+    query: 'What does Isaiah 32:17 teach about assurance of salvation?',
+    env: { SUPABASE_URL: 'https://fake.supabase.co', SUPABASE_ANON_KEY: 'anon' },
+    fetcher: fakeFetcher,
+  });
+
+  assert.ok(sentBody);
+  assert.match(sentBody.query_text, /"Isaiah 32:17"/);
+  assert.match(sentBody.query_text, /\bOR\b/);
+  assert.match(sentBody.query_text, /\bassurance\b/);
+  assert.doesNotMatch(sentBody.query_text, /\bteach\b/);
+});

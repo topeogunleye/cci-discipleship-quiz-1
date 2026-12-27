@@ -408,25 +408,23 @@ function renderInlineMarkdown(text: string) {
     >
       <aside className="animate-sheet-in flex h-full w-full max-w-lg flex-col border-l border-hairline bg-card shadow-paper-lg">
         {/* Serene Margin Sheet Header */}
-        <header className="relative border-b border-hairline px-6 pb-4 pt-5">
+        <header className="relative border-b border-hairline px-4 pb-3 pt-3.5 sm:px-6 sm:pb-4 sm:pt-5">
           <span
-            className="pointer-events-none absolute inset-y-4 left-0 w-1 rounded-r-full bg-brand"
+            className="pointer-events-none absolute inset-y-3 left-0 w-1 rounded-r-full bg-brand sm:inset-y-4"
             aria-hidden="true"
           />
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-crimson-text">
+          <div className="flex items-start justify-between gap-2.5 sm:gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="hidden text-[10px] font-semibold uppercase tracking-[0.2em] text-crimson-text sm:block">
                 Margin Notes · Citation-Locked
               </p>
-              <h2 className="mt-0.5 font-serif text-2xl font-medium tracking-tight text-ink">
-                Study Companion
-              </h2>
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <h2 className="font-serif text-xl font-medium tracking-tight text-ink sm:mt-0.5 sm:text-2xl">
+                  Study Companion
+                </h2>
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-medium ${
-                    effectiveOnline
-                      ? 'border-olive/30 bg-olive-soft text-olive-text'
-                      : 'border-brass/35 bg-brass-soft text-brass-text'
+                  className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                    effectiveOnline ? 'text-olive-text' : 'text-brass-text'
                   }`}
                 >
                   <span
@@ -436,6 +434,8 @@ function renderInlineMarkdown(text: string) {
                     ? 'Online · Lesson & Scripture search'
                     : 'Offline · Searching saved lessons'}
                 </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px]">
                 <div
                   role="group"
                   aria-label="Study Companion mode"
@@ -476,25 +476,25 @@ function renderInlineMarkdown(text: string) {
                     Instant Offline
                   </button>
                 </div>
+                <details
+                  data-testid="tutor-technical-details"
+                  className="text-[11px] text-ink-muted"
+                >
+                  <summary className="inline-flex min-h-[28px] cursor-pointer select-none items-center font-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                    Search diagnostics
+                  </summary>
+                  <p className="mt-1 font-mono text-[11px] text-ink-secondary">
+                    Engine: {effectiveOnline ? 'Hybrid Vector + BM25' : 'Local Rust/WASM BM25'} ·{' '}
+                    {offlineDocs.length} local excerpts indexed
+                  </p>
+                </details>
               </div>
-              <details
-                data-testid="tutor-technical-details"
-                className="mt-2 text-[11px] text-ink-muted"
-              >
-                <summary className="inline-flex min-h-[28px] cursor-pointer select-none items-center font-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-                  Search diagnostics
-                </summary>
-                <p className="mt-1 font-mono text-[11px] text-ink-secondary">
-                  Engine: {effectiveOnline ? 'Hybrid Vector + BM25' : 'Local Rust/WASM BM25'} ·{' '}
-                  {offlineDocs.length} local excerpts indexed
-                </p>
-              </details>
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Study Tutor"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:h-11 sm:w-11"
             >
               ✕
             </button>
@@ -503,7 +503,7 @@ function renderInlineMarkdown(text: string) {
 
         {/* Optional deck scope toggle */}
         {activeDeckId && (
-          <div className="flex items-center justify-between border-b border-hairline bg-inset/80 px-6 py-2.5 text-xs">
+          <div className="flex items-center justify-between border-b border-hairline bg-inset/80 px-4 py-2 text-xs sm:px-6 sm:py-2.5">
             <span className="truncate text-ink-secondary">
               Scope:{' '}
               <strong className="font-medium text-ink">
@@ -702,7 +702,7 @@ function renderInlineMarkdown(text: string) {
         {/* Serene Composer Bar */}
         <form
           onSubmit={handleFormSubmit}
-          className="border-t border-hairline bg-inset/70 px-5 py-4"
+          className="border-t border-hairline bg-inset/70 px-4 py-3 sm:px-5 sm:py-4"
         >
           <div className="flex items-center gap-2">
             <input
