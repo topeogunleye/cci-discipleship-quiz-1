@@ -178,6 +178,8 @@ function extractRefLessonName(ref) {
     const beforeDash = ref.split(/[—–-]\s*\d/)[0]?.trim();
     if (!beforeDash || beforeDash.length < 2)
         return null;
+    if (/^(?:Source:\s*)?<?https?:\/\//i.test(beforeDash))
+        return null;
     return beforeDash.replace(/[—–-]\s*$/, '').trim();
 }
 /**
