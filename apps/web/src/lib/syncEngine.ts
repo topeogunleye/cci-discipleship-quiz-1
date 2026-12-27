@@ -38,12 +38,16 @@ export interface SyncStatusSnapshot {
   supabaseConfigured: boolean;
   videoSessionReady: boolean;
   lastError: string | null;
+  hasSyncedBefore: boolean;
+  canSync: boolean;
 }
 
 export interface SyncCheckpoint {
   version: number;
   lastSyncedAt: number | null;
   syncedEventIds: string[];
+  accountEmail?: string | null;
+  accountId?: string | null;
 }
 
 export interface SyncTransportResult {
@@ -67,6 +71,31 @@ export interface SyncTransport {
 
 const META_DEVICE_ID = 'sync_device_id';
 const META_CHECKPOINT = 'sync_checkpoint';
+const META_ACCOUNT_CHECKPOINT_PREFIX = 'sync_checkpoint_account:';
+
+function emptyCheckpoint(
+  accountEmail: string | null = null,
+  accountId: string | null = null,
+): SyncCheckpoint {
+  return {
+    version: 0,
+    lastSyncedAt: null,
+    syncedEventIds: [],
+    accountEmail,
+    accountId,
+  };
+}
+
+function accountCheckpointKey(accountId: string): string {
+  return `${META_ACCOUNT_CHECKPOINT_PREFIX}${accountId}`;
+}
+
+function deriveAccountId(session: Session | null): string | null {
+  if (!session?.user) return null;
+  const raw = session.user.id || session.user.email || '';
+  const trimmed = raw.trim().toLowerCase();
+  return trimmed || null;
+}
 
 function generateDeviceId(): string {
   const bytes = new Uint8Array(8);
@@ -258,7 +287,7 @@ export class DefaultSyncTransport implements SyncTransport {
 
 export class OfflineSyncController {
   private deviceId = 'web-local';
-  private checkpoint: SyncCheckpoint = { version: 0, lastSyncedAt: null, syncedEventIds: [] };
+  private checkpoint: SyncCheckpoint = emptyCheckpoint();
   private eventLog: StudyEvent[] = [];
   private isOnline: boolean;
   private syncing = false;
@@ -266,6 +295,9 @@ export class OfflineSyncController {
   private lastError: string | null = null;
   private supabaseClient: SupabaseClient | null = null;
   private accountEmail: string | null = null;
+  private accountId: string | null = null;
+  private sessionEpoch = 0;
+  private authChecked = false;
   private supabaseConfigured = false;
   private videoSessionReady = false;
   private transport: SyncTransport;
@@ -287,9 +319,13 @@ export class OfflineSyncController {
       this.onlineHandler = () => {
         this.isOnline = true;
         this.lastError = null;
-        this.localOnly = false;
+        if (!this.supabaseConfigured) {
+          this.localOnly = false;
+        }
         this.emit();
-        void this.syncNow();
+        if (this.canSyncNow()) {
+          void this.syncNow();
+        }
       };
       this.offlineHandler = () => {
         this.isOnline = false;
@@ -298,6 +334,31 @@ export class OfflineSyncController {
       window.addEventListener('online', this.onlineHandler);
       window.addEventListener('offline', this.offlineHandler);
     }
+  }
+
+  private canSyncNow(): boolean {
+    if (!this.authChecked) return false;
+    if (this.supabaseConfigured) {
+      return Boolean(this.accountEmail && this.accountId);
+    }
+    return !this.localOnly;
+  }
+
+  private hasVerifiedSyncEvidence(): boolean {
+    const ts = this.checkpoint.lastSyncedAt;
+    if (ts === null || !Number.isFinite(ts)) return false;
+    if (this.supabaseConfigured) {
+      if (!this.accountEmail || !this.accountId) return false;
+      const matchesEmail =
+        (this.checkpoint.accountEmail ?? '').toLowerCase() === this.accountEmail.toLowerCase();
+      const matchesId =
+        this.checkpoint.accountId !== undefined && this.checkpoint.accountId !== null
+          ? this.checkpoint.accountId === this.accountId
+          : matchesEmail;
+      return matchesEmail && matchesId;
+    }
+    // Non-Supabase custom HTTP sync transport (e.g. local/edge /api/sync)
+    return !this.checkpoint.accountEmail && !this.checkpoint.accountId;
   }
 
   getDeviceId(): string {
@@ -314,33 +375,48 @@ export class OfflineSyncController {
   }
 
   getStatus(): SyncStatusSnapshot {
+    const canSync = this.canSyncNow();
+    const hasSyncedBefore = this.hasVerifiedSyncEvidence();
     const pendingCount = this.getPendingEvents().length;
+    const isGuestWithCloudAuth = this.supabaseConfigured && !this.accountEmail;
+
     let state: SyncStateKind;
     if (!this.isOnline) {
       state = 'offline';
+    } else if (isGuestWithCloudAuth) {
+      state = 'local-only';
     } else if (this.syncing) {
       state = 'syncing';
     } else if (this.lastError) {
       state = 'error';
-    } else if (this.localOnly && !this.accountEmail) {
+    } else if (!canSync) {
       state = 'local-only';
     } else if (pendingCount > 0) {
       state = 'pending';
-    } else {
+    } else if (hasSyncedBefore) {
       state = 'synced';
+    } else if (this.accountEmail) {
+      // Signed in, online, 0 pending, but no verified sync has completed yet for this account.
+      state = 'pending';
+    } else {
+      // Unauthenticated local session with no prior sync evidence.
+      state = 'local-only';
     }
+
     return {
       state,
       isOnline: this.isOnline,
       pendingCount,
       totalEvents: this.eventLog.length,
-      lastSyncedAt: this.checkpoint.lastSyncedAt,
-      serverVersion: this.checkpoint.version,
+      lastSyncedAt: hasSyncedBefore ? this.checkpoint.lastSyncedAt : null,
+      serverVersion: hasSyncedBefore ? this.checkpoint.version : 0,
       deviceId: this.deviceId,
       accountEmail: this.accountEmail,
       supabaseConfigured: this.supabaseConfigured,
       videoSessionReady: this.videoSessionReady,
-      lastError: this.lastError,
+      lastError: isGuestWithCloudAuth ? null : this.lastError,
+      hasSyncedBefore,
+      canSync,
     };
   }
 
@@ -374,7 +450,12 @@ export class OfflineSyncController {
       }
 
       const savedCp = await loadMeta<SyncCheckpoint>(META_CHECKPOINT).catch(() => null);
-      if (savedCp && Array.isArray(savedCp.syncedEventIds)) {
+      if (
+        savedCp &&
+        Array.isArray(savedCp.syncedEventIds) &&
+        !savedCp.accountEmail &&
+        !savedCp.accountId
+      ) {
         this.checkpoint = savedCp;
       }
 
@@ -384,13 +465,16 @@ export class OfflineSyncController {
       this.deviceId = generateDeviceId();
     }
 
-    if (opts.initSupabase !== false) {
-      void this.initSupabaseAuth();
-    }
-
     this.emit();
 
-    if (this.isOnline && this.getPendingEvents().length > 0) {
+    if (opts.initSupabase !== false) {
+      await this.initSupabaseAuth();
+    } else {
+      this.authChecked = true;
+      this.emit();
+    }
+
+    if (this.isOnline && this.canSyncNow() && this.getPendingEvents().length > 0) {
       void this.syncNow();
     }
 
@@ -398,7 +482,11 @@ export class OfflineSyncController {
   }
 
   private async initSupabaseAuth(): Promise<void> {
-    if (!this.isOnline || typeof fetch === 'undefined') return;
+    if (!this.isOnline || typeof fetch === 'undefined') {
+      this.authChecked = true;
+      this.emit();
+      return;
+    }
     try {
       const res = await fetch('/api/auth/config', { cache: 'no-store' });
       if (!res.ok) return;
@@ -413,13 +501,18 @@ export class OfflineSyncController {
         auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
       });
       const { data } = await this.supabaseClient.auth.getSession();
-      this.applySession(data.session ?? null);
+      this.authChecked = true;
+      await this.applySession(data.session ?? null);
       this.supabaseClient.auth.onAuthStateChange((_ev, session) => {
-        this.applySession(session ?? null);
+        void this.applySession(session ?? null);
       });
-      this.emit();
     } catch {
       // Auth endpoint unavailable or offline — remain offline-first.
+    } finally {
+      if (!this.authChecked) {
+        this.authChecked = true;
+        this.emit();
+      }
     }
   }
 
@@ -442,22 +535,63 @@ export class OfflineSyncController {
     }
   }
 
-  private applySession(session: Session | null): void {
-    this.accountEmail = session?.user?.email ?? null;
+  private async applySession(session: Session | null): Promise<void> {
+    const nextEmail = session?.user?.email ?? null;
+    const nextAccountId = deriveAccountId(session);
+    const accountChanged =
+      nextEmail !== this.accountEmail || nextAccountId !== this.accountId;
+
+    if (accountChanged) {
+      this.sessionEpoch += 1;
+      if (this.debounceTimer) {
+        clearTimeout(this.debounceTimer);
+        this.debounceTimer = null;
+      }
+      this.syncing = false;
+      this.lastError = null;
+      this.accountEmail = nextEmail;
+      this.accountId = nextAccountId;
+      this.checkpoint = emptyCheckpoint(nextEmail, nextAccountId);
+    } else if (!session && this.supabaseConfigured) {
+      // Ensure guest never inherits any non-account checkpoint when cloud auth is enabled.
+      this.checkpoint = emptyCheckpoint(null, null);
+    }
+
     if (!session) {
       this.videoSessionReady = false;
     }
     if (this.transport instanceof DefaultSyncTransport) {
       this.transport.setSupabase(this.supabaseClient, session);
     }
-    if (session) {
+
+    const epoch = this.sessionEpoch;
+    if (session && nextAccountId && nextEmail) {
       this.localOnly = false;
+      if (typeof indexedDB !== 'undefined') {
+        const saved = await loadMeta<SyncCheckpoint>(
+          accountCheckpointKey(nextAccountId),
+        ).catch(() => null);
+        if (epoch !== this.sessionEpoch) return;
+        if (
+          saved &&
+          Array.isArray(saved.syncedEventIds) &&
+          (saved.accountEmail ?? '').toLowerCase() === nextEmail.toLowerCase() &&
+          (!saved.accountId || saved.accountId === nextAccountId)
+        ) {
+          this.checkpoint = {
+            ...saved,
+            accountEmail: nextEmail,
+            accountId: nextAccountId,
+          };
+        }
+      }
       this.emit();
       if (this.isOnline) {
         void this.syncVideoSessionCookie(session);
         void this.syncNow();
       }
     } else {
+      this.localOnly = this.supabaseConfigured;
       this.emit();
       if (this.isOnline) {
         void this.syncVideoSessionCookie(null);
@@ -469,14 +603,79 @@ export class OfflineSyncController {
     if (!this.supabaseClient) return { error: 'Cloud account service is not configured.' };
     const { data, error } = await this.supabaseClient.auth.signInWithPassword({ email, password });
     if (error) return { error: error.message };
-    this.applySession(data.session ?? null);
+    await this.applySession(data.session ?? null);
     return {};
   }
 
   async signOut(): Promise<void> {
     if (!this.supabaseClient) return;
     await this.supabaseClient.auth.signOut({ scope: 'local' });
-    this.applySession(null);
+    await this.applySession(null);
+  }
+
+  /**
+   * Apply a test/authenticated account session directly (preserves per-account checkpoint isolation).
+   */
+  async setAccountSession(
+    session: { email: string; id?: string } | null,
+    opts: { supabaseConfigured?: boolean; autoSync?: boolean } = {},
+  ): Promise<void> {
+    this.authChecked = true;
+    if (opts.supabaseConfigured !== undefined) {
+      this.supabaseConfigured = opts.supabaseConfigured;
+    }
+    const fakeSession = session
+      ? ({
+          user: {
+            id: session.id ?? session.email.toLowerCase(),
+            email: session.email,
+          },
+        } as unknown as Session)
+      : null;
+
+    const nextEmail = fakeSession?.user?.email ?? null;
+    const nextAccountId = deriveAccountId(fakeSession);
+    this.sessionEpoch += 1;
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    this.syncing = false;
+    this.lastError = null;
+    this.accountEmail = nextEmail;
+    this.accountId = nextAccountId;
+    this.checkpoint = emptyCheckpoint(nextEmail, nextAccountId);
+
+    const epoch = this.sessionEpoch;
+    if (nextAccountId && nextEmail) {
+      this.localOnly = false;
+      if (typeof indexedDB !== 'undefined') {
+        const saved = await loadMeta<SyncCheckpoint>(
+          accountCheckpointKey(nextAccountId),
+        ).catch(() => null);
+        if (epoch !== this.sessionEpoch) return;
+        if (
+          saved &&
+          Array.isArray(saved.syncedEventIds) &&
+          (saved.accountEmail ?? '').toLowerCase() === nextEmail.toLowerCase() &&
+          (!saved.accountId || saved.accountId === nextAccountId)
+        ) {
+          this.checkpoint = {
+            ...saved,
+            accountEmail: nextEmail,
+            accountId: nextAccountId,
+          };
+        }
+      }
+      this.emit();
+      if (opts.autoSync !== false && this.isOnline) {
+        await this.syncNow();
+      }
+    } else {
+      this.videoSessionReady = false;
+      this.localOnly = this.supabaseConfigured;
+      this.emit();
+    }
   }
 
   /**
@@ -493,7 +692,7 @@ export class OfflineSyncController {
     this.lastError = null;
     this.emit();
 
-    if (this.isOnline) {
+    if (this.isOnline && this.canSyncNow()) {
       this.scheduleDebouncedSync();
     }
     return this.eventLog;
@@ -510,7 +709,7 @@ export class OfflineSyncController {
     }
     this.lastError = null;
     this.emit();
-    if (this.isOnline && this.getPendingEvents().length > 0) {
+    if (this.isOnline && this.canSyncNow() && this.getPendingEvents().length > 0) {
       this.scheduleDebouncedSync();
     }
     return this.eventLog;
@@ -530,10 +729,12 @@ export class OfflineSyncController {
     this.isOnline = online;
     if (online) {
       this.lastError = null;
-      this.localOnly = false;
+      if (!this.supabaseConfigured) {
+        this.localOnly = false;
+      }
     }
     this.emit();
-    if (online && (wasOffline || this.getPendingEvents().length > 0)) {
+    if (online && this.canSyncNow() && (wasOffline || this.getPendingEvents().length > 0)) {
       void this.syncNow();
     }
   }
@@ -543,9 +744,13 @@ export class OfflineSyncController {
    * via `study-core` WASM `mergeLogs()`, with up to 3 CAS conflict retries.
    */
   async syncNow(): Promise<{ synced: boolean; mergedCount: number; pushedCount: number }> {
-    if (!this.isOnline || this.syncing) {
+    if (!this.isOnline || this.syncing || !this.canSyncNow()) {
       return { synced: false, mergedCount: 0, pushedCount: 0 };
     }
+
+    const epoch = this.sessionEpoch;
+    const syncAccountEmail = this.accountEmail;
+    const syncAccountId = this.accountId;
 
     this.syncing = true;
     this.lastError = null;
@@ -565,6 +770,11 @@ export class OfflineSyncController {
           buildV2Envelope: (merged) => buildSupabaseProgressEnvelope(merged, this.deviceId),
         });
 
+        // Account signed out or switched while request was in flight — do not apply stale status.
+        if (epoch !== this.sessionEpoch) {
+          return { synced: false, mergedCount: 0, pushedCount: 0 };
+        }
+
         if (res.unconfigured) {
           this.localOnly = true;
           this.syncing = false;
@@ -583,6 +793,10 @@ export class OfflineSyncController {
           }
         }
 
+        if (epoch !== this.sessionEpoch) {
+          return { synced: false, mergedCount: 0, pushedCount: 0 };
+        }
+
         if (res.ok) {
           pushedCount = deltaEvents.length;
           this.localOnly = false;
@@ -590,9 +804,14 @@ export class OfflineSyncController {
             version: res.version,
             lastSyncedAt: Date.now(),
             syncedEventIds: this.eventLog.map((e) => e.id),
+            accountEmail: syncAccountEmail,
+            accountId: syncAccountId,
           };
           if (typeof indexedDB !== 'undefined') {
-            await saveMeta(META_CHECKPOINT, this.checkpoint).catch(() => {});
+            const storageKey = syncAccountId
+              ? accountCheckpointKey(syncAccountId)
+              : META_CHECKPOINT;
+            await saveMeta(storageKey, this.checkpoint).catch(() => {});
           }
           this.syncing = false;
           this.emit();
@@ -610,11 +829,16 @@ export class OfflineSyncController {
         return { synced: false, mergedCount, pushedCount: 0 };
       }
     } catch (err) {
+      if (epoch !== this.sessionEpoch) {
+        return { synced: false, mergedCount: 0, pushedCount: 0 };
+      }
       this.lastError = err instanceof Error ? err.message : 'Sync failed';
     }
 
-    this.syncing = false;
-    this.emit();
+    if (epoch === this.sessionEpoch) {
+      this.syncing = false;
+      this.emit();
+    }
     return { synced: false, mergedCount, pushedCount };
   }
 

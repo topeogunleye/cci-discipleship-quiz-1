@@ -355,10 +355,22 @@ function renderInlineMarkdown(text: string) {
                     className={`h-1.5 w-1.5 rounded-full ${isOnline ? 'bg-olive' : 'bg-brass'}`}
                   />
                   {isOnline
-                    ? 'Online · Hybrid Vector + BM25'
-                    : 'Offline · Local Rust/WASM BM25'}
+                    ? 'Online · Lesson & Scripture search'
+                    : 'Offline · Searching saved lessons'}
                 </span>
               </div>
+              <details
+                data-testid="tutor-technical-details"
+                className="mt-2 text-[11px] text-ink-muted"
+              >
+                <summary className="cursor-pointer select-none font-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+                  Search diagnostics
+                </summary>
+                <p className="mt-1 font-mono text-[11px] text-ink-secondary">
+                  Engine: {isOnline ? 'Hybrid Vector + BM25' : 'Local Rust/WASM BM25'} ·{' '}
+                  {offlineDocs.length} local excerpts indexed
+                </p>
+              </details>
             </div>
             <button
               type="button"
@@ -446,7 +458,8 @@ function renderInlineMarkdown(text: string) {
                   <span className="rounded-full bg-brass-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brass-text">
                     [Book Ch:V]
                   </span>{' '}
-                  passages. Offline queries seamlessly run on local Rust/WASM BM25.
+                  passages. Works offline too—questions automatically search your saved lessons on
+                  this device.
                 </p>
               </blockquote>
 
@@ -484,8 +497,8 @@ function renderInlineMarkdown(text: string) {
                     <div className="mb-2.5 flex flex-wrap items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
                       <span>
                         {turn.mode === 'offline-wasm-bm25'
-                          ? 'Offline Rust/WASM BM25'
-                          : 'Hybrid Vector + BM25'}
+                          ? 'Offline lesson search'
+                          : 'Online lesson search'}
                       </span>
                       {turn.grounded === false && (
                         <span className="rounded-full bg-brass-soft px-2 py-0.5 text-brass-text">
@@ -544,7 +557,7 @@ function renderInlineMarkdown(text: string) {
                     {!turn.streaming && turn.quizDecks && turn.quizDecks.length > 0 && (
                       <div className="mt-4 border-t border-hairline pt-3">
                         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
-                          Practice with FSRS flashcards
+                          Practice with review cards
                         </p>
                         <div className="mt-2 flex flex-wrap gap-2">
                           {turn.quizDecks.map((deck) => (
@@ -584,7 +597,7 @@ function renderInlineMarkdown(text: string) {
               placeholder={
                 isOnline
                   ? 'Ask about any lesson, doctrine, or scripture…'
-                  : 'Search offline transcripts (Rust/WASM BM25)…'
+                  : 'Search saved lesson transcripts offline…'
               }
               readOnly={isStreaming}
               className="min-w-0 flex-1 rounded-full border border-edge bg-card px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"

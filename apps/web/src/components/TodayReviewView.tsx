@@ -6,6 +6,14 @@ import {
   type CardSummary,
   type StudyEvent,
 } from '../lib/studyCore';
+import { computeTodayStudyMetrics } from '../lib/studyMetrics';
+
+const GRADE_LABELS: Record<number, string> = {
+  1: 'Again',
+  2: 'Hard',
+  3: 'Good',
+  4: 'Easy',
+};
 
 export interface TodayReviewViewProps {
   decks: DeckSummary[];
@@ -120,81 +128,17 @@ export default function TodayReviewView({
     return summarizeLog(eventLog, todayIso);
   }, [wasmReady, eventLog, todayIso]);
 
-  const metrics = useMemo(() => {
-    const entries = Object.entries(summary.cards);
-    let overdueOrDueCount = 0;
-    let scheduledFutureCount = 0;
-    let reviewedTodayCount = 0;
-    let totalRetrievability = 0;
-    let retrievabilitySamples = 0;
-    const todayStartMs = new Date(`${todayIso}T00:00:00Z`).getTime();
-
-    const recentReschedules: Array<{
-      cardId: string;
-      dueAtMs: number;
-      stability: number;
-      difficulty: number;
-      lastReviewMs: number;
-      lastGrade: number;
-    }> = [];
-
-    for (const [cardId, card] of entries) {
-      if (card.last_review_ms && card.last_review_ms >= todayStartMs) {
-        reviewedTodayCount += 1;
-      }
-      if (card.due_at_ms !== null && card.due_at_ms !== undefined) {
-        if (card.due_at_ms <= nowMs) {
-          overdueOrDueCount += 1;
-        } else {
-          scheduledFutureCount += 1;
-        }
-      }
-      if (card.stability && card.last_review_ms && wasmReady) {
-        totalRetrievability += retrievability(
-          card.stability,
-          Math.max(0, nowMs - card.last_review_ms),
-        );
-        retrievabilitySamples += 1;
-      }
-      if (
-        card.due_at_ms &&
-        card.stability &&
-        card.difficulty &&
-        card.last_review_ms &&
-        card.last_grade
-      ) {
-        recentReschedules.push({
-          cardId,
-          dueAtMs: card.due_at_ms,
-          stability: card.stability,
-          difficulty: card.difficulty,
-          lastReviewMs: card.last_review_ms,
-          lastGrade: card.last_grade,
-        });
-      }
-    }
-
-    recentReschedules.sort((a, b) => b.lastReviewMs - a.lastReviewMs);
-
-    // Daily adaptive target: all currently due FSRS cards + up to 10 fresh cards if none due
-    const dailyNewQuota = Math.max(0, 10 - reviewedTodayCount);
-    const totalDueToday = overdueOrDueCount + dailyNewQuota;
-    const avgRetentionPct =
-      retrievabilitySamples > 0
-        ? Math.round((totalRetrievability / retrievabilitySamples) * 100)
-        : 100;
-    const dailyGoalPct = Math.min(100, Math.round((reviewedTodayCount / 10) * 100));
-
-    return {
-      overdueOrDueCount,
-      scheduledFutureCount,
-      reviewedTodayCount,
-      totalDueToday,
-      avgRetentionPct,
-      dailyGoalPct,
-      recentReschedules: recentReschedules.slice(0, 6),
-    };
-  }, [summary.cards, todayIso, nowMs, wasmReady]);
+  const metrics = useMemo(
+    () =>
+      computeTodayStudyMetrics({
+        cards: summary.cards,
+        todayIso,
+        nowMs,
+        wasmReady,
+        getRetrievability: retrievability,
+      }),
+    [summary.cards, todayIso, nowMs, wasmReady],
+  );
 
   // Count reviewed cards per deck via eventLog lesson_id
   const deckProgressMap = useMemo(() => {
@@ -231,18 +175,29 @@ export default function TodayReviewView({
   // Concentric SVG mastery & daily progress rings
   const outerRadius = 54;
   const outerCirc = 2 * Math.PI * outerRadius;
-  const outerDashOffset = outerCirc * (1 - metrics.avgRetentionPct / 100);
+  const outerFillRatio = metrics.avgRetentionPct !== null ? metrics.avgRetentionPct / 100 : 0;
+  const outerDashOffset = outerCirc * (1 - outerFillRatio);
 
   const innerRadius = 42;
   const innerCirc = 2 * Math.PI * innerRadius;
-  const innerFillRatio = Math.max(0.06, metrics.dailyGoalPct / 100);
+  const innerFillRatio = metrics.dailyGoalPct > 0 ? Math.max(0.06, metrics.dailyGoalPct / 100) : 0;
   const innerDashOffset = innerCirc * (1 - innerFillRatio);
+
+  const retentionCaption =
+    metrics.avgRetentionPct !== null
+      ? `Based on ${metrics.retentionSamples} reviewed ${metrics.retentionSamples === 1 ? 'card' : 'cards'}`
+      : 'Review cards to estimate';
+
+  const ringAriaLabel =
+    metrics.avgRetentionPct !== null
+      ? `Estimated retention ${metrics.avgRetentionPct} percent based on ${metrics.retentionSamples} reviewed ${metrics.retentionSamples === 1 ? 'card' : 'cards'}, daily goal ${metrics.dailyGoalPct} percent`
+      : `Estimated retention not yet available, review cards to estimate, daily goal ${metrics.dailyGoalPct} percent`;
 
   return (
     <div className="space-y-8" data-testid="today-review-view">
       {/* Asymmetric Editorial Broadsheet Bento */}
       <section
-        aria-label="Today's adaptive FSRS summary"
+        aria-label="Today's study review summary"
         className="grid gap-6 lg:grid-cols-12"
       >
         {/* Left Broadsheet Hero + Tactile Layered Index Deck Stack (8 cols) */}
@@ -266,18 +221,18 @@ export default function TodayReviewView({
             {metrics.overdueOrDueCount > 0 ? (
               <>
                 <strong className="font-semibold text-ink">
-                  {metrics.overdueOrDueCount} cards due for FSRS recall
+                  {metrics.overdueOrDueCount} {metrics.overdueOrDueCount === 1 ? 'card' : 'cards'} due for review
                 </strong>{' '}
-                alongside {Math.max(0, 10 - metrics.reviewedTodayCount)} fresh cards. Every
-                rating reschedules locally in Rust/WASM and syncs seamlessly across devices.
+                alongside {Math.max(0, 10 - metrics.reviewedTodayCount)} new cards. Each rating
+                schedules your next review on this device and backs up when you sign in.
               </>
             ) : (
               <>
                 <strong className="font-semibold text-ink">
-                  {metrics.totalDueToday} cards curated
+                  {metrics.totalDueToday} {metrics.totalDueToday === 1 ? 'card' : 'cards'} ready
                 </strong>{' '}
-                for today&apos;s unhurried review. Powered by offline-first Rust/WASM FSRS
-                spaced repetition.
+                for today&apos;s unhurried review. Works offline and adapts to what you remember
+                best.
               </>
             )}
           </p>
@@ -313,7 +268,7 @@ export default function TodayReviewView({
                       {primaryDeck.title}
                     </h2>
                     <p className="mt-1 text-xs text-ink-muted">
-                      Keyboard-ready flashcards with FSRS intervals &amp; inline Scripture lookups
+                      Spaced review cards with keyboard support &amp; inline Scripture lookups
                     </p>
                   </div>
 
@@ -378,7 +333,7 @@ export default function TodayReviewView({
                 className="h-32 w-32 -rotate-90"
                 viewBox="0 0 128 128"
                 role="img"
-                aria-label={`Estimated retention ${metrics.avgRetentionPct} percent, daily goal ${metrics.dailyGoalPct} percent`}
+                aria-label={ringAriaLabel}
               >
                 {/* Outer track (Mastery / Retention) */}
                 <circle
@@ -423,12 +378,21 @@ export default function TodayReviewView({
                   className="transition-[stroke-dashoffset] duration-700 ease-out"
                 />
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="font-mono text-xl font-bold tracking-tight text-ink">
-                  {metrics.avgRetentionPct}%
+              <div className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+                <span
+                  data-testid="retention-ring-value"
+                  className="font-mono text-xl font-bold tracking-tight text-ink"
+                >
+                  {metrics.avgRetentionPct !== null ? `${metrics.avgRetentionPct}%` : '—'}
                 </span>
-                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-olive-text">
-                  Retention
+                <span
+                  className={
+                    metrics.avgRetentionPct !== null
+                      ? 'text-[10px] font-semibold uppercase tracking-[0.14em] text-olive-text'
+                      : 'mt-0.5 max-w-[68px] text-[9px] font-semibold uppercase leading-tight tracking-[0.08em] text-ink-muted'
+                  }
+                >
+                  {metrics.avgRetentionPct !== null ? 'Retention' : 'Needs reviews'}
                 </span>
               </div>
             </div>
@@ -537,7 +501,7 @@ export default function TodayReviewView({
           >
             {metrics.reviewedTodayCount}
           </p>
-          <p className="mt-1 text-[11px] text-ink-muted">Logged to CRDT</p>
+          <p className="mt-1 text-[11px] text-ink-muted">Saved on this device</p>
         </div>
 
         <div className="index-card-surface rounded-2xl p-4 sm:p-5">
@@ -557,27 +521,32 @@ export default function TodayReviewView({
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
             Est. Retention
           </p>
-          <p className="mt-2 font-mono text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            {metrics.avgRetentionPct}%
+          <p
+            data-testid="fsrs-retention-value"
+            className="mt-2 font-mono text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+          >
+            {metrics.avgRetentionPct !== null ? `${metrics.avgRetentionPct}%` : '—'}
           </p>
-          <p className="mt-1 text-[11px] text-ink-muted">FSRS retrievability</p>
+          <p data-testid="fsrs-retention-caption" className="mt-1 text-[11px] text-ink-muted">
+            {retentionCaption}
+          </p>
         </div>
       </section>
 
-      {/* Active FSRS Schedule Ledger (shows reschedules immediately after reviews) */}
+      {/* Upcoming Review Plan (shows reschedules immediately after reviews) */}
       {metrics.recentReschedules.length > 0 && (
         <section
-          aria-label="Recent FSRS schedules"
+          aria-label="Upcoming scheduled reviews"
           data-testid="fsrs-schedule-list"
           className="index-card-surface rounded-3xl p-6"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline pb-3.5">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-olive-text">
-                Synced CRDT Memory
+                Spaced Review Plan
               </p>
               <h3 className="mt-0.5 font-serif text-lg font-medium text-ink">
-                Adaptive FSRS Schedule
+                Upcoming Reviews
               </h3>
             </div>
             <span className="font-mono text-xs text-ink-muted">
@@ -591,6 +560,7 @@ export default function TodayReviewView({
                 month: 'short',
                 day: 'numeric',
               });
+              const ratingLabel = GRADE_LABELS[item.lastGrade] ?? `Rating ${item.lastGrade}`;
               return (
                 <div
                   key={item.cardId}
@@ -600,9 +570,8 @@ export default function TodayReviewView({
                     <p className="truncate font-mono text-[11px] font-semibold text-ink">
                       {item.cardId}
                     </p>
-                    <p className="mt-0.5 font-mono text-[11px] text-ink-muted">
-                      S={item.stability.toFixed(2)} · D={item.difficulty.toFixed(2)} · G
-                      {item.lastGrade}
+                    <p className="mt-0.5 text-[11px] text-ink-muted">
+                      Last rated {ratingLabel}
                     </p>
                   </div>
                   <span className="ml-3 shrink-0 rounded-full bg-olive-soft px-2.5 py-1 font-mono text-[11px] font-semibold text-olive-text">
@@ -612,6 +581,25 @@ export default function TodayReviewView({
               );
             })}
           </div>
+          <details
+            data-testid="schedule-technical-details"
+            className="mt-4 border-t border-hairline pt-3 text-xs text-ink-secondary"
+          >
+            <summary className="cursor-pointer select-none rounded-lg py-1 font-semibold text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+              Scheduler diagnostics
+            </summary>
+            <ul className="mt-2 space-y-1 rounded-xl border border-hairline bg-inset p-3 font-mono text-[11px] text-ink-secondary">
+              {metrics.recentReschedules.map((item) => (
+                <li key={item.cardId} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="truncate text-ink">{item.cardId}</span>
+                  <span>
+                    FSRS S={item.stability.toFixed(2)} · D={item.difficulty.toFixed(2)} · G
+                    {item.lastGrade}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
         </section>
       )}
 

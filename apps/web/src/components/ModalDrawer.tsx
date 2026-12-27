@@ -39,7 +39,7 @@ export default function ModalDrawer({ children, initialFocus, onClose, ...labels
         // Native dialogs can still tab into browser chrome. Recompute the
         // boundaries as prompts, citations and streaming actions change.
         const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
-          'button, input, select, textarea, a[href], [tabindex]',
+          'button, input, select, textarea, a[href], summary, [tabindex]',
         )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
         const first = controls[0];
         const last = controls[controls.length - 1];

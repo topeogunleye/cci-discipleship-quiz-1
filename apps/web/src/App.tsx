@@ -74,7 +74,7 @@ export default function App() {
   const syncControllerRef = useRef<OfflineSyncController | null>(null);
   const [eventLog, setEventLog] = useState<StudyEvent[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatusSnapshot>({
-    state: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'synced',
+    state: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'local-only',
     isOnline: typeof navigator === 'undefined' ? true : navigator.onLine,
     pendingCount: 0,
     totalEvents: 0,
@@ -85,6 +85,8 @@ export default function App() {
     supabaseConfigured: false,
     videoSessionReady: false,
     lastError: null,
+    hasSyncedBefore: false,
+    canSync: false,
   });
 
   // Drawers & cross-view handoffs
@@ -179,7 +181,7 @@ export default function App() {
         setCachedPassages(passages);
       })
       .catch((e: unknown) => {
-        setError(e instanceof Error ? e.message : 'Failed to initialize study-core WASM.');
+        setError(e instanceof Error ? e.message : 'Failed to initialize the study engine.');
       });
 
     void loadManifest()
@@ -297,7 +299,7 @@ export default function App() {
     } catch (err) {
       if (request !== quizRequest.current) return;
       setQuizError(
-        err instanceof Error ? err.message : `Could not load FSRS deck ${deck.deckId}.`,
+        err instanceof Error ? err.message : `Could not load study deck ${deck.deckId}.`,
       );
     }
   }, [beginPractice, manifest, eventLog]);
