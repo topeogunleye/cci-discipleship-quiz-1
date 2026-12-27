@@ -424,7 +424,7 @@ export default function LiveCohortView({
                 aria-selected={mode === 'join'}
                 data-testid="cohort-mode-join"
                 onClick={() => setMode('join')}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[40px] items-center rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
                   mode === 'join'
                     ? 'bg-brand text-white shadow-seal'
                     : 'text-[#CBC1B6] hover:text-white'
@@ -438,7 +438,7 @@ export default function LiveCohortView({
                 aria-selected={mode === 'host'}
                 data-testid="cohort-mode-host"
                 onClick={() => setMode('host')}
-                className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[40px] items-center rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
                   mode === 'host'
                     ? 'bg-brand text-white shadow-seal'
                     : 'text-[#CBC1B6] hover:text-white'
@@ -571,7 +571,7 @@ export default function LiveCohortView({
             data-testid="cohort-advanced-settings"
             className="relative mt-6 border-t border-white/10 pt-4 text-xs text-[#CBC1B6]"
           >
-            <summary className="cursor-pointer select-none rounded-lg py-1 font-semibold text-[#E6C67D] transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+            <summary className="inline-flex min-h-[36px] cursor-pointer select-none items-center rounded-lg py-1.5 font-semibold text-[#E6C67D] transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
               Advanced connection settings
             </summary>
             <div className="mt-3 max-w-md space-y-2 rounded-2xl border border-white/10 bg-black/30 p-4">

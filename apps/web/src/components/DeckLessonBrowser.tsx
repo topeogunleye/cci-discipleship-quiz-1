@@ -579,7 +579,7 @@ function LessonStudio({
                           <button
                             type="button"
                             onClick={() => setMediaStatus('idle')}
-                            className="mt-4 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                            className="mt-4 inline-flex min-h-[40px] items-center rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
                           >
                             Retry Video Stream
                           </button>
@@ -593,21 +593,21 @@ function LessonStudio({
                     <button
                       type="button"
                       onClick={handleTogglePlay}
-                      className="rounded-full bg-brand px-4 py-1.5 font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                      className="inline-flex min-h-[40px] items-center rounded-full bg-brand px-4 py-2 font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
                     >
                       {isPlaying ? 'Pause' : 'Play'}
                     </button>
                     <button
                       type="button"
                       onClick={() => seekToMs(currentTimeMs - 15_000)}
-                      className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
+                      className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center rounded-full border border-white/15 bg-white/5 px-3 py-2 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
                     >
                       -15s
                     </button>
                     <button
                       type="button"
                       onClick={() => seekToMs(currentTimeMs + 15_000)}
-                      className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
+                      className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center rounded-full border border-white/15 bg-white/5 px-3 py-2 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
                     >
                       +15s
                     </button>
@@ -642,7 +642,7 @@ function LessonStudio({
                 <button
                   type="button"
                   onClick={() => onHostCohort(selectedDeck)}
-                  className="font-semibold text-crimson-text hover:underline"
+                  className="inline-flex min-h-[40px] items-center font-semibold text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   Host Live Cohort Room →
                 </button>
@@ -709,7 +709,7 @@ function LessonStudio({
                           <button
                             type="button"
                             onClick={() => seekToMs(cue.startMs)}
-                            className={`mt-0.5 shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors ${
+                            className={`mt-0.5 inline-flex min-h-[28px] min-w-[48px] shrink-0 items-center justify-center rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
                               isActive
                                 ? 'bg-brand text-white'
                                 : 'border border-hairline bg-card text-ink-muted hover:border-brand hover:text-crimson-text'

@@ -617,7 +617,7 @@ export default function TodayReviewView({
           <button
             type="button"
             onClick={onBrowseDecks}
-            className="text-xs font-semibold text-crimson-text hover:underline"
+            className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
             View full library →
           </button>

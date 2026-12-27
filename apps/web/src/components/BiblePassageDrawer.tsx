@@ -81,7 +81,7 @@ export default function BiblePassageDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close Bible passage drawer"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
             >
               ✕
             </button>

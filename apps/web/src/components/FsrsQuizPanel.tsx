@@ -436,7 +436,7 @@ export default function FsrsQuizPanel({
                   <button
                     type="button"
                     onClick={() => onAskTutor(`Explain this question: ${q.question}`)}
-                    className="text-xs font-semibold text-crimson-text hover:underline"
+                    className="inline-flex min-h-[36px] items-center text-xs font-semibold text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     Ask Study Companion →
                   </button>
@@ -460,7 +460,7 @@ export default function FsrsQuizPanel({
                       key={ref}
                       type="button"
                       onClick={() => onOpenBibleRef?.(ref)}
-                      className="rounded-full border border-brass/35 bg-brass-soft px-2.5 py-0.5 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white"
+                      className="inline-flex min-h-[28px] items-center rounded-full border border-brass/35 bg-brass-soft px-3 py-1 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white"
                     >
                       {ref}
                     </button>
