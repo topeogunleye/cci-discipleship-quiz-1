@@ -5,7 +5,7 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 const outputDir = path.join(root, 'dist');
-const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const manifest = JSON.parse(read('decks/manifest.json'));
 const deckText = manifest.map(file => read(path.join('decks', file)).replace(/\r\n/g, '\n').trimEnd()).join('\n\n');
 const inlineJson = JSON.stringify(deckText).replace(/</g, '\\u003c');
@@ -155,7 +155,11 @@ buildStandaloneEdition({
   deckText: triumph30DeckText
 });
 for (const file of ['manifest.webmanifest', 'service-worker.js', 'offline.html', '404.html', 'robots.txt', 'sitemap.xml', 'favicon.ico', 'style.css', 'brand.css', '_headers']) {
-  fs.copyFileSync(path.join(root, file), path.join(outputDir, file));
+  if (file === 'favicon.ico') {
+    fs.copyFileSync(path.join(root, file), path.join(outputDir, file));
+  } else {
+    fs.writeFileSync(path.join(outputDir, file), read(file));
+  }
 }
 for (const directory of ['decks', 'icons', 'content', 'js']) {
   fs.cpSync(path.join(root, directory), path.join(outputDir, directory), { recursive: true });

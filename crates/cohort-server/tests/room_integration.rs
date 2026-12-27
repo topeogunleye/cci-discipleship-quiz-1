@@ -164,8 +164,20 @@ async fn twenty_clients_join_answer_disconnect_reconnect_and_finish() {
         let snap = recv_until(socket, |v| v["type"] == "room_state").await;
         assert_eq!(snap["phase"], "lobby");
     }
-    // Clear host's backlog from join broadcasts.
-    drain(&mut host).await;
+    // Host must have received live lobby roster updates for joining learners
+    // before starting the session (ending with all 21 participants).
+    let host_join_frames = drain(&mut host).await;
+    let latest_roster = host_join_frames
+        .iter()
+        .rev()
+        .find(|v| v["type"] == "leaderboard")
+        .expect("host must receive live lobby roster broadcast when learners join");
+    let lobby_players = latest_roster["players"].as_array().unwrap();
+    assert_eq!(lobby_players.len(), 21, "host lobby roster must reflect all 20 learners plus host");
+    assert!(
+        lobby_players.iter().any(|p| p["display_name"] == "Learner 00"),
+        "host lobby roster must include Learner 00"
+    );
 
     // --- Host starts round 1 ---------------------------------------------
     send_json(&mut host, json!({"type": "host_start"})).await;

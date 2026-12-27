@@ -352,3 +352,29 @@ test('cached transcript remains readable on a fresh offline navigation',async ({
   await cues.getByRole('button').first().click();
   await expect(page.getByTestId('lesson-video-time')).not.toContainText('05:03');
 });
+
+test('first-visit online load survives immediate offline reload without 503 asset failures', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const failedAssets: string[] = [];
+  page.on('response', (res) => {
+    if (res.status() >= 400 && new URL(res.url()).pathname.startsWith('/assets/')) {
+      failedAssets.push(`${res.status()} ${new URL(res.url()).pathname}`);
+    }
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('today-review-view')).toBeVisible();
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener('controllerchange', () => resolve(), { once: true }),
+      );
+    }
+  });
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('today-review-view')).toBeVisible();
+  expect(failedAssets).toEqual([]);
+  await page.getByTestId('nav-decks').click();
+  await expect(page.getByRole('article')).toHaveCount(119);
+});

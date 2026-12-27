@@ -399,4 +399,50 @@ test.describe('Unified DiscipleOS v2 E2E', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('tutor-input')).toBeHidden();
   });
+
+  test('two-client live cohort updates Host lobby roster as soon as a participant joins', async ({
+    browser,
+  }) => {
+    const hostCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+    const joinCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    try {
+      const hostPage = await hostCtx.newPage();
+      const joinPage = await joinCtx.newPage();
+      for (const p of [hostPage, joinPage]) {
+        await p.route('**/api/auth/config', (r) => r.fulfill({ json: { configured: false } }));
+      }
+      const targetUrl = `/?cohortUrl=${encodeURIComponent(COHORT_URL)}`;
+      await hostPage.goto(targetUrl);
+      await joinPage.goto(targetUrl);
+
+      await hostPage.getByTestId('nav-cohort').click();
+      await hostPage.getByTestId('cohort-mode-host').click();
+      await hostPage.getByTestId('cohort-display-name').fill('Host Leader');
+      await hostPage.getByTestId('cohort-advanced-settings').locator('summary').click();
+      await hostPage.getByTestId('cohort-server-url').fill(COHORT_URL);
+      await hostPage.getByTestId('cohort-host-submit').click();
+      await expect(hostPage.getByTestId('cohort-active-room')).toBeVisible();
+      await expect(hostPage.getByTestId('cohort-connection-status')).toContainText('connected');
+      await expect(hostPage.getByTestId('cohort-active-room')).toContainText('Participants (1)');
+      const roomCode = (await hostPage.getByTestId('cohort-active-code').innerText()).trim();
+
+      await joinPage.getByTestId('mobile-nav-cohort').click();
+      await joinPage.getByTestId('cohort-display-name').fill('Live Learner');
+      await joinPage.getByTestId('cohort-advanced-settings').locator('summary').click();
+      await joinPage.getByTestId('cohort-server-url').fill(COHORT_URL);
+      await joinPage.getByTestId('cohort-join-code').fill(roomCode);
+      await joinPage.getByTestId('cohort-join-submit').click();
+      await expect(joinPage.getByTestId('cohort-active-room')).toBeVisible();
+      await expect(joinPage.getByTestId('cohort-connection-status')).toContainText('connected');
+
+      // Both clients must show Participants (2) and each other's names live in the Lobby before Start!
+      await expect(hostPage.getByTestId('cohort-active-room')).toContainText('Participants (2)');
+      await expect(hostPage.getByTestId('cohort-active-room')).toContainText('Live Learner');
+      await expect(joinPage.getByTestId('cohort-active-room')).toContainText('Participants (2)');
+      await expect(joinPage.getByTestId('cohort-active-room')).toContainText('Host Leader');
+    } finally {
+      await hostCtx.close();
+      await joinCtx.close();
+    }
+  });
 });

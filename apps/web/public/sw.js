@@ -4,15 +4,26 @@
  */
 'use strict';
 
-const SHELL_CACHE = 'discipleos-v2-shell-v1';
+const SHELL_CACHE = 'discipleos-v2-shell-v2';
 const CONTENT_CACHE = 'discipleos-v2-content-v1';
+
+// Populated at build time by apps/web/vite.config.ts with emitted /assets/* bundles.
+const BUILD_SHELL_ASSETS = [];
 
 const SHELL_ASSETS = [
   './',
   'index.html',
+  ...BUILD_SHELL_ASSETS,
+];
+
+const CORE_CONTENT_ASSETS = [
   'content/manifest.json',
   'content/lesson-videos.json',
+  'content/lesson-transcripts.json',
   'content/transcript-index.json',
+  'content/curricula/discipleship-nationals.json',
+  'content/curricula/plug-podcast.json',
+  'content/curricula/triumph30.json',
 ];
 
 function resolveAsset(path) {
@@ -21,10 +32,16 @@ function resolveAsset(path) {
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => Promise.allSettled(SHELL_ASSETS.map((p) => cache.add(resolveAsset(p)))))
-      .then(() => self.skipWaiting()),
+    Promise.all([
+      caches
+        .open(SHELL_CACHE)
+        .then((cache) => Promise.allSettled(SHELL_ASSETS.map((p) => cache.add(resolveAsset(p))))),
+      caches
+        .open(CONTENT_CACHE)
+        .then((cache) =>
+          Promise.allSettled(CORE_CONTENT_ASSETS.map((p) => cache.add(resolveAsset(p)))),
+        ),
+    ]).then(() => self.skipWaiting()),
   );
 });
 
@@ -94,7 +111,9 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         } catch {
-          const cached = await cache.match(request);
+          const cached =
+            (await cache.match(request, { ignoreVary: true })) ||
+            (await caches.match(request, { ignoreVary: true }));
           if (cached) return cached;
           return new Response(JSON.stringify({ error: 'Offline and content not cached.' }), {
             status: 503,
@@ -117,9 +136,9 @@ self.addEventListener('fetch', (event) => {
           return response;
         } catch {
           return (
-            (await cache.match(request)) ||
-            (await cache.match(resolveAsset('index.html'))) ||
-            (await cache.match(resolveAsset('./'))) ||
+            (await cache.match(request, { ignoreVary: true })) ||
+            (await cache.match(resolveAsset('index.html'), { ignoreVary: true })) ||
+            (await cache.match(resolveAsset('./'), { ignoreVary: true })) ||
             new Response('Offline', { status: 503 })
           );
         }
@@ -132,7 +151,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(SHELL_CACHE);
-      const cached = await cache.match(request);
+      const cached = await cache.match(request, { ignoreVary: true });
       if (cached) return cached;
       try {
         const response = await fetch(request);
