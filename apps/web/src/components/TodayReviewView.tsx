@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { DeckSummary } from '../content';
 import {
   retrievability,
@@ -6,7 +6,11 @@ import {
   type CardSummary,
   type StudyEvent,
 } from '../lib/studyCore';
-import { computeTodayStudyMetrics } from '../lib/studyMetrics';
+import {
+  computeTodayStudyMetrics,
+  formatRelativeReviewDue,
+} from '../lib/studyMetrics';
+import type { TutorSearchDoc } from '../lib/tutorClient';
 
 const GRADE_LABELS: Record<number, string> = {
   1: 'Again',
@@ -15,11 +19,42 @@ const GRADE_LABELS: Record<number, string> = {
   4: 'Easy',
 };
 
+type ScheduleFilter = 'all' | 'due' | 'weak';
+
+function gradeBadgeClasses(grade: number): string {
+  if (grade === 1) {
+    return 'border-brand/25 bg-crimson-soft text-crimson-text';
+  }
+  if (grade === 2) {
+    return 'border-brass/35 bg-brass-soft text-brass-text';
+  }
+  return 'border-olive/25 bg-olive-soft text-olive-text';
+}
+
+function extractQuestionStem(rawText: string): string {
+  const stem = rawText.split(/\s+A\.\s+/)[0]?.trim() ?? '';
+  return stem || rawText.slice(0, 140).trim();
+}
+
+function cleanLessonLabel(rawTitle?: string): string {
+  if (!rawTitle) return '';
+  return rawTitle
+    .split(/\s*[—–]\s*\[/)[0]
+    .replace(/\s*\(approximate[^)]*\)/gi, '')
+    .trim();
+}
+
 export interface TodayReviewViewProps {
   decks: DeckSummary[];
   eventLog: StudyEvent[];
   wasmReady: boolean;
+  offlineDocs?: TutorSearchDoc[];
   onStartDeckReview: (deck: DeckSummary) => void;
+  onStartFocusedReview?: (
+    deck: DeckSummary,
+    focusQuestionIds: string[],
+    lessonTitle?: string,
+  ) => void;
   onBrowseDecks: () => void;
   onOpenTutor: () => void;
   onOpenCohort: () => void;
@@ -99,12 +134,16 @@ export default function TodayReviewView({
   decks,
   eventLog,
   wasmReady,
+  offlineDocs = [],
   onStartDeckReview,
+  onStartFocusedReview,
   onBrowseDecks,
   onOpenTutor,
   onOpenCohort,
   onOpenBibleRef,
 }: TodayReviewViewProps) {
+  const [scheduleFilter, setScheduleFilter] = useState<ScheduleFilter>('all');
+  const [showAllScheduled, setShowAllScheduled] = useState(false);
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const editorialDate = useMemo(() => formatEditorialDate(), []);
   const salutation = useMemo(() => getEditorialSalutation(), []);
@@ -171,6 +210,139 @@ export default function TodayReviewView({
   const primaryDeck = featuredDecks[0] ?? decks[0] ?? null;
   const streakDaySet = useMemo(() => new Set(summary.streak_days), [summary.streak_days]);
   const last7Days = useMemo(() => getLast7Days(todayIso), [todayIso]);
+
+  const deckById = useMemo(() => {
+    const map = new Map<string, DeckSummary>();
+    for (const d of decks) {
+      map.set(d.id, d);
+      if (d.legacyDeckId) map.set(d.legacyDeckId, d);
+    }
+    return map;
+  }, [decks]);
+
+  const questionMetaById = useMemo(() => {
+    const map = new Map<
+      string,
+      { stem: string; lessonTitle: string; deckId: string; scriptureRef: string | null }
+    >();
+    for (const doc of offlineDocs) {
+      if (doc.chunk_kind !== 'quiz-question' || !doc.question_id) continue;
+      if (map.has(doc.question_id)) continue;
+      map.set(doc.question_id, {
+        stem: extractQuestionStem(doc.text),
+        lessonTitle: cleanLessonLabel(doc.lesson_title || doc.title),
+        deckId: doc.deck_id ?? '',
+        scriptureRef: doc.scripture_refs?.[0] ?? null,
+      });
+    }
+    return map;
+  }, [offlineDocs]);
+
+  const cardDeckFromEvents = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ev of eventLog) {
+      if (ev.card_id && ev.lesson_id) {
+        map.set(ev.card_id, ev.lesson_id);
+      }
+    }
+    return map;
+  }, [eventLog]);
+
+  const enrichedSchedule = useMemo(() => {
+    return metrics.scheduledItems.map((item) => {
+      const qMeta = questionMetaById.get(item.cardId);
+      const rawDeckId = qMeta?.deckId || cardDeckFromEvents.get(item.cardId) || null;
+      const deck = rawDeckId ? deckById.get(rawDeckId) ?? null : null;
+      const dueInfo = formatRelativeReviewDue(item.dueAtMs, nowMs);
+      const subtitleParts: string[] = [];
+      if (qMeta?.lessonTitle) subtitleParts.push(qMeta.lessonTitle);
+      if (deck?.title && deck.title !== qMeta?.lessonTitle) {
+        subtitleParts.push(deck.title);
+      }
+      return {
+        ...item,
+        questionStem: qMeta?.stem || null,
+        lessonTitle: qMeta?.lessonTitle || null,
+        scriptureRef: qMeta?.scriptureRef || null,
+        deck,
+        dueLabel: dueInfo.label,
+        isDueNow: dueInfo.isDue,
+        subtitle: subtitleParts.join(' · '),
+      };
+    });
+  }, [metrics.scheduledItems, questionMetaById, cardDeckFromEvents, deckById, nowMs]);
+
+  const dueNowItems = useMemo(
+    () => enrichedSchedule.filter((item) => item.isDueNow),
+    [enrichedSchedule],
+  );
+  const weakItems = useMemo(
+    () => enrichedSchedule.filter((item) => item.lastGrade <= 2),
+    [enrichedSchedule],
+  );
+
+  const bestDueGroup = useMemo(() => {
+    const byDeck = new Map<string, { deck: DeckSummary; ids: string[] }>();
+    for (const item of dueNowItems) {
+      if (!item.deck) continue;
+      const entry = byDeck.get(item.deck.id) ?? { deck: item.deck, ids: [] };
+      entry.ids.push(item.cardId);
+      byDeck.set(item.deck.id, entry);
+    }
+    let best: { deck: DeckSummary; ids: string[] } | null = null;
+    for (const entry of byDeck.values()) {
+      if (!best || entry.ids.length > best.ids.length) best = entry;
+    }
+    return best;
+  }, [dueNowItems]);
+
+  const bestWeakGroup = useMemo(() => {
+    const againItems = enrichedSchedule.filter((item) => item.lastGrade === 1 && item.deck);
+    const source = againItems.length > 0 ? againItems : weakItems.filter((item) => item.deck);
+    const byDeck = new Map<string, { deck: DeckSummary; ids: string[] }>();
+    for (const item of source) {
+      if (!item.deck) continue;
+      const entry = byDeck.get(item.deck.id) ?? { deck: item.deck, ids: [] };
+      entry.ids.push(item.cardId);
+      byDeck.set(item.deck.id, entry);
+    }
+    let best: { deck: DeckSummary; ids: string[] } | null = null;
+    for (const entry of byDeck.values()) {
+      if (!best || entry.ids.length > best.ids.length) best = entry;
+    }
+    return best;
+  }, [enrichedSchedule, weakItems]);
+
+  const activeFilter: ScheduleFilter =
+    scheduleFilter === 'due' && dueNowItems.length === 0
+      ? 'all'
+      : scheduleFilter === 'weak' && weakItems.length === 0
+        ? 'all'
+        : scheduleFilter;
+
+  const filteredSchedule =
+    activeFilter === 'due'
+      ? dueNowItems
+      : activeFilter === 'weak'
+        ? weakItems
+        : enrichedSchedule;
+
+  const visibleSchedule = showAllScheduled
+    ? filteredSchedule.slice(0, 18)
+    : filteredSchedule.slice(0, 6);
+
+  const maxForecastCount = useMemo(
+    () => Math.max(1, ...metrics.forecastDays.map((d) => d.count)),
+    [metrics.forecastDays],
+  );
+
+  function triggerFocusedPractice(deck: DeckSummary, cardIds: string[], label?: string) {
+    if (onStartFocusedReview) {
+      onStartFocusedReview(deck, cardIds, label);
+    } else {
+      onStartDeckReview(deck);
+    }
+  }
 
   // Concentric SVG mastery & daily progress rings
   const outerRadius = 54;
@@ -537,54 +709,273 @@ export default function TodayReviewView({
         </div>
       </section>
 
-      {/* Upcoming Review Plan (shows reschedules immediately after reviews) */}
-      {metrics.recentReschedules.length > 0 && (
+      {/* Upcoming Review Plan (chronological schedule, 7-day forecast, and 1-tap practice) */}
+      {enrichedSchedule.length > 0 && (
         <section
           aria-label="Upcoming scheduled reviews"
           data-testid="fsrs-schedule-list"
-          className="index-card-surface rounded-3xl p-6"
+          className="index-card-surface rounded-3xl p-4 sm:p-6"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-hairline pb-3.5">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
+            <div className="min-w-0">
               <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-olive-text">
                 Spaced Review Plan
               </p>
-              <h3 className="mt-0.5 font-serif text-lg font-medium text-ink">
+              <h3 className="mt-0.5 font-serif text-xl font-medium text-ink">
                 Upcoming Reviews
               </h3>
+              <p className="mt-0.5 font-mono text-xs text-ink-muted">
+                {metrics.scheduledFutureCount} scheduled ahead · {metrics.overdueOrDueCount} due now
+              </p>
             </div>
-            <span className="font-mono text-xs text-ink-muted">
-              {metrics.scheduledFutureCount} scheduled · {metrics.overdueOrDueCount} due now
-            </span>
+
+            {(bestDueGroup || bestWeakGroup) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {bestDueGroup && (
+                  <button
+                    type="button"
+                    data-testid="review-due-now-btn"
+                    onClick={() =>
+                      triggerFocusedPractice(
+                        bestDueGroup.deck,
+                        bestDueGroup.ids,
+                        bestDueGroup.deck.title,
+                      )
+                    }
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    <span>
+                      Review {dueNowItems.length} due now
+                    </span>
+                    <span aria-hidden="true">→</span>
+                  </button>
+                )}
+                {bestWeakGroup && (
+                  <button
+                    type="button"
+                    data-testid="drill-weak-cards-btn"
+                    onClick={() =>
+                      triggerFocusedPractice(
+                        bestWeakGroup.deck,
+                        bestWeakGroup.ids,
+                        bestWeakGroup.deck.title,
+                      )
+                    }
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-brass/40 bg-brass-soft px-3.5 py-2 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    <span>
+                      Drill {bestWeakGroup.ids.length} weak{' '}
+                      {bestWeakGroup.ids.length === 1 ? 'card' : 'cards'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-          <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
-            {metrics.recentReschedules.map((item) => {
-              const daysUntil = Math.max(0, (item.dueAtMs - nowMs) / 86_400_000);
-              const dueDate = new Date(item.dueAtMs).toLocaleDateString(undefined, {
-                month: 'short',
-                day: 'numeric',
-              });
+
+          {/* 7-Day Review Workload Forecast Strip */}
+          <div
+            data-testid="review-forecast-strip"
+            aria-label="7-day review workload forecast"
+            className="mt-4 rounded-2xl border border-hairline bg-inset/70 px-2.5 py-3 sm:px-4"
+          >
+            <div className="mb-2 flex items-center justify-between text-[11px]">
+              <span className="font-semibold uppercase tracking-[0.14em] text-ink-muted">
+                7-Day Forecast
+              </span>
+              <span className="font-mono text-ink-secondary">
+                {enrichedSchedule.length}{' '}
+                {enrichedSchedule.length === 1 ? 'card' : 'cards'} tracked
+              </span>
+            </div>
+            <div className="grid grid-cols-7 gap-1 sm:gap-2">
+              {metrics.forecastDays.map((day) => {
+                const barHeightPct =
+                  day.count > 0 ? Math.max(22, Math.round((day.count / maxForecastCount) * 100)) : 10;
+                return (
+                  <div
+                    key={day.iso}
+                    className="flex min-w-0 flex-col items-center gap-1"
+                    title={`${day.iso}: ${day.count} ${day.count === 1 ? 'review' : 'reviews'}`}
+                  >
+                    <span
+                      className={`font-mono text-[11px] font-semibold ${
+                        day.count === 0
+                          ? 'text-ink-muted/60'
+                          : day.isToday
+                            ? 'text-crimson-text'
+                            : 'text-ink'
+                      }`}
+                    >
+                      {day.count}
+                    </span>
+                    <div className="flex h-8 w-full max-w-[28px] items-end justify-center rounded-md bg-subtle/80 p-0.5">
+                      <div
+                        className={`w-full rounded-sm transition-all duration-300 ${
+                          day.count === 0
+                            ? 'bg-hairline'
+                            : day.isToday
+                              ? 'bg-brand'
+                              : 'bg-olive'
+                        }`}
+                        style={{ height: `${barHeightPct}%` }}
+                      />
+                    </div>
+                    <span
+                      className={`truncate text-[10px] font-semibold ${
+                        day.isToday ? 'text-crimson-text' : 'text-ink-muted'
+                      }`}
+                    >
+                      {day.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Filter Pills when multiple states exist */}
+          {(dueNowItems.length > 0 || weakItems.length > 0) && (
+            <div
+              role="group"
+              aria-label="Filter scheduled reviews"
+              className="mt-3.5 flex flex-wrap items-center gap-1.5"
+            >
+              <button
+                type="button"
+                aria-pressed={activeFilter === 'all'}
+                onClick={() => setScheduleFilter('all')}
+                className={`min-h-[32px] rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                  activeFilter === 'all'
+                    ? 'bg-ink text-canvas shadow-sm'
+                    : 'border border-hairline bg-inset text-ink-secondary hover:text-ink'
+                }`}
+              >
+                All ({enrichedSchedule.length})
+              </button>
+              {dueNowItems.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={activeFilter === 'due'}
+                  onClick={() => setScheduleFilter('due')}
+                  className={`min-h-[32px] rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    activeFilter === 'due'
+                      ? 'bg-brand text-white shadow-seal'
+                      : 'border border-brand/25 bg-crimson-soft text-crimson-text hover:bg-brand hover:text-white'
+                  }`}
+                >
+                  Due now ({dueNowItems.length})
+                </button>
+              )}
+              {weakItems.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={activeFilter === 'weak'}
+                  onClick={() => setScheduleFilter('weak')}
+                  className={`min-h-[32px] rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                    activeFilter === 'weak'
+                      ? 'bg-brass text-white shadow-sm'
+                      : 'border border-brass/35 bg-brass-soft text-brass-text hover:bg-brass hover:text-white'
+                  }`}
+                >
+                  Needs practice ({weakItems.length})
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Chronological Question Cards */}
+          <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2">
+            {visibleSchedule.map((item) => {
               const ratingLabel = GRADE_LABELS[item.lastGrade] ?? `Rating ${item.lastGrade}`;
+              const displayTitle = item.questionStem || item.cardId;
+              const duePillClass = item.isDueNow
+                ? 'bg-crimson-soft text-crimson-text border border-brand/25'
+                : 'bg-olive-soft text-olive-text border border-olive/20';
+
+              const cardInner = (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${gradeBadgeClasses(
+                        item.lastGrade,
+                      )}`}
+                    >
+                      Rated {ratingLabel}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${duePillClass}`}
+                    >
+                      {item.dueLabel}
+                    </span>
+                  </div>
+
+                  <p
+                    className={`mt-2 line-clamp-2 text-[13px] font-medium leading-snug text-ink ${
+                      item.questionStem ? '' : 'font-mono text-[11.5px]'
+                    }`}
+                  >
+                    {displayTitle}
+                  </p>
+
+                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                    <span className="min-w-0 truncate">
+                      {item.subtitle || (item.scriptureRef ? item.scriptureRef : 'Saved review card')}
+                    </span>
+                    {item.deck && (
+                      <span className="shrink-0 font-semibold text-crimson-text">
+                        Practice →
+                      </span>
+                    )}
+                  </div>
+                </>
+              );
+
+              if (item.deck) {
+                const targetDeck = item.deck;
+                return (
+                  <button
+                    key={item.cardId}
+                    type="button"
+                    onClick={() =>
+                      triggerFocusedPractice(
+                        targetDeck,
+                        [item.cardId],
+                        item.lessonTitle || targetDeck.title,
+                      )
+                    }
+                    className="flex min-h-[44px] w-full min-w-0 flex-col justify-between rounded-2xl border border-hairline bg-inset p-3.5 text-left text-xs transition-all hover:-translate-y-0.5 hover:border-brand/40 hover:bg-card hover:shadow-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    {cardInner}
+                  </button>
+                );
+              }
+
               return (
                 <div
                   key={item.cardId}
-                  className="flex items-center justify-between rounded-xl border border-hairline bg-inset px-4 py-3 text-xs"
+                  className="flex min-w-0 flex-col justify-between rounded-2xl border border-hairline bg-inset p-3.5 text-xs"
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-[11px] font-semibold text-ink">
-                      {item.cardId}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-ink-muted">
-                      Last rated {ratingLabel}
-                    </p>
-                  </div>
-                  <span className="ml-3 shrink-0 rounded-full bg-olive-soft px-2.5 py-1 font-mono text-[11px] font-semibold text-olive-text">
-                    {daysUntil < 0.05 ? 'Due now' : `In ${daysUntil.toFixed(1)}d (${dueDate})`}
-                  </span>
+                  {cardInner}
                 </div>
               );
             })}
           </div>
+
+          {filteredSchedule.length > 6 && (
+            <div className="mt-3.5 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setShowAllScheduled((s) => !s)}
+                className="inline-flex min-h-[38px] items-center rounded-full border border-edge bg-inset px-4 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                {showAllScheduled
+                  ? 'Show fewer'
+                  : `Show ${Math.min(18, filteredSchedule.length) - 6} more upcoming`}
+              </button>
+            </div>
+          )}
+
           <details
             data-testid="schedule-technical-details"
             className="mt-4 border-t border-hairline pt-3 text-xs text-ink-secondary"
@@ -593,7 +984,7 @@ export default function TodayReviewView({
               Scheduler diagnostics
             </summary>
             <ul className="mt-2 space-y-1 rounded-xl border border-hairline bg-inset p-3 font-mono text-[11px] text-ink-secondary">
-              {metrics.recentReschedules.map((item) => (
+              {visibleSchedule.map((item) => (
                 <li key={item.cardId} className="flex flex-wrap items-center justify-between gap-2">
                   <span className="truncate text-ink">{item.cardId}</span>
                   <span>

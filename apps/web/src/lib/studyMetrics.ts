@@ -9,6 +9,13 @@ export interface RecentScheduleItem {
   lastGrade: number;
 }
 
+export interface ReviewForecastDay {
+  iso: string;
+  label: string;
+  isToday: boolean;
+  count: number;
+}
+
 export interface TodayStudyMetrics {
   overdueOrDueCount: number;
   scheduledFutureCount: number;
@@ -22,7 +29,56 @@ export interface TodayStudyMetrics {
   avgRetentionPct: number | null;
   retentionSamples: number;
   dailyGoalPct: number;
+  weakCardCount: number;
+  forecastDays: ReviewForecastDay[];
+  scheduledItems: RecentScheduleItem[];
   recentReschedules: RecentScheduleItem[];
+}
+
+export function formatRelativeReviewDue(
+  dueAtMs: number,
+  nowMs: number,
+): { label: string; isDue: boolean } {
+  const diffMs = dueAtMs - nowMs;
+  if (diffMs <= 5 * 60_000) {
+    return { label: 'Due now', isDue: true };
+  }
+  const hours = diffMs / 3_600_000;
+  const dueDateObj = new Date(dueAtMs);
+  const nowDateObj = new Date(nowMs);
+  const shortDate = dueDateObj.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+  const sameDay =
+    dueDateObj.getFullYear() === nowDateObj.getFullYear() &&
+    dueDateObj.getMonth() === nowDateObj.getMonth() &&
+    dueDateObj.getDate() === nowDateObj.getDate();
+
+  if (hours < 24) {
+    const roundedHours = Math.max(1, Math.round(hours));
+    return {
+      label: sameDay ? `In ${roundedHours}h` : `Tomorrow · ${roundedHours}h`,
+      isDue: false,
+    };
+  }
+
+  const startOfToday = new Date(
+    nowDateObj.getFullYear(),
+    nowDateObj.getMonth(),
+    nowDateObj.getDate(),
+  ).getTime();
+  const startOfDueDay = new Date(
+    dueDateObj.getFullYear(),
+    dueDateObj.getMonth(),
+    dueDateObj.getDate(),
+  ).getTime();
+  const calendarDays = Math.round((startOfDueDay - startOfToday) / 86_400_000);
+
+  if (calendarDays <= 1) {
+    return { label: `Tomorrow · ${shortDate}`, isDue: false };
+  }
+  return { label: `In ${calendarDays}d · ${shortDate}`, isDue: false };
 }
 
 export type RetrievabilityFn = (stability: number, elapsedMs: number) => number;
@@ -107,7 +163,36 @@ export function computeTodayStudyMetrics(params: {
     }
   }
 
-  recentReschedules.sort((a, b) => b.lastReviewMs - a.lastReviewMs);
+  recentReschedules.sort(
+    (a, b) =>
+      a.dueAtMs - b.dueAtMs ||
+      a.lastGrade - b.lastGrade ||
+      b.lastReviewMs - a.lastReviewMs,
+  );
+
+  const weakCardCount = recentReschedules.filter((item) => item.lastGrade === 1).length;
+
+  // Build 7-day workload forecast starting from todayIso (UTC calendar days).
+  const forecastDays: ReviewForecastDay[] = [];
+  for (let i = 0; i < 7; i++) {
+    const dayStart = todayStartMs + i * 86_400_000;
+    const dayEnd = dayStart + 86_400_000;
+    const d = new Date(dayStart + 12 * 3_600_000);
+    const iso = d.toISOString().slice(0, 10);
+    const label =
+      i === 0
+        ? 'Today'
+        : d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2);
+    const count = recentReschedules.filter((item) =>
+      i === 0 ? item.dueAtMs < dayEnd : item.dueAtMs >= dayStart && item.dueAtMs < dayEnd,
+    ).length;
+    forecastDays.push({
+      iso,
+      label,
+      isToday: i === 0,
+      count,
+    });
+  }
 
   const dailyNewQuota = Math.max(0, 10 - reviewedTodayCount);
   const totalDueToday = overdueOrDueCount + dailyNewQuota;
@@ -125,6 +210,9 @@ export function computeTodayStudyMetrics(params: {
     avgRetentionPct,
     retentionSamples,
     dailyGoalPct,
+    weakCardCount,
+    forecastDays,
+    scheduledItems: recentReschedules,
     recentReschedules: recentReschedules.slice(0, 6),
   };
 }

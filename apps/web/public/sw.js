@@ -4,7 +4,7 @@
  */
 'use strict';
 
-const SHELL_CACHE = 'discipleos-v2-shell-v4';
+const SHELL_CACHE = 'discipleos-v2-shell-v5';
 const CONTENT_CACHE = 'discipleos-v2-content-v1';
 
 // Populated at build time by apps/web/vite.config.ts with emitted /assets/* bundles.
