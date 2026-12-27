@@ -419,6 +419,61 @@ test.describe('Responsive Layout Regression (UX-01, UX-02, UX-04, UX-10)', () =>
         }
       }
 
+      // Verify Daily Scripture focus stacks vertically on mobile (<640px) so the quote isn't squeezed
+      const scriptureMetrics = await page.evaluate(() => {
+        const section = document.querySelector('section[aria-label="Daily Scripture focus"]');
+        const quote = section?.querySelector('[data-testid="scripture-focus-quote"]');
+        const btn = section?.querySelector('[data-testid="scripture-focus-action"]');
+        const contentRow = quote?.parentElement?.parentElement;
+        if (!section || !quote || !btn || !contentRow) return null;
+        const sr = section.getBoundingClientRect();
+        const qr = quote.getBoundingClientRect();
+        const br = btn.getBoundingClientRect();
+        const cr = contentRow.getBoundingClientRect();
+        const rowPadL = parseFloat(getComputedStyle(contentRow).paddingLeft) || 0;
+        const rowPadR = parseFloat(getComputedStyle(contentRow).paddingRight) || 0;
+        return {
+          sectionRight: sr.right,
+          quoteWidth: qr.width,
+          quoteRight: qr.right,
+          quoteBottom: qr.bottom,
+          btnTop: br.top,
+          btnLeft: br.left,
+          btnRight: br.right,
+          btnHeight: br.height,
+          availableRowWidth: cr.width - rowPadL - rowPadR,
+        };
+      });
+
+      expect(scriptureMetrics, `Today@${width}px: scripture focus metrics`).not.toBeNull();
+      if (scriptureMetrics) {
+        expect(scriptureMetrics.btnHeight, `Today@${width}px: scripture CTA height`).toBeGreaterThanOrEqual(43.5);
+        expect(
+          scriptureMetrics.btnRight,
+          `Today@${width}px: scripture CTA fits inside card`,
+        ).toBeLessThanOrEqual(scriptureMetrics.sectionRight + 1);
+
+        if (width < 640) {
+          expect(
+            scriptureMetrics.quoteWidth,
+            `Today@${width}px: scripture quote should span card width on mobile`,
+          ).toBeGreaterThanOrEqual(scriptureMetrics.availableRowWidth - 4);
+          expect(
+            scriptureMetrics.btnTop,
+            `Today@${width}px: scripture CTA should stack below quote on mobile`,
+          ).toBeGreaterThanOrEqual(scriptureMetrics.quoteBottom - 1);
+        } else {
+          expect(
+            scriptureMetrics.quoteWidth,
+            `Today@${width}px: scripture quote should stay comfortably wide`,
+          ).toBeGreaterThanOrEqual(240);
+          expect(
+            scriptureMetrics.btnLeft,
+            `Today@${width}px: scripture CTA should align right of quote at sm+`,
+          ).toBeGreaterThanOrEqual(scriptureMetrics.quoteRight - 1);
+        }
+      }
+
       // Switch to Cohort view and verify zero overflow + header integrity
       if (width >= 768) {
         await page.getByTestId('nav-cohort').click();

@@ -444,26 +444,30 @@ export default function TodayReviewView({
       {/* Calm Scripture Focus Strip */}
       <section
         aria-label="Daily Scripture focus"
-        className="relative overflow-hidden rounded-2xl border border-hairline bg-card/85 px-6 py-5 shadow-paper"
+        className="relative overflow-hidden rounded-2xl border border-hairline bg-card/85 px-5 py-4 shadow-paper sm:px-6 sm:py-5"
       >
         <div
           className="absolute inset-y-0 left-0 w-1 bg-brass"
           aria-hidden="true"
         />
-        <div className="flex flex-wrap items-center justify-between gap-4 pl-2">
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brass-text">
+        <div className="flex flex-col items-start gap-3.5 pl-2 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
+          <div className="w-full min-w-0 sm:flex-1">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass-text sm:tracking-[0.18em]">
               Scripture Focus · {dailyFocus.theme}
             </p>
-            <p className="mt-1.5 font-serif text-lg italic leading-relaxed text-ink">
+            <p
+              data-testid="scripture-focus-quote"
+              className="mt-1.5 font-serif text-base italic leading-relaxed text-ink sm:text-lg"
+            >
               “{dailyFocus.prompt}”
             </p>
           </div>
           {onOpenBibleRef ? (
             <button
               type="button"
+              data-testid="scripture-focus-action"
               onClick={() => onOpenBibleRef(dailyFocus.reference)}
-              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-brass/35 bg-brass-soft px-4 py-2 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full border border-brass/35 bg-brass-soft px-4 py-2 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card"
             >
               <span>Read {dailyFocus.reference}</span>
               <span aria-hidden="true">↗</span>
