@@ -246,7 +246,7 @@ export default function TodayReviewView({
         className="grid gap-6 lg:grid-cols-12"
       >
         {/* Left Broadsheet Hero + Tactile Layered Index Deck Stack (8 cols) */}
-        <div className="index-card-surface relative overflow-hidden rounded-3xl p-6 sm:p-8 lg:col-span-8">
+        <div className="index-card-surface relative min-w-0 overflow-hidden rounded-3xl p-5 sm:p-8 lg:col-span-8">
           {/* Subtle top crimson bookmark ribbon accent */}
           <span
             className="pointer-events-none absolute right-8 top-0 h-7 w-5 rounded-b-sm bg-brand shadow-seal"
@@ -297,9 +297,9 @@ export default function TodayReviewView({
               />
 
               {/* Front cotton index card */}
-              <div className="relative rounded-2xl border border-edge bg-card p-5 shadow-paper transition-transform duration-200 hover:-translate-y-0.5 sm:p-6">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
+              <div className="relative rounded-2xl border border-edge bg-card p-4 shadow-paper transition-transform duration-200 hover:-translate-y-0.5 sm:p-6">
+                <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                  <div className="w-full min-w-0 md:flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-crimson-soft px-2.5 py-0.5 text-[11px] font-semibold text-crimson-text">
                         <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
@@ -309,7 +309,7 @@ export default function TodayReviewView({
                         {primaryDeck.questions} index cards
                       </span>
                     </div>
-                    <h2 className="mt-2 font-serif text-xl font-medium leading-snug text-ink">
+                    <h2 className="mt-2 break-words font-serif text-xl font-medium leading-snug text-ink">
                       {primaryDeck.title}
                     </h2>
                     <p className="mt-1 text-xs text-ink-muted">
@@ -321,7 +321,7 @@ export default function TodayReviewView({
                     type="button"
                     data-testid="start-adaptive-review-btn"
                     onClick={() => onStartDeckReview(primaryDeck)}
-                    className="inline-flex shrink-0 items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card md:w-auto"
                   >
                     <span>Start Adaptive Session</span>
                     <span aria-hidden="true">→</span>
@@ -329,25 +329,25 @@ export default function TodayReviewView({
                 </div>
 
                 {/* Subtle ruled card footer */}
-                <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-hairline pt-3.5">
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3.5 sm:gap-2.5">
                   <button
                     type="button"
                     onClick={onBrowseDecks}
-                    className="rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink"
+                    className="min-h-[44px] rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     Browse Decks &amp; Lessons
                   </button>
                   <button
                     type="button"
                     onClick={onOpenCohort}
-                    className="rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink"
+                    className="min-h-[44px] rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   >
                     Join Live Cohort
                   </button>
                   <button
                     type="button"
                     onClick={onOpenTutor}
-                    className="ml-auto text-xs font-semibold text-crimson-text hover:underline"
+                    className="min-h-[44px] text-xs font-semibold text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:ml-auto"
                   >
                     Ask Study Companion →
                   </button>
@@ -648,9 +648,9 @@ export default function TodayReviewView({
             return (
               <article
                 key={deck.id}
-                className="index-card-surface group flex flex-col justify-between rounded-2xl p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge hover:shadow-paper-lg"
+                className="index-card-surface group flex min-w-0 flex-col justify-between rounded-2xl p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-edge hover:shadow-paper-lg"
               >
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] font-semibold text-ink-muted">
                       NO. {String(idx + 1).padStart(2, '0')}
@@ -660,7 +660,7 @@ export default function TodayReviewView({
                     </span>
                   </div>
 
-                  <h4 className="mt-3 font-serif text-lg font-medium leading-snug text-ink">
+                  <h4 className="mt-3 break-words font-serif text-lg font-medium leading-snug text-ink">
                     {deck.title}
                   </h4>
 
