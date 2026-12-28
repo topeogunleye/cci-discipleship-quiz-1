@@ -7,9 +7,14 @@ interface Props {
   library: LibraryState;
   onChange: (state: LibraryState) => void;
   bookmarks: Record<string, boolean>;
+  advancedModes?: boolean;
+  onToggleAdvancedModes?: (enabled: boolean) => void;
   onOpen: (deck: DeckSummary) => void;
   onToggleBookmark: (id: string, saved: boolean) => void;
   onStartQuiz: (deck: DeckSummary) => void;
+  onStartFlashcards?: (deck: DeckSummary) => void;
+  onStartTimedExam?: (deck: DeckSummary) => void;
+  onStartWeakDrill?: (deck: DeckSummary) => void;
   onHostCohort: (deck: DeckSummary) => void;
 }
 
@@ -33,7 +38,19 @@ const filters: [LibraryState['filter'], string][] = [
 const field = 'min-h-11 min-w-0 w-full rounded-xl border border-edge bg-card px-3 text-sm text-ink focus-visible:outline-brand';
 
 export default function DeckLibrary({
-  decks, library, onChange, bookmarks, onOpen, onToggleBookmark, onStartQuiz, onHostCohort,
+  decks,
+  library,
+  onChange,
+  bookmarks,
+  advancedModes = false,
+  onToggleAdvancedModes,
+  onOpen,
+  onToggleBookmark,
+  onStartQuiz,
+  onStartFlashcards,
+  onStartTimedExam,
+  onStartWeakDrill,
+  onHostCohort,
 }: Props) {
   const { filter, book, chapter, search } = library;
   const returned = useRef<HTMLButtonElement>(null);
@@ -183,9 +200,61 @@ export default function DeckLibrary({
                   <button type="button" onClick={() => onHostCohort(deck)}
                     className="ml-auto min-h-11 text-crimson-text hover:underline">Cohort →</button>
                 </div>
+                {advancedModes && (onStartFlashcards || onStartTimedExam || onStartWeakDrill) && (
+                  <div
+                    data-testid="deck-advanced-modes-row"
+                    className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-hairline/70 pt-2.5 text-[11.5px] font-semibold"
+                  >
+                    {onStartFlashcards && (
+                      <button
+                        type="button"
+                        onClick={() => onStartFlashcards(deck)}
+                        className="min-h-11 rounded-full border border-brass/35 bg-brass-soft px-3 text-brass-text transition-colors hover:border-brass"
+                      >
+                        Flashcards
+                      </button>
+                    )}
+                    {onStartTimedExam && (
+                      <button
+                        type="button"
+                        onClick={() => onStartTimedExam(deck)}
+                        className="min-h-11 rounded-full border border-hairline bg-inset px-3 text-ink-secondary transition-colors hover:border-edge hover:text-ink"
+                      >
+                        Timed Exam
+                      </button>
+                    )}
+                    {onStartWeakDrill && (
+                      <button
+                        type="button"
+                        onClick={() => onStartWeakDrill(deck)}
+                        className="min-h-11 rounded-full border border-brand/25 bg-crimson-soft px-3 text-crimson-text transition-colors hover:bg-brand hover:text-white"
+                      >
+                        Weak Spots
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}
+        </div>
+      )}
+
+      {onToggleAdvancedModes && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-inset/70 px-4 py-3 text-xs text-ink-secondary">
+          <span>
+            {advancedModes
+              ? 'Advanced Study Modes active (Flashcards, Timed Exam & Weak Spots).'
+              : 'Want Flashcards, Timed Exams, or Weak Spots drills?'}
+          </span>
+          <button
+            type="button"
+            data-testid="library-advanced-modes-toggle"
+            onClick={() => onToggleAdvancedModes(!advancedModes)}
+            className="min-h-11 shrink-0 font-semibold text-crimson-text hover:underline"
+          >
+            {advancedModes ? 'Return to Simple mode' : 'Enable Advanced Modes'}
+          </button>
         </div>
       )}
     </section>

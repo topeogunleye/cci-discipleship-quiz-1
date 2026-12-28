@@ -14,6 +14,8 @@ export interface SyncStatusPillProps {
   status: SyncStatusSnapshot;
   modalOpen: boolean;
   openSignal?: number;
+  advancedModes?: boolean;
+  onToggleAdvancedModes?: (enabled: boolean) => void;
   onSyncNow: () => void;
   onSignIn?: (email: string, password: string) => Promise<{ error?: string }>;
   onSignUp?: (
@@ -34,6 +36,8 @@ export default function SyncStatusPill({
   status,
   modalOpen,
   openSignal = 0,
+  advancedModes = false,
+  onToggleAdvancedModes,
   onSyncNow,
   onSignIn,
   onSignUp,
@@ -427,6 +431,34 @@ export default function SyncStatusPill({
                 </form>
               )
             )}
+          </div>
+        )}
+
+        {onToggleAdvancedModes && (
+          <div className="mt-4 border-t border-hairline pt-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-ink">Advanced Study Modes</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-ink-muted">
+                  Unlock Flashcards, Timed Exam, and Weak Spots drills in Decks &amp; Studio.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={advancedModes}
+                aria-label="Toggle Advanced Study Modes"
+                data-testid="advanced-modes-switch"
+                onClick={() => onToggleAdvancedModes(!advancedModes)}
+                className={`relative inline-flex h-11 min-w-[60px] shrink-0 items-center justify-center rounded-full border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                  advancedModes
+                    ? 'border-brand bg-brand text-white shadow-seal'
+                    : 'border-edge bg-inset text-ink-secondary hover:text-ink'
+                }`}
+              >
+                {advancedModes ? 'On' : 'Off'}
+              </button>
+            </div>
           </div>
         )}
 

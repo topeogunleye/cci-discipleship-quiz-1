@@ -26,8 +26,14 @@ import { loadCachedBiblePassages } from './lib/bibleClient';
 import { registerNativeLifecycle } from './lib/nativeBridge';
 import { readQuizSession, saveQuizSession } from './lib/quizSession';
 import {
+  computeWeakCardIds,
+  readAdvancedModesEnabled,
+  saveAdvancedModesEnabled,
+} from './lib/studyPreferences';
+import {
   buildFsrsQuizQueue,
   type CachedBiblePassage,
+  type DeckQuestion,
   type QuizDeckSuggestion,
   type QuizLaunchOrigin,
   type TutorSearchDoc,
@@ -38,6 +44,8 @@ import DeckLessonBrowser from './components/DeckLessonBrowser';
 import { useDeckNavigation, type PrimaryView, type LessonJumpTarget } from './lib/deckNavigation';
 import LiveCohortView from './components/LiveCohortView';
 import FsrsQuizPanel from './components/FsrsQuizPanel';
+import FlashcardStudyPanel from './components/FlashcardStudyPanel';
+import TimedExamPanel from './components/TimedExamPanel';
 import TutorDrawer from './components/TutorDrawer';
 import BiblePassageDrawer from './components/BiblePassageDrawer';
 
@@ -96,7 +104,19 @@ export default function App() {
   const [tutorAutoScope, setTutorAutoScope] = useState(false);
   const [bibleRef, setBibleRef] = useState<string | null>(null);
   const [accountOpenSignal, setAccountOpenSignal] = useState(0);
+  const [advancedModes, setAdvancedModes] = useState<boolean>(readAdvancedModesEnabled);
+  const [extraStudySession, setExtraStudySession] = useState<{
+    mode: 'flashcards' | 'exam';
+    deck: DeckSummary;
+    questions: DeckQuestion[];
+  } | null>(null);
   const [hostCohortDeck, setHostCohortDeck] = useState<DeckSummary | null>(null);
+
+  const handleToggleAdvancedModes = useCallback((next: boolean) => {
+    setAdvancedModes(next);
+    saveAdvancedModesEnabled(next);
+    if (!next) setExtraStudySession(null);
+  }, []);
   const [quiz, setQuiz] = useState(readQuizSession);
   useLayoutEffect(() => saveQuizSession(quiz), [quiz]);
   const [quizError, setQuizError] = useState<string | null>(null);
@@ -125,6 +145,7 @@ export default function App() {
   useEffect(() => {
     quizRequest.current++;
     setQuizError(null);
+    setExtraStudySession(null);
   }, [activeView, library, studio]);
 
   function leaveQuiz() {
@@ -213,6 +234,10 @@ export default function App() {
           setTutorOpen(false);
           return true;
         }
+        if (extraStudySession) {
+          setExtraStudySession(null);
+          return true;
+        }
         if (activeView === 'decks' && studio) {
           navigation.backToLibrary();
           return true;
@@ -232,7 +257,7 @@ export default function App() {
         void syncControllerRef.current?.syncNow();
       },
     });
-  }, [bibleRef, tutorOpen, activeQuiz, activeView, studio, library, navigation.practice]);
+  }, [bibleRef, tutorOpen, extraStudySession, activeQuiz, activeView, studio, library, navigation.practice]);
 
   // The browser dispatches Escape to the topmost modal's cancel handler.
   useEffect(() => {
@@ -352,8 +377,57 @@ export default function App() {
     [handleStartQuizSuggestion],
   );
 
+  const handleStartExtraStudyMode = useCallback(
+    async (mode: 'flashcards' | 'exam', deck: DeckSummary) => {
+      const request = ++quizRequest.current;
+      setQuizError(null);
+      try {
+        const [artifact] = await Promise.all([loadDeckArtifact(deck.id), initStudyCore()]);
+        if (request !== quizRequest.current) return;
+        setExtraStudySession({
+          mode,
+          deck,
+          questions: artifact.deck.questions,
+        });
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      } catch (err) {
+        if (request !== quizRequest.current) return;
+        setQuizError(
+          err instanceof Error ? err.message : `Could not load ${deck.title} for study.`,
+        );
+      }
+    },
+    [],
+  );
+
+  const handleStartWeakSpotsDrill = useCallback(
+    async (deck: DeckSummary) => {
+      const request = ++quizRequest.current;
+      setQuizError(null);
+      try {
+        const [artifact] = await Promise.all([loadDeckArtifact(deck.id), initStudyCore()]);
+        if (request !== quizRequest.current) return;
+        const weakIds = computeWeakCardIds(artifact.deck.questions, eventLog);
+        if (weakIds.length === 0) {
+          setQuizError(
+            `No missed or hard cards in "${deck.title}" yet — answer a few cards first to build Weak Spots.`,
+          );
+          return;
+        }
+        void handleStartFocusedReview(deck, weakIds, `${deck.title} · Weak Spots`, 'weak');
+      } catch (err) {
+        if (request !== quizRequest.current) return;
+        setQuizError(
+          err instanceof Error ? err.message : `Could not load weak cards for ${deck.title}.`,
+        );
+      }
+    },
+    [eventLog, handleStartFocusedReview],
+  );
+
   const handleJumpToTimestamp = useCallback((target: LessonJumpTarget) => {
     setTutorOpen(false);
+    setExtraStudySession(null);
     openStudio({ deckId: target.deckId, lessonId: target.lessonId,
       timestampStart: target.timestampStart, citation: target });
   }, [openStudio]);
@@ -376,11 +450,11 @@ export default function App() {
     ? decks.find(d => d.id === studio.deckId || d.legacyDeckId === studio.deckId)
     : undefined;
   const quizDeck = activeView === 'today' ? activeQuiz?.suggestion : undefined;
-  const tutorDeckId = studioDeck?.id ?? quizDeck?.deckId;
-  const tutorDeckTitle = studioDeck?.title ?? quizDeck?.deckTitle;
+  const tutorDeckId = extraStudySession?.deck.id ?? studioDeck?.id ?? quizDeck?.deckId;
+  const tutorDeckTitle = extraStudySession?.deck.title ?? studioDeck?.title ?? quizDeck?.deckTitle;
 
   return (
-    <div className={`relative min-h-screen bg-canvas text-ink ${activeQuiz ? 'quiz-active' : 'pb-24 md:pb-12'}`}>
+    <div className={`relative min-h-screen bg-canvas text-ink ${activeQuiz || extraStudySession ? 'quiz-active' : 'pb-24 md:pb-12'}`}>
       {/* Subtle tactile paper grain overlay */}
       <div className="paper-grain" aria-hidden="true" />
 
@@ -479,6 +553,8 @@ export default function App() {
             <SyncStatusPill
               modalOpen={tutorOpen || bibleRef !== null}
               openSignal={accountOpenSignal}
+              advancedModes={advancedModes}
+              onToggleAdvancedModes={handleToggleAdvancedModes}
               status={syncStatus}
               onSyncNow={() => void syncControllerRef.current?.syncNow()}
               onSignIn={(email, password) =>
@@ -657,41 +733,82 @@ export default function App() {
 
             {activeView === 'decks' && (
               <div id="panel-decks" role="tabpanel" aria-labelledby="tab-decks">
-                <DeckLessonBrowser
-                  decks={decks}
-                  lessonVideos={lessonVideos}
-                  curricula={curricula}
-                  transcriptIndex={transcriptIndex}
-                  bookmarks={bookmarks}
-                  accountEmail={syncStatus.accountEmail}
-                  videoSessionReady={syncStatus.videoSessionReady}
-                  library={library}
-                  studio={studio}
-                  onLibraryChange={navigation.updateLibrary}
-                  onOpenStudio={openStudio}
-                  onUpdateStudio={navigation.updateStudio}
-                  onBack={navigation.backToLibrary}
-                  onToggleBookmark={handleToggleBookmark}
-                  onStartQuiz={handleStartDeckReview}
-                  onHostCohort={(deck) => {
-                    setHostCohortDeck(deck);
-                    setActiveView('cohort');
-                  }}
-                  onOpenBibleRef={(ref) => setBibleRef(ref)}
-                  onOpenAccount={() => setAccountOpenSignal((n) => n + 1)}
-                  onAskTutor={(prompt, deckId) => handleAskTutor(prompt, Boolean(deckId))}
-                  pausedQuizDeckId={pausedQuiz?.suggestion.deckId ?? null}
-                  onResumePausedQuiz={
-                    pausedQuiz
-                      ? () => beginPractice(pausedQuiz.suggestion.deckId, pausedQuiz.id)
-                      : undefined
-                  }
-                  onPreparePlaybackTicket={(videoId, force) =>
-                    syncControllerRef.current
-                      ? syncControllerRef.current.preparePlaybackTicket(videoId, force)
-                      : Promise.resolve(null)
-                  }
-                />
+                {extraStudySession?.mode === 'flashcards' && wasmReady ? (
+                  <FlashcardStudyPanel
+                    deck={extraStudySession.deck}
+                    questions={extraStudySession.questions}
+                    eventLog={eventLog}
+                    deviceId={syncStatus.deviceId}
+                    decks={decks}
+                    lessonVideos={lessonVideos}
+                    curricula={curricula}
+                    transcriptIndex={transcriptIndex}
+                    onRecordEvents={handleRecordEvents}
+                    onOpenBibleRef={(ref) => setBibleRef(ref)}
+                    onAskTutor={(prompt) => handleAskTutor(prompt, true)}
+                    onJumpToTimestamp={handleJumpToTimestamp}
+                    onClose={() => setExtraStudySession(null)}
+                  />
+                ) : extraStudySession?.mode === 'exam' && wasmReady ? (
+                  <TimedExamPanel
+                    deck={extraStudySession.deck}
+                    questions={extraStudySession.questions}
+                    deviceId={syncStatus.deviceId}
+                    decks={decks}
+                    lessonVideos={lessonVideos}
+                    curricula={curricula}
+                    transcriptIndex={transcriptIndex}
+                    onRecordEvents={handleRecordEvents}
+                    onOpenBibleRef={(ref) => setBibleRef(ref)}
+                    onJumpToTimestamp={handleJumpToTimestamp}
+                    onDrillMissed={(deck, missedIds) => {
+                      setExtraStudySession(null);
+                      handleStartFocusedReview(deck, missedIds, `${deck.title} · Missed`, 'weak');
+                    }}
+                    onClose={() => setExtraStudySession(null)}
+                  />
+                ) : (
+                  <DeckLessonBrowser
+                    decks={decks}
+                    lessonVideos={lessonVideos}
+                    curricula={curricula}
+                    transcriptIndex={transcriptIndex}
+                    bookmarks={bookmarks}
+                    advancedModes={advancedModes}
+                    onToggleAdvancedModes={handleToggleAdvancedModes}
+                    accountEmail={syncStatus.accountEmail}
+                    videoSessionReady={syncStatus.videoSessionReady}
+                    library={library}
+                    studio={studio}
+                    onLibraryChange={navigation.updateLibrary}
+                    onOpenStudio={openStudio}
+                    onUpdateStudio={navigation.updateStudio}
+                    onBack={navigation.backToLibrary}
+                    onToggleBookmark={handleToggleBookmark}
+                    onStartQuiz={handleStartDeckReview}
+                    onStartFlashcards={(deck) => void handleStartExtraStudyMode('flashcards', deck)}
+                    onStartTimedExam={(deck) => void handleStartExtraStudyMode('exam', deck)}
+                    onStartWeakDrill={(deck) => void handleStartWeakSpotsDrill(deck)}
+                    onHostCohort={(deck) => {
+                      setHostCohortDeck(deck);
+                      setActiveView('cohort');
+                    }}
+                    onOpenBibleRef={(ref) => setBibleRef(ref)}
+                    onOpenAccount={() => setAccountOpenSignal((n) => n + 1)}
+                    onAskTutor={(prompt, deckId) => handleAskTutor(prompt, Boolean(deckId))}
+                    pausedQuizDeckId={pausedQuiz?.suggestion.deckId ?? null}
+                    onResumePausedQuiz={
+                      pausedQuiz
+                        ? () => beginPractice(pausedQuiz.suggestion.deckId, pausedQuiz.id)
+                        : undefined
+                    }
+                    onPreparePlaybackTicket={(videoId, force) =>
+                      syncControllerRef.current
+                        ? syncControllerRef.current.preparePlaybackTicket(videoId, force)
+                        : Promise.resolve(null)
+                    }
+                  />
+                )}
               </div>
             )}
 
@@ -712,7 +829,7 @@ export default function App() {
       {/* Mobile Floating Glass Pill Dock (Capacitor iOS/Android & small viewports) */}
       <nav
         aria-label="Mobile navigation"
-        hidden={!!activeQuiz}
+        hidden={Boolean(activeQuiz || extraStudySession)}
         className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 sm:inset-x-4 md:hidden"
       >
         <div className="study-pill-dock mx-auto grid h-14 max-w-sm grid-cols-3 rounded-full p-1.5">
@@ -766,7 +883,7 @@ export default function App() {
       <BiblePassageDrawer
         reference={bibleRef}
         isOnline={syncStatus.isOnline}
-        returnToQuiz={Boolean(activeQuiz && activeView === 'today')}
+        returnToQuiz={Boolean((activeQuiz && activeView === 'today') || extraStudySession)}
         onClose={handleCloseBible}
         onPassageCached={refreshCachedPassages}
         onAskTutor={handleAskTutor}
