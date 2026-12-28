@@ -21,6 +21,8 @@ export interface DeckLessonBrowserProps {
   curricula: Record<string, CurriculumPayload['curriculum']>;
   transcriptIndex: TranscriptIndexEntry[];
   bookmarks: Record<string, boolean>;
+  advancedModes?: boolean;
+  onToggleAdvancedModes?: (enabled: boolean) => void;
   accountEmail?: string | null;
   videoSessionReady?: boolean;
   library: LibraryState;
@@ -31,6 +33,9 @@ export interface DeckLessonBrowserProps {
   onBack: () => void;
   onToggleBookmark: (deckId: string, nextValue: boolean) => void;
   onStartQuiz: (deck: DeckSummary) => void;
+  onStartFlashcards?: (deck: DeckSummary) => void;
+  onStartTimedExam?: (deck: DeckSummary) => void;
+  onStartWeakDrill?: (deck: DeckSummary) => void;
   onHostCohort: (deck: DeckSummary) => void;
   onOpenBibleRef: (reference: string) => void;
   onOpenAccount?: () => void;
@@ -82,8 +87,9 @@ export default function DeckLessonBrowser(props: DeckLessonBrowserProps) {
 
 function LessonStudio({
   selectedDeck, studio, lessonVideos, curricula, transcriptIndex, bookmarks,
-  accountEmail, videoSessionReady, onUpdateStudio, onToggleBookmark, onStartQuiz,
-  onHostCohort, onOpenBibleRef, onOpenAccount, onAskTutor, pausedQuizDeckId, onResumePausedQuiz,
+  advancedModes = false, accountEmail, videoSessionReady, onUpdateStudio, onToggleBookmark,
+  onStartQuiz, onStartFlashcards, onStartTimedExam, onStartWeakDrill, onHostCohort,
+  onOpenBibleRef, onOpenAccount, onAskTutor, pausedQuizDeckId, onResumePausedQuiz,
   onPreparePlaybackTicket,
 }: DeckLessonBrowserProps & { selectedDeck: DeckSummary; studio: StudioLocation }) {
   const jumpTarget = studio.citation;
@@ -454,6 +460,33 @@ function LessonStudio({
               >
                 Ask Tutor
               </button>
+              {advancedModes && onStartFlashcards && (
+                <button
+                  type="button"
+                  onClick={() => onStartFlashcards(selectedDeck)}
+                  className="min-h-10 rounded-full border border-brass/35 bg-brass-soft px-3.5 py-1.5 text-xs font-semibold text-brass-text transition-colors hover:border-brass sm:min-h-[38px]"
+                >
+                  Flashcards
+                </button>
+              )}
+              {advancedModes && onStartTimedExam && (
+                <button
+                  type="button"
+                  onClick={() => onStartTimedExam(selectedDeck)}
+                  className="min-h-10 rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink sm:min-h-[38px]"
+                >
+                  Timed Exam
+                </button>
+              )}
+              {advancedModes && onStartWeakDrill && (
+                <button
+                  type="button"
+                  onClick={() => onStartWeakDrill(selectedDeck)}
+                  className="min-h-10 rounded-full border border-brand/25 bg-crimson-soft px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white sm:min-h-[38px]"
+                >
+                  Weak Spots
+                </button>
+              )}
             </div>
           </div>
 

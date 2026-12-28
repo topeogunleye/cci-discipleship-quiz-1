@@ -599,4 +599,65 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
     await page.getByRole('button', { name: 'CCI Discipleship', exact: true }).click();
     await expect(searchBox).toHaveValue('Soteriology');
   });
+
+  test('PR 3: Advanced Study Modes stays off by default, persists toggle, and runs Flashcards, Timed Exam, and Weak Spots at 320px', async ({
+    page,
+  }) => {
+    await setupCloudFixtures(page, { supabaseConfigured: false });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/');
+    await expect(page.getByTestId('today-review-view')).toBeVisible();
+
+    // 1. Default Simple v2 hides Advanced Study Modes rows on deck cards
+    await page.getByTestId('mobile-nav-decks').click();
+    await expect(page.getByTestId('deck-advanced-modes-row')).toHaveCount(0);
+
+    // 2. Enable via Account & Backup switch, verify persistence across reload
+    await page.getByTestId('sync-status-pill').click();
+    const advSwitch = page.getByTestId('advanced-modes-switch');
+    await expect(advSwitch).toHaveAttribute('aria-checked', 'false');
+    await advSwitch.click();
+    await expect(advSwitch).toHaveAttribute('aria-checked', 'true');
+    await page.getByTestId('sync-details-dialog').getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByTestId('deck-advanced-modes-row').first()).toBeVisible();
+
+    await page.reload();
+    await page.getByTestId('mobile-nav-decks').click();
+    await expect(page.getByTestId('deck-advanced-modes-row').first()).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+
+    // 3. Flashcards: flip card, mark "Still learning" (creates a weak spot in CRDT log), and exit
+    const firstDeckRow = page.getByTestId('deck-advanced-modes-row').first();
+    await firstDeckRow.getByRole('button', { name: 'Flashcards' }).click();
+    await expect(page.getByTestId('flashcard-study-panel')).toBeVisible();
+    await expect(page.getByTestId('flashcard-answer-face')).toHaveCount(0);
+    await page.getByTestId('flashcard-flip-btn').click();
+    await expect(page.getByTestId('flashcard-answer-face')).toBeVisible();
+    await page.getByTestId('flashcard-still-learning').click();
+    await expect(page.getByTestId('flashcard-counter')).toContainText('02 /');
+    await page.getByTestId('flashcard-study-panel').getByRole('button', { name: 'Exit' }).click();
+
+    // 4. Timed Exam: never reveals answers before submission; submitting reveals results cleanly
+    await firstDeckRow.getByRole('button', { name: 'Timed Exam' }).click();
+    await expect(page.getByTestId('timed-exam-panel')).toBeVisible();
+    await page.getByTestId('timed-exam-start-btn').click();
+    await expect(page.getByTestId('timed-exam-active')).toBeVisible();
+    await page.getByTestId('exam-option-A').click();
+    await expect(page.getByTestId('timed-exam-active')).not.toContainText('Why this answer?');
+    await expect(page.getByTestId('timed-exam-results')).toHaveCount(0);
+    await page.getByTestId('timed-exam-submit').click();
+    await expect(page.getByTestId('timed-exam-results')).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+    await page.getByTestId('timed-exam-results').getByRole('button', { name: 'Back' }).click();
+
+    // 5. Weak Spots launches an exact Practice focus quiz on the weak card(s)
+    await firstDeckRow.getByRole('button', { name: 'Weak Spots' }).click();
+    const quizPanel = page.getByTestId('fsrs-quiz-panel');
+    await expect(quizPanel).toBeVisible();
+    await expect(quizPanel).toContainText('Practice focus');
+  });
 });
