@@ -90,7 +90,8 @@ export default function TutorDrawer({
 }: TutorDrawerProps) {
   const [turns, setTurns] = useState<TutorTurn[]>([]);
   const [input, setInput] = useState('');
-  const [scopeToDeck, setScopeToDeck] = useState(false);
+  // Default to current-deck scope whenever opened from Lesson Studio or an active Quiz.
+  const [scopeToDeck, setScopeToDeck] = useState<boolean>(() => Boolean(activeDeckId));
   const [isStreaming, setIsStreaming] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
@@ -110,6 +111,7 @@ export default function TutorDrawer({
 
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const stopRef = useRef<HTMLButtonElement | null>(null);
 
@@ -136,7 +138,7 @@ export default function TutorDrawer({
   }, []);
 
   useEffect(() => {
-    if (scrollRef.current) {
+    if (scrollRef.current && isNearBottomRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [turns]);
@@ -161,6 +163,7 @@ export default function TutorDrawer({
 
     setInput('');
     setSelectedScripture(null);
+    isNearBottomRef.current = true;
     setTurns((prev) => [
       ...prev,
       { id: userTurnId, role: 'user', text: query },
@@ -453,7 +456,7 @@ function renderInlineMarkdown(text: string) {
                         : 'Available when connected'
                     }
                     onClick={() => selectModePreference('online')}
-                    className={`min-h-[28px] rounded-full px-2.5 py-0.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-45 ${
+                    className={`min-h-11 rounded-full px-3 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-[34px] sm:px-2.5 sm:py-0.5 ${
                       effectiveOnline
                         ? 'bg-card text-ink shadow-sm'
                         : 'text-ink-muted hover:text-ink'
@@ -467,7 +470,7 @@ function renderInlineMarkdown(text: string) {
                     aria-pressed={!effectiveOnline}
                     title="Search saved lessons instantly on this device"
                     onClick={() => selectModePreference('offline')}
-                    className={`min-h-[28px] rounded-full px-2.5 py-0.5 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                    className={`min-h-11 rounded-full px-3 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:min-h-[34px] sm:px-2.5 sm:py-0.5 ${
                       !effectiveOnline
                         ? 'bg-card text-ink shadow-sm'
                         : 'text-ink-muted hover:text-ink'
@@ -503,17 +506,21 @@ function renderInlineMarkdown(text: string) {
 
         {/* Optional deck scope toggle */}
         {activeDeckId && (
-          <div className="flex items-center justify-between border-b border-hairline bg-inset/80 px-4 py-2 text-xs sm:px-6 sm:py-2.5">
+          <div
+            data-testid="tutor-scope-bar"
+            className="flex items-center justify-between border-b border-hairline bg-inset/80 px-4 py-1.5 text-xs sm:px-6 sm:py-2"
+          >
             <span className="truncate text-ink-secondary">
               Scope:{' '}
-              <strong className="font-medium text-ink">
+              <strong data-testid="tutor-scope-label" className="font-medium text-ink">
                 {scopeToDeck ? activeDeckTitle || activeDeckId : 'All lessons & decks'}
               </strong>
             </span>
             <button
               type="button"
+              data-testid="tutor-scope-toggle"
               onClick={() => setScopeToDeck((s) => !s)}
-              className="ml-3 shrink-0 font-semibold text-crimson-text hover:underline"
+              className="ml-3 min-h-11 shrink-0 px-1 font-semibold text-crimson-text hover:underline sm:min-h-[32px]"
             >
               {scopeToDeck ? 'Search all lessons' : 'Only current deck'}
             </button>
@@ -559,29 +566,28 @@ function renderInlineMarkdown(text: string) {
           </div>
         )}
 
-        {/* Editorial Margin Thread */}
-        <div ref={scrollRef} className="editorial-scroll flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        {/* Editorial Margin Thread — pauses auto-scroll if reader scrolls up while streaming */}
+        <div
+          ref={scrollRef}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          }}
+          className="editorial-scroll flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:space-y-5 sm:px-6 sm:py-5"
+        >
           {turns.length === 0 ? (
-            <div className="space-y-5">
-              <blockquote className="rounded-r-2xl border-l-[3px] border-l-brand bg-inset px-5 py-4">
-                <p className="font-serif text-base font-medium text-ink">
-                  Grounded strictly in your CCI lessons &amp; cached Scripture
+            <div className="space-y-4 sm:space-y-5">
+              <blockquote className="rounded-r-2xl border-l-[3px] border-l-brand bg-inset px-4 py-3 sm:px-5 sm:py-4">
+                <p className="font-serif text-[15px] font-medium text-ink sm:text-base">
+                  Grounded in your CCI lessons &amp; Scripture
                 </p>
-                <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">
-                  Every substantive answer links directly to{' '}
-                  <span className="rounded-full bg-crimson-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-crimson-text">
-                    [Lesson X · MM:SS]
-                  </span>{' '}
-                  timestamps and{' '}
-                  <span className="rounded-full bg-brass-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brass-text">
-                    [Book Ch:V]
-                  </span>{' '}
-                  passages. Works offline too—questions automatically search your saved lessons on
-                  this device.
+                <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                  Answers cite clickable lesson timestamps and verses, and fall back to saved
+                  lessons when offline.
                 </p>
               </blockquote>
 
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
                   Suggested Inquiries
                 </p>
@@ -590,7 +596,7 @@ function renderInlineMarkdown(text: string) {
                     key={prompt}
                     type="button"
                     onClick={() => void submitQuestion(prompt)}
-                    className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-hairline bg-inset/70 px-4 py-3 text-left text-xs leading-relaxed text-ink-secondary transition-all hover:border-brand/40 hover:bg-card hover:text-ink hover:shadow-paper"
+                    className="group flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-hairline bg-inset/70 px-3.5 py-2.5 text-left text-xs leading-snug text-ink-secondary transition-all hover:border-brand/40 hover:bg-card hover:text-ink hover:shadow-paper sm:px-4 sm:py-3"
                   >
                     <span>{prompt}</span>
                     <span className="shrink-0 font-mono text-ink-muted transition-transform group-hover:translate-x-0.5 group-hover:text-crimson-text">

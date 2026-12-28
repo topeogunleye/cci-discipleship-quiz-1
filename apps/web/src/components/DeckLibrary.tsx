@@ -84,13 +84,13 @@ export default function DeckLibrary({
   }
 
   return (
-    <section aria-label="Deck catalog" className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <section aria-label="Deck catalog" className="space-y-3.5 sm:space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-crimson-text">
+          <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-crimson-text sm:text-[11px] sm:tracking-[0.18em]">
             Study library
           </p>
-          <h1 className="mt-1 font-serif text-3xl font-medium text-ink sm:text-4xl">
+          <h1 className="mt-0.5 font-serif text-2xl font-medium text-ink sm:mt-1 sm:text-4xl">
             Decks &amp; lessons
           </h1>
         </div>
@@ -100,11 +100,11 @@ export default function DeckLibrary({
             value={search} onChange={e => change({ search: e.target.value })} />
         </label>
       </div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Curriculum filter">
+      <div className="flex flex-wrap gap-1.5 sm:gap-2" role="group" aria-label="Curriculum filter">
         {filters.map(([id, label]) => (
           <button type="button" key={id} aria-pressed={filter === id} aria-label={label}
-            onClick={() => { if (filter !== id) onChange({ ...emptyLibrary, filter: id }); }}
-            className={`min-h-11 rounded-full border px-3.5 text-xs font-semibold focus-visible:outline-brand ${filter === id
+            onClick={() => { if (filter !== id) onChange({ ...emptyLibrary, filter: id, search }); }}
+            className={`min-h-11 rounded-full border px-3 text-xs font-semibold focus-visible:outline-brand sm:px-3.5 ${filter === id
               ? 'border-transparent bg-ink text-canvas'
               : 'border-hairline bg-card text-ink-secondary hover:border-edge'}`}>
             {label}
@@ -149,13 +149,13 @@ export default function DeckLibrary({
             : 'No decks match. Try a different title or reset your filters.'}
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {results.map(({ deck }) => {
             const saved = Boolean(bookmarks[deck.id]);
             const last = library.lastDeck === deck.id;
             return (
               <article key={deck.id} data-deck-id={deck.id}
-                className={`index-card-surface flex min-w-0 flex-col justify-between rounded-2xl p-4 sm:p-5 ${last ? 'ring-1 ring-brand' : ''}`}>
+                className={`index-card-surface flex min-w-0 flex-col justify-between rounded-2xl p-3.5 sm:p-5 ${last ? 'ring-1 ring-brand' : ''}`}>
                 <div className="flex items-start justify-between gap-2">
                   <button type="button" onClick={() => onOpen(deck)}
                     ref={last ? returned : undefined}
@@ -163,7 +163,7 @@ export default function DeckLibrary({
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                       {curriculumName(deck.curriculum)} · {deck.questions} questions
                     </span>
-                    <span className="mt-2 block font-serif text-xl font-medium leading-snug text-ink">
+                    <span className="mt-1 block font-serif text-lg font-medium leading-snug text-ink sm:mt-2 sm:text-xl">
                       {titleOf(deck)}
                     </span>
                   </button>
@@ -173,7 +173,7 @@ export default function DeckLibrary({
                     {saved ? '★' : '☆'}
                   </button>
                 </div>
-                <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 text-xs font-semibold">
+                <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-hairline pt-2.5 text-xs font-semibold sm:mt-5 sm:pt-3">
                   <button type="button" onClick={() => onOpen(deck)}
                     className="min-h-11 rounded-full bg-brand px-4 text-white hover:bg-brand-dark">
                     Open lesson

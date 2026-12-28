@@ -66,7 +66,10 @@ export interface SyncTransport {
     baseVersion: number;
     deltaEvents: StudyEvent[];
     fullMergedLog: StudyEvent[];
-    buildV2Envelope: (merged: StudyEvent[]) => Record<string, unknown>;
+    buildV2Envelope: (
+      merged: StudyEvent[],
+      existingRemoteData?: unknown,
+    ) => Record<string, unknown>;
   }): Promise<SyncTransportResult>;
 }
 
@@ -109,22 +112,44 @@ function generateDeviceId(): string {
   return `web-${hex}`;
 }
 
+const MAX_PROGRESS_DOC_BYTES = 5 * 1024 * 1024; // Matches Supabase sync_user_progress 5 MB cap
+
+function asPlainObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function pickLatestIsoDate(a: unknown, b: string | null): string | null {
+  const isoA = typeof a === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a) ? a : null;
+  if (!isoA) return b;
+  if (!b) return isoA;
+  return isoA >= b ? isoA : b;
+}
+
 /**
  * Build a Supabase `user_progress` snapshot compatible with the existing v1 RPC validator
- * (`p_data ->> 'schemaVersion' = '2'`) while carrying the v2 CRDT `v2EventLog`.
+ * (`p_data ->> 'schemaVersion' = '2'`) while carrying the v2 CRDT `v2EventLog` AND
+ * preserving all legacy v1 deck progress, `completedToday`, `streak`, `deviceCounters`,
+ * and any extra fields already stored in `existingRemoteData`.
  */
 export function buildSupabaseProgressEnvelope(
   mergedLog: StudyEvent[],
   deviceId: string,
+  existingRemoteData?: unknown,
 ): Record<string, unknown> {
+  const remoteRoot = asPlainObject(existingRemoteData);
+  const remoteProgress = asPlainObject(remoteRoot.progress);
+  const remoteCompletedToday = asPlainObject(remoteRoot.completedToday);
+  const remoteStreak = asPlainObject(remoteRoot.streak);
+  const remoteDeviceCounters = asPlainObject(remoteRoot.deviceCounters);
+
   const state = reduceLog(mergedLog);
-  const progressByDeck: Record<string, { cards: Record<string, unknown>; best: null }> = {};
+  const progressByDeck: Record<string, unknown> = { ...remoteProgress };
+  const v2Cards: Record<string, unknown> = {};
 
   for (const [cardId, card] of Object.entries(state.cards)) {
-    // Store under a stable v2 bucket while preserving individual card FSRS metrics
-    const bucket = 'v2-fsrs';
-    if (!progressByDeck[bucket]) progressByDeck[bucket] = { cards: {}, best: null };
-    progressByDeck[bucket].cards[cardId] = {
+    v2Cards[cardId] = {
       attempts: card.attempts,
       misses: Math.max(0, card.attempts - card.correct),
       lastSeen: card.last_review_ms ?? card.last_answer_ms ?? 0,
@@ -133,16 +158,34 @@ export function buildSupabaseProgressEnvelope(
       difficulty: card.difficulty ?? null,
     };
   }
+  if (Object.keys(v2Cards).length > 0 || progressByDeck['v2-fsrs']) {
+    progressByDeck['v2-fsrs'] = { cards: v2Cards, best: null };
+  }
 
-  const lastStreakDate =
+  const completedToday: Record<string, unknown> = { ...remoteCompletedToday };
+  for (const day of state.streak_days) {
+    if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      completedToday[day] = true;
+    }
+  }
+
+  const v2LastStreakDate =
     state.streak_days.length > 0 ? state.streak_days[state.streak_days.length - 1] : null;
+  const lastStreakDate = pickLatestIsoDate(remoteStreak.lastStreakDate, v2LastStreakDate);
 
   return {
+    ...remoteRoot,
     schemaVersion: 2,
     progress: progressByDeck,
-    completedToday: {},
-    streak: { lastStreakDate },
-    deviceCounters: { [deviceId]: { events: mergedLog.length } },
+    completedToday,
+    streak: {
+      ...remoteStreak,
+      lastStreakDate,
+    },
+    deviceCounters: {
+      ...remoteDeviceCounters,
+      [deviceId]: { events: mergedLog.length },
+    },
     v2EventLog: mergedLog,
   };
 }
@@ -183,7 +226,10 @@ export class DefaultSyncTransport implements SyncTransport {
     baseVersion: number;
     deltaEvents: StudyEvent[];
     fullMergedLog: StudyEvent[];
-    buildV2Envelope: (merged: StudyEvent[]) => Record<string, unknown>;
+    buildV2Envelope: (
+      merged: StudyEvent[],
+      existingRemoteData?: unknown,
+    ) => Record<string, unknown>;
   }): Promise<SyncTransportResult> {
     // Path 1: Authenticated Supabase RPC with optimistic CAS
     if (this.supabase && this.session) {
@@ -203,7 +249,16 @@ export class DefaultSyncTransport implements SyncTransport {
       const remoteVersion = Number.isInteger(remoteDoc.version) ? Number(remoteDoc.version) : 0;
       const remoteEvents = extractRemoteEvents(remoteDoc.data);
       const merged = mergeLogs(params.fullMergedLog, remoteEvents);
-      const envelope = params.buildV2Envelope(merged);
+      const envelope = params.buildV2Envelope(merged, remoteDoc.data);
+      const encodedBytes = new TextEncoder().encode(JSON.stringify(envelope)).byteLength;
+      if (encodedBytes > MAX_PROGRESS_DOC_BYTES) {
+        return {
+          ok: false,
+          version: remoteVersion,
+          remoteEvents,
+          error: 'Study progress backup exceeds the 5 MB cloud storage limit.',
+        };
+      }
 
       const writeRes = await this.supabase.rpc('sync_user_progress', {
         p_expected_version: remoteVersion,
@@ -737,10 +792,37 @@ export class OfflineSyncController {
 
   async signIn(email: string, password: string): Promise<{ error?: string }> {
     if (!this.supabaseClient) return { error: 'Cloud account service is not configured.' };
-    const { data, error } = await this.supabaseClient.auth.signInWithPassword({ email, password });
+    const { data, error } = await this.supabaseClient.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
     if (error) return { error: error.message };
     await this.applySession(data.session ?? null);
     return {};
+  }
+
+  async signUp(
+    email: string,
+    password: string,
+  ): Promise<{ error?: string; confirmationRequired?: boolean }> {
+    if (!this.supabaseClient) return { error: 'Cloud account service is not configured.' };
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) return { error: 'Enter a valid email address.' };
+    if (password.length < 8) {
+      return { error: 'Password must be at least 8 characters long.' };
+    }
+    const { data, error } = await this.supabaseClient.auth.signUp({
+      email: trimmedEmail,
+      password,
+      options:
+        typeof window !== 'undefined' ? { emailRedirectTo: window.location.origin } : undefined,
+    });
+    if (error) return { error: error.message };
+    if (data.session) {
+      await this.applySession(data.session);
+      return { confirmationRequired: false };
+    }
+    return { confirmationRequired: true };
   }
 
   async signOut(): Promise<void> {
@@ -903,7 +985,8 @@ export class OfflineSyncController {
           baseVersion: this.checkpoint.version,
           deltaEvents,
           fullMergedLog: this.eventLog,
-          buildV2Envelope: (merged) => buildSupabaseProgressEnvelope(merged, this.deviceId),
+          buildV2Envelope: (merged, existingRemoteData) =>
+            buildSupabaseProgressEnvelope(merged, this.deviceId, existingRemoteData),
         });
 
         // Account signed out or switched while request was in flight — do not apply stale status.

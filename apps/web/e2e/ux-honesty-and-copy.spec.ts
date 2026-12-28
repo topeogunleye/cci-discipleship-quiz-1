@@ -532,4 +532,71 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
     await drawer.getByRole('button', { name: 'Back to question' }).click();
     await expect(drawer).toBeHidden();
   });
+
+  test('PR 2: guest Sign-Up flow, Cohort 320px join clearance, Library search persistence, and Tutor default deck scope', async ({
+    page,
+  }) => {
+    await setupCloudFixtures(page, { supabaseConfigured: true });
+    await page.route('**/auth/v1/signup**', (route) =>
+      route.fulfill({
+        status: 200,
+        json: {
+          user: { id: 'user-new', email: 'new.disciple@example.invalid' },
+          session: null,
+        },
+      }),
+    );
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/');
+    await expect(page.getByTestId('today-review-view')).toBeVisible();
+
+    // 1. Record 1 local study review as a guest, then open Sync & Account -> no "Waiting to sync" row, and self-service Create account works
+    await page.getByTestId('start-adaptive-review-btn').click();
+    await expect(page.getByTestId('fsrs-quiz-panel')).toBeVisible();
+
+    // 1a. Opening Tutor directly from an active quiz defaults scope to the active deck
+    await page.getByTestId('open-tutor-btn').click();
+    await expect(page.getByTestId('tutor-scope-label')).not.toHaveText('All lessons & decks');
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.press('a');
+    await page.keyboard.press('3');
+    await page.getByRole('button', { name: 'Exit' }).click();
+
+    await page.getByTestId('sync-status-pill').click();
+    const syncPanel = page.getByTestId('sync-details-dialog');
+    await expect(syncPanel).toBeVisible();
+    await expect(syncPanel.getByTestId('sync-waiting-count')).toHaveCount(0);
+    await expect(syncPanel).toContainText('Saved on this device');
+
+    // Switch to Create account mode, test email confirmation path
+    await syncPanel.getByTestId('toggle-auth-mode-btn').click();
+    await syncPanel.getByPlaceholder('Email').fill('new.disciple@example.invalid');
+    await syncPanel.getByPlaceholder('Password (8+ characters)').fill('strongpass123');
+    await syncPanel.getByRole('button', { name: 'Create account' }).click();
+    await expect(syncPanel.getByTestId('sync-auth-notice')).toContainText('Check your inbox');
+    await syncPanel.getByRole('button', { name: 'Close' }).click();
+
+    // 2. Cohort at 320×568: Room Code input appears above Display Name and Join CTA clears the mobile dock
+    await page.getByTestId('mobile-nav-cohort').click();
+    await expect(page.getByTestId('live-cohort-view')).toBeVisible();
+    const codeBox = await page.getByTestId('cohort-join-code').boundingBox();
+    const nameBox = await page.getByTestId('cohort-display-name').boundingBox();
+    const joinBtnBox = await page.getByTestId('cohort-join-submit').boundingBox();
+    const dockBox = await page.getByTestId('mobile-nav-cohort').boundingBox();
+    expect(codeBox).not.toBeNull();
+    expect(nameBox).not.toBeNull();
+    expect(joinBtnBox).not.toBeNull();
+    expect(dockBox).not.toBeNull();
+    expect(codeBox!.y).toBeLessThan(nameBox!.y);
+    expect(joinBtnBox!.y + joinBtnBox!.height + 8).toBeLessThanOrEqual(dockBox!.y);
+
+    // 3. DeckLibrary preserves typed search query when switching between edition filters
+    await page.getByTestId('mobile-nav-decks').click();
+    const searchBox = page.getByRole('searchbox', { name: 'Search decks' });
+    await searchBox.fill('Soteriology');
+    await page.getByRole('button', { name: 'CCI Discipleship', exact: true }).click();
+    await expect(searchBox).toHaveValue('Soteriology');
+  });
 });

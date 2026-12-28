@@ -13,8 +13,13 @@ import { describeSyncStatus } from '../lib/syncStatusModel';
 export interface SyncStatusPillProps {
   status: SyncStatusSnapshot;
   modalOpen: boolean;
+  openSignal?: number;
   onSyncNow: () => void;
   onSignIn?: (email: string, password: string) => Promise<{ error?: string }>;
+  onSignUp?: (
+    email: string,
+    password: string,
+  ) => Promise<{ error?: string; confirmationRequired?: boolean }>;
   onSignOut?: () => Promise<void>;
 }
 
@@ -28,8 +33,10 @@ interface PopoverPosition {
 export default function SyncStatusPill({
   status,
   modalOpen,
+  openSignal = 0,
   onSyncNow,
   onSignIn,
+  onSignUp,
   onSignOut,
 }: SyncStatusPillProps) {
   const [requested, setRequested] = useState(false);
@@ -38,9 +45,14 @@ export default function SyncStatusPill({
   useEffect(() => {
     if (modalOpen) setRequested(false);
   }, [modalOpen]);
+  useEffect(() => {
+    if (openSignal > 0 && !modalOpen) setRequested(true);
+  }, [openSignal, modalOpen]);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [popoverPos, setPopoverPos] = useState<PopoverPosition | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -150,12 +162,39 @@ export default function SyncStatusPill({
     (firstAction ?? panel).focus({ preventScroll: true });
   }, [panelReady, view.showSyncAction, status.accountEmail]);
 
-  async function handleSignIn(e: FormEvent) {
+  async function handleAuthSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!onSignIn || !email.trim() || !password) return;
-    setSubmitting(true);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) return;
     setAuthError(null);
-    const res = await onSignIn(email.trim(), password);
+    setAuthNotice(null);
+
+    if (authMode === 'signup') {
+      if (!onSignUp) return;
+      if (password.length < 8) {
+        setAuthError('Password must be at least 8 characters long.');
+        return;
+      }
+      setSubmitting(true);
+      const res = await onSignUp(trimmedEmail, password);
+      setSubmitting(false);
+      if (res.error) {
+        setAuthError(res.error);
+      } else {
+        setPassword('');
+        if (res.confirmationRequired) {
+          setAuthNotice(
+            `Account created for ${trimmedEmail}. Check your inbox to confirm your email, then sign in.`,
+          );
+          setAuthMode('signin');
+        }
+      }
+      return;
+    }
+
+    if (!onSignIn) return;
+    setSubmitting(true);
+    const res = await onSignIn(trimmedEmail, password);
     setSubmitting(false);
     if (res.error) {
       setAuthError(res.error);
@@ -208,19 +247,32 @@ export default function SyncStatusPill({
       >
         <div className="flex items-start justify-between gap-2 border-b border-hairline pb-3">
           <div className="min-w-0">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
-              Account &amp; Backup
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
+                Account &amp; Backup
+              </p>
+              <span className="shrink-0 rounded-full border border-hairline bg-subtle px-2 py-0.5 text-[10.5px] font-semibold text-ink-secondary">
+                {view.accountBadge}
+              </span>
+            </div>
             <h3
               data-testid="sync-details-heading"
-              className="mt-0.5 font-serif text-base font-medium text-ink"
+              className="mt-1 font-serif text-base font-medium text-ink"
             >
               {view.heading}
             </h3>
           </div>
-          <span className="shrink-0 rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-ink-secondary">
-            {view.accountBadge}
-          </span>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={() => {
+              setRequested(false);
+              triggerRef.current?.focus();
+            }}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-secondary transition-colors hover:border-edge hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+          >
+            ✕
+          </button>
         </div>
 
         <p
@@ -244,9 +296,9 @@ export default function SyncStatusPill({
             </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <dt className="text-ink-muted">Saved on device</dt>
+            <dt className="text-ink-muted">Saved on this device</dt>
             <dd className="font-mono font-semibold text-ink">
-              {status.totalEvents} {status.totalEvents === 1 ? 'record' : 'records'}
+              {status.totalEvents} {status.totalEvents === 1 ? 'study record' : 'study records'}
             </dd>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -270,8 +322,8 @@ export default function SyncStatusPill({
           </p>
         )}
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          {view.showSyncAction && (
+        {view.showSyncAction && (
+          <div className="mt-4 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={onSyncNow}
@@ -280,20 +332,8 @@ export default function SyncStatusPill({
             >
               {view.syncActionLabel}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setRequested(false);
-              triggerRef.current?.focus();
-            }}
-            className={`min-h-[44px] rounded-full border border-edge px-3.5 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card ${
-              view.showSyncAction ? '' : 'ml-auto'
-            }`}
-          >
-            Close
-          </button>
-        </div>
+          </div>
+        )}
 
         {status.supabaseConfigured && (
           <div className="mt-4 border-t border-hairline pt-3.5">
@@ -314,9 +354,11 @@ export default function SyncStatusPill({
               </div>
             ) : (
               onSignIn && (
-                <form onSubmit={handleSignIn} className="space-y-2.5">
+                <form onSubmit={handleAuthSubmit} className="space-y-2.5">
                   <p className="text-xs font-semibold text-ink">
-                    Sign in for cloud sync &amp; lesson videos
+                    {authMode === 'signup'
+                      ? 'Create an account to back up progress & watch lesson videos'
+                      : 'Sign in to back up progress & watch lesson videos'}
                   </p>
                   <input
                     type="email"
@@ -331,21 +373,57 @@ export default function SyncStatusPill({
                   <input
                     type="password"
                     aria-label="Password"
-                    autoComplete="current-password"
+                    autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Password"
+                    placeholder={authMode === 'signup' ? 'Password (8+ characters)' : 'Password'}
+                    minLength={authMode === 'signup' ? 8 : undefined}
                     required
                     className="min-h-[44px] w-full rounded-xl border border-edge bg-inset px-3 py-2 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                   />
-                  {authError && <p className="text-xs text-crimson-text">{authError}</p>}
+                  {authError && (
+                    <p role="alert" className="text-xs text-crimson-text">
+                      {authError}
+                    </p>
+                  )}
+                  {authNotice && (
+                    <p
+                      role="status"
+                      data-testid="sync-auth-notice"
+                      className="rounded-xl border border-olive/30 bg-olive-soft px-3 py-2 text-xs text-olive-text"
+                    >
+                      {authNotice}
+                    </p>
+                  )}
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="min-h-[44px] w-full rounded-full border border-brand/50 bg-crimson-soft px-3 py-2 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                    className="min-h-[44px] w-full rounded-full bg-brand px-3 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:opacity-50"
                   >
-                    {submitting ? 'Signing in…' : 'Sign in'}
+                    {submitting
+                      ? authMode === 'signup'
+                        ? 'Creating account…'
+                        : 'Signing in…'
+                      : authMode === 'signup'
+                        ? 'Create account'
+                        : 'Sign in'}
                   </button>
+                  {onSignUp && (
+                    <button
+                      type="button"
+                      data-testid="toggle-auth-mode-btn"
+                      onClick={() => {
+                        setAuthError(null);
+                        setAuthNotice(null);
+                        setAuthMode((m) => (m === 'signin' ? 'signup' : 'signin'));
+                      }}
+                      className="min-h-[44px] w-full rounded-full border border-hairline bg-inset px-3 py-2 text-xs font-semibold text-ink-secondary transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                    >
+                      {authMode === 'signup'
+                        ? 'Already have an account? Sign in instead'
+                        : 'Need an account? Create one'}
+                    </button>
+                  )}
                 </form>
               )
             )}

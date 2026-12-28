@@ -14,6 +14,7 @@ import {
   OfflineSyncController,
   type SyncTransport,
 } from '../src/lib/syncEngine';
+import { describeSyncStatus } from '../src/lib/syncStatusModel';
 import { extractBibleReferences } from '../src/lib/bibleClient';
 
 beforeAll(async () => {
@@ -133,6 +134,70 @@ describe('OfflineSyncController (IndexedDB + WASM CRDT merge + Supabase delta sy
     expect(envelope.schemaVersion).toBe(2);
     expect(Array.isArray(envelope.v2EventLog)).toBe(true);
     expect((envelope.v2EventLog as StudyEvent[]).length).toBe(1);
+  });
+
+  it('preserves existing v1 legacy deck progress, streaks, completedToday, and extra fields when syncing v2', () => {
+    const legacyRemote = {
+      schemaVersion: 2,
+      progress: {
+        'd-discipleship-experience-section-1-soteriology': {
+          cards: { 'c-1': { attempts: 4, misses: 1, lastSeen: 1_700_000_000_000 } },
+          best: { pct: 92, date: 1_700_000_000_000 },
+        },
+      },
+      completedToday: { '2026-12-20': true },
+      streak: { lastStreakDate: '2026-12-25', current: 5 },
+      deviceCounters: { 'legacy-phone-1': { progress: {} } },
+      watchHistory: { 'section-01-justification': { positionSec: 185 } },
+    };
+
+    const ev = makeStudyEvent({
+      id: 'ev_v2_preserve_1',
+      kind: 'review_rated',
+      ts_ms: Date.UTC(2026, 11, 27, 12, 0, 0),
+      device_id: 'web-v2-device',
+      card_id: 'q_v2_card',
+      grade: 4,
+    });
+
+    const mergedEnvelope = buildSupabaseProgressEnvelope([ev], 'web-v2-device', legacyRemote);
+    const progress = mergedEnvelope.progress as Record<string, unknown>;
+    expect(progress['d-discipleship-experience-section-1-soteriology']).toEqual(
+      legacyRemote.progress['d-discipleship-experience-section-1-soteriology'],
+    );
+    expect(progress['v2-fsrs']).toBeTruthy();
+    expect((mergedEnvelope.completedToday as Record<string, unknown>)['2026-12-20']).toBe(true);
+    expect((mergedEnvelope.streak as { lastStreakDate: string; current?: number }).lastStreakDate).toBe(
+      '2026-12-27',
+    );
+    expect((mergedEnvelope.streak as { current?: number }).current).toBe(5);
+    expect((mergedEnvelope.deviceCounters as Record<string, unknown>)['legacy-phone-1']).toEqual({
+      progress: {},
+    });
+    expect(mergedEnvelope.watchHistory).toEqual(legacyRemote.watchHistory);
+    expect((mergedEnvelope.v2EventLog as StudyEvent[]).map((e) => e.id)).toEqual([
+      'ev_v2_preserve_1',
+    ]);
+  });
+
+  it('never shows Waiting to sync row for a signed-out guest with local study events', () => {
+    const view = describeSyncStatus({
+      state: 'local-only',
+      isOnline: true,
+      pendingCount: 4,
+      totalEvents: 4,
+      lastSyncedAt: null,
+      serverVersion: 0,
+      deviceId: 'web-guest',
+      accountEmail: null,
+      supabaseConfigured: true,
+      videoSessionReady: false,
+      lastError: null,
+      hasSyncedBefore: false,
+      canSync: false,
+    });
+    expect(view.showWaitingRow).toBe(false);
+    expect(view.badgeLabel).toBe('Saved on device');
   });
 });
 
