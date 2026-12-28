@@ -29,6 +29,7 @@ import {
   buildFsrsQuizQueue,
   type CachedBiblePassage,
   type QuizDeckSuggestion,
+  type QuizLaunchOrigin,
   type TutorSearchDoc,
 } from './lib/tutorClient';
 import SyncStatusPill from './components/SyncStatusPill';
@@ -282,6 +283,10 @@ export default function App() {
         throw new Error('The questions do not match this deck. Please reload the library.');
       }
       const id = `${selected.id}-${Date.now()}`;
+      const queueLimit =
+        deck.exactFocusOnly && deck.focusQuestionIds.length > 0
+          ? deck.focusQuestionIds.length
+          : 10;
       setQuiz({
         id,
         suggestion: {
@@ -291,7 +296,9 @@ export default function App() {
           deckTitle: artifact.deck.title || deck.deckTitle,
         },
         queue: buildFsrsQuizQueue(artifact.deck.questions, eventLog, {
-          focusQuestionIds: deck.focusQuestionIds, limit: 10,
+          focusQuestionIds: deck.focusQuestionIds,
+          exactFocusOnly: deck.exactFocusOnly,
+          limit: queueLimit,
         }),
         selectedOption: null,
         completed: [],
@@ -316,13 +323,19 @@ export default function App() {
         lessonNumber: 1,
         timestampStart: 0,
         focusQuestionIds: [],
+        origin: 'deck',
       });
     },
     [handleStartQuizSuggestion],
   );
 
   const handleStartFocusedReview = useCallback(
-    (deck: DeckSummary, focusQuestionIds: string[], lessonTitle?: string) => {
+    (
+      deck: DeckSummary,
+      focusQuestionIds: string[],
+      lessonTitle?: string,
+      origin: QuizLaunchOrigin = 'due',
+    ) => {
       void handleStartQuizSuggestion({
         deckId: deck.id,
         legacyDeckId: deck.legacyDeckId,
@@ -331,6 +344,8 @@ export default function App() {
         lessonNumber: 1,
         timestampStart: 0,
         focusQuestionIds,
+        origin,
+        exactFocusOnly: focusQuestionIds.length > 0,
       });
     },
     [handleStartQuizSuggestion],
@@ -550,7 +565,7 @@ export default function App() {
       </header>
 
       {/* Main Content — generous editorial breathing room */}
-      <main id="main-content" className="relative z-10 mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-9">
+      <main id="main-content" className="relative z-10 mx-auto max-w-6xl px-3.5 py-3.5 sm:px-8 sm:py-9">
         {error && (
           <div
             role="alert"
@@ -736,13 +751,14 @@ export default function App() {
         cachedPassages={cachedPassages}
         onJumpToTimestamp={handleJumpToTimestamp}
         onOpenBibleRef={(ref) => setBibleRef(ref)}
-        onStartQuiz={(deck) => void handleStartQuizSuggestion(deck)}
+        onStartQuiz={(deck) => void handleStartQuizSuggestion({ ...deck, origin: 'tutor' })}
       />
 
       {/* Fine-Print Bible Reading Sheet */}
       <BiblePassageDrawer
         reference={bibleRef}
         isOnline={syncStatus.isOnline}
+        returnToQuiz={Boolean(activeQuiz && activeView === 'today')}
         onClose={handleCloseBible}
         onPassageCached={refreshCachedPassages}
         onAskTutor={handleAskTutor}

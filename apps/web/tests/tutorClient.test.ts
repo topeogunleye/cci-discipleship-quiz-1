@@ -297,4 +297,17 @@ describe("Quiz me on this -> FSRS deck integration", () => {
     expect(review.updatedState.cards[targetQid].attempts).toBe(1);
     expect(review.updatedState.cards[targetQid].correct).toBe(1);
   });
+
+  it("returns only the exact requested cards when exactFocusOnly is true", () => {
+    const targetQid = sampleDeckQuestions[2].id;
+    const exactQueue = buildFsrsQuizQueue(sampleDeckQuestions, [], {
+      focusQuestionIds: [targetQid],
+      exactFocusOnly: true,
+      nowMs: 1_750_000_000_000,
+      limit: 10,
+    });
+    expect(exactQueue).toHaveLength(1);
+    expect(exactQueue[0].question.id).toBe(targetQid);
+    expect(exactQueue[0].isFocusCard).toBe(true);
+  });
 });

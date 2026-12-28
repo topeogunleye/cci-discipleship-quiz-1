@@ -60,6 +60,8 @@ export interface LessonSuggestion {
   citation: string;
 }
 
+export type QuizLaunchOrigin = "tutor" | "due" | "weak" | "deck";
+
 export interface QuizDeckSuggestion {
   deckId: string;
   legacyDeckId: string | null;
@@ -68,6 +70,8 @@ export interface QuizDeckSuggestion {
   lessonNumber: number;
   timestampStart: number;
   focusQuestionIds: string[];
+  origin?: QuizLaunchOrigin;
+  exactFocusOnly?: boolean;
 }
 
 export interface CachedBiblePassage {
@@ -780,10 +784,17 @@ export interface PrioritizedQuizCard {
 export function buildFsrsQuizQueue(
   questions: DeckQuestion[],
   eventLog: StudyEvent[],
-  opts: { focusQuestionIds?: string[]; nowMs?: number; limit?: number } = {}
+  opts: {
+    focusQuestionIds?: string[];
+    exactFocusOnly?: boolean;
+    nowMs?: number;
+    limit?: number;
+  } = {}
 ): PrioritizedQuizCard[] {
   const nowMs = opts.nowMs ?? Date.now();
-  const focusSet = new Set(opts.focusQuestionIds ?? []);
+  const focusIds = opts.focusQuestionIds ?? [];
+  const focusSet = new Set(focusIds);
+  const focusOrder = new Map(focusIds.map((id, idx) => [id, idx]));
   const state: StudyState = reduceLog(eventLog);
 
   const cards: PrioritizedQuizCard[] = questions.map((q) => {
@@ -810,9 +821,19 @@ export function buildFsrsQuizQueue(
 
   cards.sort((a, b) => {
     if (a.isFocusCard !== b.isFocusCard) return a.isFocusCard ? -1 : 1;
+    if (a.isFocusCard && b.isFocusCard) {
+      return (focusOrder.get(a.question.id) ?? 0) - (focusOrder.get(b.question.id) ?? 0);
+    }
     if (a.isDue !== b.isDue) return a.isDue ? -1 : 1;
     return a.retrievability - b.retrievability;
   });
+
+  if (opts.exactFocusOnly && focusSet.size > 0) {
+    const exactCards = cards.filter((c) => c.isFocusCard);
+    if (exactCards.length > 0) {
+      return opts.limit ? exactCards.slice(0, opts.limit) : exactCards;
+    }
+  }
 
   return opts.limit ? cards.slice(0, opts.limit) : cards;
 }

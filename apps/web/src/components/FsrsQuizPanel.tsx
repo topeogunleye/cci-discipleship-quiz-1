@@ -297,9 +297,19 @@ export default function FsrsQuizPanel({
                 <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-crimson-text">
                   Adaptive Review Card
                 </span>
-                {card.isFocusCard && (
+                {card.isFocusCard && (!deckSuggestion.origin || deckSuggestion.origin === 'tutor') && (
                   <span className="rounded-full bg-crimson-soft px-2 py-0.5 text-[10px] font-semibold text-crimson-text">
                     Cited by Tutor
+                  </span>
+                )}
+                {card.isFocusCard && deckSuggestion.origin === 'due' && (
+                  <span className="rounded-full bg-olive-soft px-2 py-0.5 text-[10px] font-semibold text-olive-text">
+                    Due for review
+                  </span>
+                )}
+                {card.isFocusCard && deckSuggestion.origin === 'weak' && (
+                  <span className="rounded-full bg-brass-soft px-2 py-0.5 text-[10px] font-semibold text-brass-text">
+                    Practice focus
                   </span>
                 )}
               </div>
@@ -400,7 +410,7 @@ export default function FsrsQuizPanel({
                 if (isAnswer) {
                   optionClasses =
                     'border-olive bg-olive-soft text-ink font-medium shadow-sm';
-                  keycapClasses = 'border-olive bg-olive text-white';
+                  keycapClasses = 'border-olive/50 bg-card text-olive-text font-bold';
                 } else if (isChosen) {
                   optionClasses = 'border-brand/60 bg-crimson-soft text-ink';
                   keycapClasses = 'border-brand bg-brand text-white';
@@ -434,11 +444,11 @@ export default function FsrsQuizPanel({
             })}
           </div>
 
-          {/* Smooth Reveal & FSRS Rating Chips */}
+          {/* Smooth Reveal & FSRS Rating Chips — Rating immediately next to verdict */}
           {revealed && (
             <div
               aria-live="polite"
-              className="mt-5 rounded-2xl border border-hairline bg-inset p-3 text-sm sm:p-5"
+              className="mt-4 rounded-2xl border border-hairline bg-inset p-3.5 text-sm sm:mt-5 sm:p-5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3
@@ -457,100 +467,28 @@ export default function FsrsQuizPanel({
                   >
                     {isCorrect ? '✓' : '!'}
                   </span>
-                  {isCorrect ? 'Correct Recall' : `Correct Answer: ${q.answer}`}
+                  {isCorrect ? 'Correct Recall' : `Review needed · Answer ${q.answer}`}
                 </h3>
-                {onAskTutor && (
-                  <button
-                    type="button"
-                    onClick={() => onAskTutor(`Explain this question: ${q.question}`)}
-                    className="inline-flex min-h-[36px] items-center text-xs font-semibold text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    Ask Study Companion →
-                  </button>
-                )}
+                <span className="quiz-key-hint hidden items-center gap-1.5 text-[11px] text-ink-muted sm:inline-flex">
+                  Keys <kbd className="keycap">1</kbd>–<kbd className="keycap">4</kbd> or{' '}
+                  <kbd className="keycap">Space</kbd> for Good
+                </span>
               </div>
 
-              {q.explanation && (
-                <p className="mt-2.5 leading-relaxed text-ink-secondary">{q.explanation}</p>
-              )}
-              {q.ref && (
-                parsedLessonRef && parsedLessonRef.links.length > 0 && onJumpToTimestamp ? (
-                  <div className="mt-3 space-y-1.5" data-testid="quiz-lesson-refs">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                        Lesson
-                      </span>
-                      {parsedLessonRef.sharedLessonLabel && (
-                        <span className="text-xs font-medium text-ink-secondary">
-                          {parsedLessonRef.sharedLessonLabel}
-                        </span>
-                      )}
-                      {parsedLessonRef.links.map((link) => (
-                        <button
-                          key={link.key}
-                          type="button"
-                          data-testid="quiz-lesson-ref-btn"
-                          aria-label={link.ariaLabel}
-                          title={`${link.ariaLabel} (3s lead-in)`}
-                          onClick={() => onJumpToTimestamp(link.target)}
-                          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-edge bg-card px-3 py-1 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-crimson-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                        >
-                          <span className="text-[10px] text-crimson-text" aria-hidden="true">
-                            ▶
-                          </span>
-                          {!parsedLessonRef.sharedLessonLabel && (
-                            <>
-                              <span>{link.lessonLabel}</span>
-                              <span className="text-ink-muted" aria-hidden="true">
-                                ·
-                              </span>
-                            </>
-                          )}
-                          <span className="font-mono">{link.timeLabel}</span>
-                        </button>
-                      ))}
-                    </div>
-                    {parsedLessonRef.fallbackNotes.length > 0 && (
-                      <p className="font-mono text-[11px] text-ink-muted">
-                        {parsedLessonRef.fallbackNotes.join(' · ')}
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="mt-2 font-mono text-[11px] text-ink-muted">Lesson ref · {q.ref}</p>
-                )
+              {!isCorrect && (
+                <p className="mt-2 rounded-xl border border-olive/30 bg-olive-soft/75 px-3 py-2 text-xs font-medium leading-snug text-ink">
+                  <strong className="font-mono text-olive-text">{q.answer}.</strong>{' '}
+                  {q.options.find((o) => o.letter === q.answer)?.text}
+                </p>
               )}
 
-              {bibleRefs.length > 0 && (
-                <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Scripture
-                  </span>
-                  {bibleRefs.map((ref) => (
-                    <button
-                      key={ref}
-                      type="button"
-                      onClick={() => onOpenBibleRef?.(ref)}
-                      className="inline-flex min-h-[32px] items-center rounded-full border border-brass/35 bg-brass-soft px-3 py-1 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                    >
-                      {ref}
-                    </button>
-                  ))}
-                </div>
-              )}
+              {/* Recall scheduling placed right next to the verdict before optional source reading */}
+              <div className="mt-3">
+                <p className="text-xs font-semibold text-ink-secondary">
+                  How well did you remember? Rate to schedule your next review:
+                </p>
 
-              <div className="mt-5 border-t border-hairline pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-ink-secondary">
-                    Rate your recall to schedule your next review
-                  </p>
-                  <span className="quiz-key-hint hidden items-center gap-1.5 text-[11px] text-ink-muted sm:inline-flex">
-                    Keys <kbd className="keycap">1</kbd>–<kbd className="keycap">4</kbd> or{' '}
-                    <kbd className="keycap">Space</kbd> for Good
-                  </span>
-                </div>
-
-                <div className="mt-3 grid grid-cols-1 gap-2.5 min-[300px]:grid-cols-2 sm:grid-cols-4">
+                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-2.5">
                   {FSRS_GRADES.map((g) => {
                     const preview = gradePreviews[g.grade];
                     return (
@@ -560,7 +498,7 @@ export default function FsrsQuizPanel({
                         data-testid={`fsrs-grade-${g.grade}`}
                         disabled={grading}
                         onClick={() => void handleGrade(g.grade)}
-                        className={`flex flex-col items-center justify-center rounded-2xl border px-3 py-2.5 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-inset disabled:opacity-45 ${g.chipClass}`}
+                        className={`flex min-h-12 flex-col items-center justify-center rounded-2xl border px-3 py-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-inset disabled:opacity-45 ${g.chipClass}`}
                       >
                         <span className="flex items-center gap-1.5 text-xs font-bold">
                           <span
@@ -571,7 +509,7 @@ export default function FsrsQuizPanel({
                           <span>{g.label}</span>
                         </span>
                         {preview && (
-                          <span className="mt-1 font-mono text-[11px] font-semibold opacity-90">
+                          <span className="mt-0.5 font-mono text-[11px] font-semibold opacity-90">
                             {formatInterval(preview.interval_days)}
                           </span>
                         )}
@@ -580,6 +518,99 @@ export default function FsrsQuizPanel({
                   })}
                 </div>
               </div>
+
+              {/* Explanation, Lesson Timestamps, Scripture & Study Companion below ratings */}
+              {(q.explanation || q.ref || bibleRefs.length > 0 || onAskTutor) && (
+                <div className="mt-4 border-t border-hairline pt-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-ink-muted">
+                      Why this answer?
+                    </p>
+                    {onAskTutor && (
+                      <button
+                        type="button"
+                        onClick={() => onAskTutor(`Explain this question: ${q.question}`)}
+                        className="inline-flex min-h-11 items-center text-xs font-semibold text-crimson-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      >
+                        Ask Study Companion →
+                      </button>
+                    )}
+                  </div>
+
+                  {q.explanation && (
+                    <p className="mt-1.5 leading-relaxed text-ink-secondary">{q.explanation}</p>
+                  )}
+
+                  {q.ref && (
+                    parsedLessonRef && parsedLessonRef.links.length > 0 && onJumpToTimestamp ? (
+                      <div className="mt-3 space-y-1.5" data-testid="quiz-lesson-refs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                            Lesson
+                          </span>
+                          {parsedLessonRef.sharedLessonLabel && (
+                            <span className="text-xs font-medium text-ink-secondary">
+                              {parsedLessonRef.sharedLessonLabel}
+                            </span>
+                          )}
+                          {parsedLessonRef.links.map((link) => (
+                            <button
+                              key={link.key}
+                              type="button"
+                              data-testid="quiz-lesson-ref-btn"
+                              aria-label={link.ariaLabel}
+                              title={`${link.ariaLabel} (3s lead-in)`}
+                              onClick={() => onJumpToTimestamp(link.target)}
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-edge bg-card px-3.5 py-1.5 text-xs font-semibold text-ink transition-colors hover:border-brand hover:text-crimson-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                            >
+                              <span className="text-[10px] text-crimson-text" aria-hidden="true">
+                                ▶
+                              </span>
+                              {!parsedLessonRef.sharedLessonLabel && (
+                                <>
+                                  <span>{link.lessonLabel}</span>
+                                  <span className="text-ink-muted" aria-hidden="true">
+                                    ·
+                                  </span>
+                                </>
+                              )}
+                              <span className="font-mono">{link.timeLabel}</span>
+                            </button>
+                          ))}
+                        </div>
+                        {parsedLessonRef.fallbackNotes.length > 0 && (
+                          <p className="font-mono text-[11px] text-ink-muted">
+                            {parsedLessonRef.fallbackNotes.join(' · ')}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-2 font-mono text-[11px] text-ink-muted">Lesson ref · {q.ref}</p>
+                    )
+                  )}
+
+                  {bibleRefs.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                        Scripture
+                      </span>
+                      {bibleRefs.map((ref) => (
+                        <button
+                          key={ref}
+                          type="button"
+                          onClick={() => onOpenBibleRef?.(ref)}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-brass/35 bg-brass-soft px-3.5 py-1.5 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                        >
+                          <span className="font-serif italic opacity-85" aria-hidden="true">
+                            §
+                          </span>
+                          <span>{ref}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </section>

@@ -10,7 +10,7 @@ import {
   computeTodayStudyMetrics,
   formatRelativeReviewDue,
 } from '../lib/studyMetrics';
-import type { TutorSearchDoc } from '../lib/tutorClient';
+import type { QuizLaunchOrigin, TutorSearchDoc } from '../lib/tutorClient';
 
 const GRADE_LABELS: Record<number, string> = {
   1: 'Again',
@@ -54,6 +54,7 @@ export interface TodayReviewViewProps {
     deck: DeckSummary,
     focusQuestionIds: string[],
     lessonTitle?: string,
+    origin?: QuizLaunchOrigin,
   ) => void;
   onBrowseDecks: () => void;
   onOpenTutor: () => void;
@@ -121,6 +122,14 @@ function formatEditorialDate(): string {
     month: 'long',
     day: 'numeric',
   });
+}
+
+function formatCompactDeckTitle(title: string): { shortTitle: string; sectionMeta: string | null } {
+  const m = /^Discipleship Experience\s*\((Section\s+\d+)\)\s+(.+)$/i.exec(title.trim());
+  if (m) {
+    return { shortTitle: m[2].trim(), sectionMeta: m[1] };
+  }
+  return { shortTitle: title, sectionMeta: null };
 }
 
 function getEditorialSalutation(): string {
@@ -336,13 +345,342 @@ export default function TodayReviewView({
     [metrics.forecastDays],
   );
 
-  function triggerFocusedPractice(deck: DeckSummary, cardIds: string[], label?: string) {
+  function triggerFocusedPractice(
+    deck: DeckSummary,
+    cardIds: string[],
+    label?: string,
+    origin: QuizLaunchOrigin = 'due',
+  ) {
     if (onStartFocusedReview) {
-      onStartFocusedReview(deck, cardIds, label);
+      onStartFocusedReview(deck, cardIds, label, origin);
     } else {
       onStartDeckReview(deck);
     }
   }
+
+  const dailyNewQuota = Math.max(0, 10 - metrics.reviewedTodayCount);
+  const isFirstVisit = metrics.retentionSamples === 0 && metrics.reviewedTodayCount === 0;
+  const isDayComplete = metrics.reviewedTodayCount >= 10 && metrics.overdueOrDueCount === 0;
+  const firstSessionCount = primaryDeck ? Math.min(10, primaryDeck.questions) : 10;
+  const nextScheduledItem = enrichedSchedule.find((item) => !item.isDueNow) ?? null;
+  const primaryDeckDisplay = primaryDeck
+    ? formatCompactDeckTitle(primaryDeck.title)
+    : { shortTitle: '', sectionMeta: null };
+
+  const heroCtaLabel = isFirstVisit
+    ? `Start your first ${firstSessionCount} cards`
+    : isDayComplete
+      ? 'Study more cards'
+      : bestDueGroup
+        ? `Review ${bestDueGroup.ids.length} due ${bestDueGroup.ids.length === 1 ? 'card' : 'cards'}`
+        : 'Start Adaptive Session';
+
+  function handlePrimaryHeroAction() {
+    if (bestDueGroup) {
+      triggerFocusedPractice(bestDueGroup.deck, bestDueGroup.ids, bestDueGroup.deck.title, 'due');
+      return;
+    }
+    if (primaryDeck) {
+      onStartDeckReview(primaryDeck);
+    }
+  }
+
+  const upcomingReviewsSection =
+    enrichedSchedule.length > 0 ? (
+      <section
+        aria-label="Upcoming scheduled reviews"
+        data-testid="fsrs-schedule-list"
+        className="index-card-surface rounded-3xl p-4 sm:p-6"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-olive-text">
+              Spaced Review Plan
+            </p>
+            <h3 className="mt-0.5 font-serif text-xl font-medium text-ink">
+              Upcoming Reviews
+            </h3>
+            <p className="mt-0.5 font-mono text-xs text-ink-muted">
+              {metrics.scheduledFutureCount} scheduled ahead · {metrics.overdueOrDueCount} due now
+            </p>
+          </div>
+
+          {(bestDueGroup || bestWeakGroup) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {bestDueGroup && (
+                <button
+                  type="button"
+                  data-testid="review-due-now-btn"
+                  onClick={() =>
+                    triggerFocusedPractice(
+                      bestDueGroup.deck,
+                      bestDueGroup.ids,
+                      bestDueGroup.deck.title,
+                      'due',
+                    )
+                  }
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  <span>
+                    Review {bestDueGroup.ids.length} due now
+                  </span>
+                  <span aria-hidden="true">→</span>
+                </button>
+              )}
+              {bestWeakGroup && (
+                <button
+                  type="button"
+                  data-testid="drill-weak-cards-btn"
+                  onClick={() =>
+                    triggerFocusedPractice(
+                      bestWeakGroup.deck,
+                      bestWeakGroup.ids,
+                      bestWeakGroup.deck.title,
+                      'weak',
+                    )
+                  }
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-brass/45 bg-brass-soft px-3.5 py-2 text-xs font-semibold text-brass-text transition-colors hover:border-brass focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  <span>
+                    Drill {bestWeakGroup.ids.length} weak{' '}
+                    {bestWeakGroup.ids.length === 1 ? 'card' : 'cards'}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 7-Day Review Workload Forecast Strip */}
+        <div
+          data-testid="review-forecast-strip"
+          aria-label="7-day review workload forecast"
+          className="mt-4 rounded-2xl border border-hairline bg-inset/70 px-2.5 py-3 sm:px-4"
+        >
+          <div className="mb-2 flex items-center justify-between text-[11px]">
+            <span className="font-semibold uppercase tracking-[0.14em] text-ink-muted">
+              7-Day Forecast
+            </span>
+            <span className="font-mono text-ink-secondary">
+              {enrichedSchedule.length}{' '}
+              {enrichedSchedule.length === 1 ? 'card' : 'cards'} tracked
+            </span>
+          </div>
+          <div className="grid grid-cols-7 gap-1 sm:gap-2">
+            {metrics.forecastDays.map((day) => {
+              const barHeightPct =
+                day.count > 0 ? Math.max(22, Math.round((day.count / maxForecastCount) * 100)) : 10;
+              return (
+                <div
+                  key={day.iso}
+                  className="flex min-w-0 flex-col items-center gap-1"
+                  title={`${day.iso}: ${day.count} ${day.count === 1 ? 'review' : 'reviews'}`}
+                >
+                  <span
+                    className={`font-mono text-[11px] font-semibold ${
+                      day.count === 0
+                        ? 'text-ink-muted/60'
+                        : day.isToday
+                          ? 'text-crimson-text'
+                          : 'text-ink'
+                    }`}
+                  >
+                    {day.count}
+                  </span>
+                  <div className="flex h-8 w-full max-w-[28px] items-end justify-center rounded-md bg-subtle/80 p-0.5">
+                    <div
+                      className={`w-full rounded-sm transition-all duration-300 ${
+                        day.count === 0
+                          ? 'bg-hairline'
+                          : day.isToday
+                            ? 'bg-brand'
+                            : 'bg-olive'
+                      }`}
+                      style={{ height: `${barHeightPct}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`truncate text-[10px] font-semibold ${
+                      day.isToday ? 'text-crimson-text' : 'text-ink-muted'
+                    }`}
+                  >
+                    {day.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Filter Pills with accessible >=44px touch targets and verified contrast */}
+        {(dueNowItems.length > 0 || weakItems.length > 0) && (
+          <div
+            role="group"
+            aria-label="Filter scheduled reviews"
+            className="mt-3.5 flex flex-wrap items-center gap-2"
+          >
+            <button
+              type="button"
+              aria-pressed={activeFilter === 'all'}
+              onClick={() => setScheduleFilter('all')}
+              className={`min-h-11 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                activeFilter === 'all'
+                  ? 'bg-ink text-canvas shadow-sm'
+                  : 'border border-hairline bg-inset text-ink-secondary hover:text-ink'
+              }`}
+            >
+              All ({enrichedSchedule.length})
+            </button>
+            {dueNowItems.length > 0 && (
+              <button
+                type="button"
+                aria-pressed={activeFilter === 'due'}
+                onClick={() => setScheduleFilter('due')}
+                className={`min-h-11 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activeFilter === 'due'
+                    ? 'bg-brand text-white shadow-seal'
+                    : 'border border-brand/25 bg-crimson-soft text-crimson-text hover:bg-brand hover:text-white'
+                }`}
+              >
+                Due now ({dueNowItems.length})
+              </button>
+            )}
+            {weakItems.length > 0 && (
+              <button
+                type="button"
+                aria-pressed={activeFilter === 'weak'}
+                onClick={() => setScheduleFilter('weak')}
+                className={`min-h-11 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  activeFilter === 'weak'
+                    ? 'border-2 border-brass bg-brass-soft text-brass-text shadow-sm'
+                    : 'border border-brass/35 bg-inset text-brass-text hover:bg-brass-soft'
+                }`}
+              >
+                Needs practice ({weakItems.length})
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Chronological Question Cards */}
+        <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2">
+          {visibleSchedule.map((item) => {
+            const ratingLabel = GRADE_LABELS[item.lastGrade] ?? `Rating ${item.lastGrade}`;
+            const displayTitle = item.questionStem || item.cardId;
+            const duePillClass = item.isDueNow
+              ? 'bg-crimson-soft text-crimson-text border border-brand/25'
+              : 'bg-olive-soft text-olive-text border border-olive/20';
+
+            const cardInner = (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${gradeBadgeClasses(
+                      item.lastGrade,
+                    )}`}
+                  >
+                    Rated {ratingLabel}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${duePillClass}`}
+                  >
+                    {item.dueLabel}
+                  </span>
+                </div>
+
+                <p
+                  className={`mt-2 line-clamp-2 text-[13px] font-medium leading-snug text-ink ${
+                    item.questionStem ? '' : 'font-mono text-[11.5px]'
+                  }`}
+                >
+                  {displayTitle}
+                </p>
+
+                <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                  <span className="min-w-0 truncate">
+                    {item.subtitle || (item.scriptureRef ? item.scriptureRef : 'Saved review card')}
+                  </span>
+                  {item.deck && (
+                    <span className="shrink-0 font-semibold text-crimson-text">
+                      Practice →
+                    </span>
+                  )}
+                </div>
+              </>
+            );
+
+            if (item.deck) {
+              const targetDeck = item.deck;
+              const itemOrigin: QuizLaunchOrigin = item.isDueNow
+                ? 'due'
+                : item.lastGrade <= 2
+                  ? 'weak'
+                  : 'due';
+              return (
+                <button
+                  key={item.cardId}
+                  type="button"
+                  onClick={() =>
+                    triggerFocusedPractice(
+                      targetDeck,
+                      [item.cardId],
+                      item.lessonTitle || targetDeck.title,
+                      itemOrigin,
+                    )
+                  }
+                  className="flex min-h-[44px] w-full min-w-0 flex-col justify-between rounded-2xl border border-hairline bg-inset p-3.5 text-left text-xs transition-all hover:-translate-y-0.5 hover:border-brand/40 hover:bg-card hover:shadow-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  {cardInner}
+                </button>
+              );
+            }
+
+            return (
+              <div
+                key={item.cardId}
+                className="flex min-w-0 flex-col justify-between rounded-2xl border border-hairline bg-inset p-3.5 text-xs"
+              >
+                {cardInner}
+              </div>
+            );
+          })}
+        </div>
+
+        {filteredSchedule.length > 6 && (
+          <div className="mt-3.5 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setShowAllScheduled((s) => !s)}
+              className="inline-flex min-h-11 items-center rounded-full border border-edge bg-inset px-4 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            >
+              {showAllScheduled
+                ? 'Show fewer'
+                : `Show ${Math.min(18, filteredSchedule.length) - 6} more upcoming`}
+            </button>
+          </div>
+        )}
+
+        <details
+          data-testid="schedule-technical-details"
+          className="mt-4 border-t border-hairline pt-3 text-xs text-ink-secondary"
+        >
+          <summary className="cursor-pointer select-none rounded-lg py-1 font-semibold text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+            Scheduler diagnostics
+          </summary>
+          <ul className="mt-2 space-y-1 rounded-xl border border-hairline bg-inset p-3 font-mono text-[11px] text-ink-secondary">
+            {visibleSchedule.map((item) => (
+              <li key={item.cardId} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="truncate text-ink">{item.cardId}</span>
+                <span>
+                  FSRS S={item.stability.toFixed(2)} · D={item.difficulty.toFixed(2)} · G
+                  {item.lastGrade}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </section>
+    ) : null;
 
   // Concentric SVG mastery & daily progress rings
   const outerRadius = 54;
@@ -366,80 +704,125 @@ export default function TodayReviewView({
       : `Estimated retention not yet available, review cards to estimate, daily goal ${metrics.dailyGoalPct} percent`;
 
   return (
-    <div className="space-y-8" data-testid="today-review-view">
+    <div className="space-y-6 sm:space-y-8" data-testid="today-review-view">
       {/* Asymmetric Editorial Broadsheet Bento */}
       <section
         aria-label="Today's study review summary"
-        className="grid gap-6 lg:grid-cols-12"
+        className="grid gap-5 sm:gap-6 lg:grid-cols-12"
       >
-        {/* Left Broadsheet Hero + Tactile Layered Index Deck Stack (8 cols) */}
-        <div className="index-card-surface relative min-w-0 overflow-hidden rounded-3xl p-5 sm:p-8 lg:col-span-8">
-          {/* Subtle top crimson bookmark ribbon accent */}
+        {/* Left Broadsheet Hero — compact above-the-fold CTA on 320px phones, rich editorial card on sm+ */}
+        <div className="index-card-surface relative min-w-0 overflow-hidden rounded-3xl p-4 sm:p-8 lg:col-span-8">
           <span
-            className="pointer-events-none absolute right-8 top-0 h-7 w-5 rounded-b-sm bg-brand shadow-seal"
+            className="pointer-events-none absolute right-6 top-0 hidden h-7 w-5 rounded-b-sm bg-brand shadow-seal sm:block"
             aria-hidden="true"
           />
 
-          <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
+          <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-ink-muted sm:gap-2.5 sm:text-[11px] sm:tracking-[0.18em]">
             <span className="text-crimson-text">{salutation}</span>
             <span aria-hidden="true">·</span>
             <span>{editorialDate}</span>
           </div>
 
-          <h1 className="mt-2.5 font-serif text-3xl font-medium tracking-tight text-ink sm:text-[42px] sm:leading-[1.1]">
+          <h1 className="mt-1 font-serif text-2xl font-medium tracking-tight text-ink sm:mt-2.5 sm:text-[42px] sm:leading-[1.1]">
             Today&apos;s Study
           </h1>
-          <p className="mt-2 max-w-xl text-sm leading-relaxed text-ink-secondary">
-            {metrics.overdueOrDueCount > 0 ? (
+          <p className="mt-1.5 max-w-xl text-[13px] leading-snug text-ink-secondary sm:mt-2 sm:text-sm sm:leading-relaxed">
+            {isDayComplete ? (
               <>
                 <strong className="font-semibold text-ink">
-                  {metrics.overdueOrDueCount} {metrics.overdueOrDueCount === 1 ? 'card' : 'cards'} due for review
+                  You reviewed {metrics.reviewedTodayCount} cards today.
                 </strong>{' '}
-                alongside {Math.max(0, 10 - metrics.reviewedTodayCount)} new cards. Each rating
-                schedules your next review on this device and backs up when you sign in.
+                {nextScheduledItem
+                  ? `Next scheduled review: ${nextScheduledItem.dueLabel.toLowerCase()}.`
+                  : 'All due reviews are caught up for today.'}
+              </>
+            ) : metrics.overdueOrDueCount > 0 ? (
+              <>
+                <strong className="font-semibold text-ink">
+                  {metrics.overdueOrDueCount} {metrics.overdueOrDueCount === 1 ? 'card' : 'cards'} due now
+                </strong>
+                {dailyNewQuota > 0 ? ` · ${dailyNewQuota} new ready.` : '.'}{' '}
+                <span className="hidden sm:inline">
+                  Each rating schedules your next review on this device and backs up when you sign in.
+                </span>
+              </>
+            ) : isFirstVisit ? (
+              <>
+                <strong className="font-semibold text-ink">
+                  {firstSessionCount} new cards ready
+                </strong>{' '}
+                to begin your study rhythm.{' '}
+                <span className="hidden sm:inline">
+                  Works offline and adapts to what you remember best.
+                </span>
               </>
             ) : (
               <>
                 <strong className="font-semibold text-ink">
-                  {metrics.totalDueToday} {metrics.totalDueToday === 1 ? 'card' : 'cards'} ready
+                  {dailyNewQuota} new {dailyNewQuota === 1 ? 'card' : 'cards'} ready
                 </strong>{' '}
-                for today&apos;s unhurried review. Works offline and adapts to what you remember
-                best.
+                for today&apos;s session.
               </>
             )}
           </p>
 
-          {/* Tactile Layered "Start Adaptive Session" Deck Stack */}
+          {/* Primary Session Card — clears floating mobile dock at 320×568 */}
           {primaryDeck && (
-            <div className="relative mt-7 pb-3 pt-1">
-              {/* Back layer card 2 */}
+            <div className="relative mt-3.5 sm:mt-7 sm:pb-3 sm:pt-1">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-4 bottom-0 top-4 rounded-2xl border border-hairline bg-subtle/80 transition-transform duration-300"
+                className="pointer-events-none absolute inset-x-4 bottom-0 top-4 hidden rounded-2xl border border-hairline bg-subtle/80 sm:block"
               />
-              {/* Back layer card 1 */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-2 bottom-1.5 top-2 rounded-2xl border border-hairline bg-inset shadow-sm"
+                className="pointer-events-none absolute inset-x-2 bottom-1.5 top-2 hidden rounded-2xl border border-hairline bg-inset shadow-sm sm:block"
               />
 
-              {/* Front cotton index card */}
-              <div className="relative rounded-2xl border border-edge bg-card p-4 shadow-paper transition-transform duration-200 hover:-translate-y-0.5 sm:p-6">
-                <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+              <div className="relative rounded-2xl border border-edge bg-card p-3.5 shadow-paper sm:p-6">
+                <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-4">
                   <div className="w-full min-w-0 md:flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-crimson-soft px-2.5 py-0.5 text-[11px] font-semibold text-crimson-text">
-                        <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
-                        Next Adaptive Stack
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          isDayComplete
+                            ? 'bg-olive-soft text-olive-text'
+                            : 'bg-crimson-soft text-crimson-text'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isDayComplete ? 'bg-olive' : 'bg-brand'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {isFirstVisit
+                          ? 'Your First Session'
+                          : isDayComplete
+                            ? 'Daily Goal Complete'
+                            : bestDueGroup
+                              ? 'Due Review Queue'
+                              : 'Next Study Stack'}
                       </span>
                       <span className="font-mono text-[11px] font-medium text-ink-muted">
-                        {primaryDeck.questions} index cards
+                        {primaryDeckDisplay.sectionMeta
+                          ? `${primaryDeckDisplay.sectionMeta} · `
+                          : ''}
+                        {bestDueGroup
+                          ? `${bestDueGroup.deck.questions} cards in deck`
+                          : `${primaryDeck.questions} cards in deck`}
                       </span>
                     </div>
-                    <h2 className="mt-2 break-words font-serif text-xl font-medium leading-snug text-ink">
-                      {primaryDeck.title}
+                    <h2 className="mt-1.5 break-words font-serif text-lg font-medium leading-snug text-ink sm:mt-2 sm:text-xl">
+                      <span className="sm:hidden">
+                        {bestDueGroup
+                          ? formatCompactDeckTitle(bestDueGroup.deck.title).shortTitle
+                          : primaryDeckDisplay.shortTitle}
+                      </span>
+                      <span className="hidden sm:inline">
+                        {bestDueGroup ? bestDueGroup.deck.title : primaryDeck.title}
+                      </span>
                     </h2>
-                    <p className="mt-1 text-xs text-ink-muted">
+                    <p className="mt-1 hidden text-xs text-ink-muted sm:block">
                       Spaced review cards with keyboard support &amp; inline Scripture lookups
                     </p>
                   </div>
@@ -447,16 +830,26 @@ export default function TodayReviewView({
                   <button
                     type="button"
                     data-testid="start-adaptive-review-btn"
-                    onClick={() => onStartDeckReview(primaryDeck)}
-                    className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card md:w-auto"
+                    onClick={handlePrimaryHeroAction}
+                    className={`inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-card md:w-auto ${
+                      isDayComplete
+                        ? 'border border-edge bg-inset text-ink hover:border-brand hover:text-crimson-text'
+                        : 'bg-brand text-white shadow-seal hover:bg-brand-dark'
+                    }`}
                   >
-                    <span>Start Adaptive Session</span>
+                    <span>{heroCtaLabel}</span>
                     <span aria-hidden="true">→</span>
                   </button>
                 </div>
 
-                {/* Subtle ruled card footer */}
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3.5 sm:gap-2.5">
+                {isFirstVisit && (
+                  <p className="mt-2 text-[11.5px] text-ink-muted">
+                    Your first scheduled review date appears right after you rate a card.
+                  </p>
+                )}
+
+                {/* Secondary actions */}
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 sm:mt-4 sm:gap-2.5 sm:pt-3.5">
                   <button
                     type="button"
                     onClick={onBrowseDecks}
@@ -613,6 +1006,9 @@ export default function TodayReviewView({
         </aside>
       </section>
 
+      {/* Upcoming Review Plan — immediately below hero when scheduled cards exist */}
+      {upcomingReviewsSection}
+
       {/* Calm Scripture Focus Strip */}
       <section
         aria-label="Daily Scripture focus"
@@ -656,7 +1052,7 @@ export default function TodayReviewView({
       <section aria-label="Study metrics" className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div className="index-card-surface rounded-2xl p-4 sm:p-5">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
-            Due Today
+            Today&apos;s Plan
           </p>
           <p
             data-testid="fsrs-due-count"
@@ -664,7 +1060,11 @@ export default function TodayReviewView({
           >
             {metrics.totalDueToday}
           </p>
-          <p className="mt-1 text-[11px] text-ink-muted">Adaptive daily queue</p>
+          <p className="mt-1 text-[11px] text-ink-muted">
+            {metrics.overdueOrDueCount > 0
+              ? `${metrics.overdueOrDueCount} due · ${dailyNewQuota} new`
+              : `${dailyNewQuota} new ready`}
+          </p>
         </div>
 
         <div className="index-card-surface rounded-2xl p-4 sm:p-5">
@@ -709,295 +1109,6 @@ export default function TodayReviewView({
         </div>
       </section>
 
-      {/* Upcoming Review Plan (chronological schedule, 7-day forecast, and 1-tap practice) */}
-      {enrichedSchedule.length > 0 && (
-        <section
-          aria-label="Upcoming scheduled reviews"
-          data-testid="fsrs-schedule-list"
-          className="index-card-surface rounded-3xl p-4 sm:p-6"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-olive-text">
-                Spaced Review Plan
-              </p>
-              <h3 className="mt-0.5 font-serif text-xl font-medium text-ink">
-                Upcoming Reviews
-              </h3>
-              <p className="mt-0.5 font-mono text-xs text-ink-muted">
-                {metrics.scheduledFutureCount} scheduled ahead · {metrics.overdueOrDueCount} due now
-              </p>
-            </div>
-
-            {(bestDueGroup || bestWeakGroup) && (
-              <div className="flex flex-wrap items-center gap-2">
-                {bestDueGroup && (
-                  <button
-                    type="button"
-                    data-testid="review-due-now-btn"
-                    onClick={() =>
-                      triggerFocusedPractice(
-                        bestDueGroup.deck,
-                        bestDueGroup.ids,
-                        bestDueGroup.deck.title,
-                      )
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    <span>
-                      Review {dueNowItems.length} due now
-                    </span>
-                    <span aria-hidden="true">→</span>
-                  </button>
-                )}
-                {bestWeakGroup && (
-                  <button
-                    type="button"
-                    data-testid="drill-weak-cards-btn"
-                    onClick={() =>
-                      triggerFocusedPractice(
-                        bestWeakGroup.deck,
-                        bestWeakGroup.ids,
-                        bestWeakGroup.deck.title,
-                      )
-                    }
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-brass/40 bg-brass-soft px-3.5 py-2 text-xs font-semibold text-brass-text transition-colors hover:bg-brass hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    <span>
-                      Drill {bestWeakGroup.ids.length} weak{' '}
-                      {bestWeakGroup.ids.length === 1 ? 'card' : 'cards'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* 7-Day Review Workload Forecast Strip */}
-          <div
-            data-testid="review-forecast-strip"
-            aria-label="7-day review workload forecast"
-            className="mt-4 rounded-2xl border border-hairline bg-inset/70 px-2.5 py-3 sm:px-4"
-          >
-            <div className="mb-2 flex items-center justify-between text-[11px]">
-              <span className="font-semibold uppercase tracking-[0.14em] text-ink-muted">
-                7-Day Forecast
-              </span>
-              <span className="font-mono text-ink-secondary">
-                {enrichedSchedule.length}{' '}
-                {enrichedSchedule.length === 1 ? 'card' : 'cards'} tracked
-              </span>
-            </div>
-            <div className="grid grid-cols-7 gap-1 sm:gap-2">
-              {metrics.forecastDays.map((day) => {
-                const barHeightPct =
-                  day.count > 0 ? Math.max(22, Math.round((day.count / maxForecastCount) * 100)) : 10;
-                return (
-                  <div
-                    key={day.iso}
-                    className="flex min-w-0 flex-col items-center gap-1"
-                    title={`${day.iso}: ${day.count} ${day.count === 1 ? 'review' : 'reviews'}`}
-                  >
-                    <span
-                      className={`font-mono text-[11px] font-semibold ${
-                        day.count === 0
-                          ? 'text-ink-muted/60'
-                          : day.isToday
-                            ? 'text-crimson-text'
-                            : 'text-ink'
-                      }`}
-                    >
-                      {day.count}
-                    </span>
-                    <div className="flex h-8 w-full max-w-[28px] items-end justify-center rounded-md bg-subtle/80 p-0.5">
-                      <div
-                        className={`w-full rounded-sm transition-all duration-300 ${
-                          day.count === 0
-                            ? 'bg-hairline'
-                            : day.isToday
-                              ? 'bg-brand'
-                              : 'bg-olive'
-                        }`}
-                        style={{ height: `${barHeightPct}%` }}
-                      />
-                    </div>
-                    <span
-                      className={`truncate text-[10px] font-semibold ${
-                        day.isToday ? 'text-crimson-text' : 'text-ink-muted'
-                      }`}
-                    >
-                      {day.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Filter Pills when multiple states exist */}
-          {(dueNowItems.length > 0 || weakItems.length > 0) && (
-            <div
-              role="group"
-              aria-label="Filter scheduled reviews"
-              className="mt-3.5 flex flex-wrap items-center gap-1.5"
-            >
-              <button
-                type="button"
-                aria-pressed={activeFilter === 'all'}
-                onClick={() => setScheduleFilter('all')}
-                className={`min-h-[32px] rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                  activeFilter === 'all'
-                    ? 'bg-ink text-canvas shadow-sm'
-                    : 'border border-hairline bg-inset text-ink-secondary hover:text-ink'
-                }`}
-              >
-                All ({enrichedSchedule.length})
-              </button>
-              {dueNowItems.length > 0 && (
-                <button
-                  type="button"
-                  aria-pressed={activeFilter === 'due'}
-                  onClick={() => setScheduleFilter('due')}
-                  className={`min-h-[32px] rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                    activeFilter === 'due'
-                      ? 'bg-brand text-white shadow-seal'
-                      : 'border border-brand/25 bg-crimson-soft text-crimson-text hover:bg-brand hover:text-white'
-                  }`}
-                >
-                  Due now ({dueNowItems.length})
-                </button>
-              )}
-              {weakItems.length > 0 && (
-                <button
-                  type="button"
-                  aria-pressed={activeFilter === 'weak'}
-                  onClick={() => setScheduleFilter('weak')}
-                  className={`min-h-[32px] rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
-                    activeFilter === 'weak'
-                      ? 'bg-brass text-white shadow-sm'
-                      : 'border border-brass/35 bg-brass-soft text-brass-text hover:bg-brass hover:text-white'
-                  }`}
-                >
-                  Needs practice ({weakItems.length})
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Chronological Question Cards */}
-          <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2">
-            {visibleSchedule.map((item) => {
-              const ratingLabel = GRADE_LABELS[item.lastGrade] ?? `Rating ${item.lastGrade}`;
-              const displayTitle = item.questionStem || item.cardId;
-              const duePillClass = item.isDueNow
-                ? 'bg-crimson-soft text-crimson-text border border-brand/25'
-                : 'bg-olive-soft text-olive-text border border-olive/20';
-
-              const cardInner = (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold ${gradeBadgeClasses(
-                        item.lastGrade,
-                      )}`}
-                    >
-                      Rated {ratingLabel}
-                    </span>
-                    <span
-                      className={`shrink-0 rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${duePillClass}`}
-                    >
-                      {item.dueLabel}
-                    </span>
-                  </div>
-
-                  <p
-                    className={`mt-2 line-clamp-2 text-[13px] font-medium leading-snug text-ink ${
-                      item.questionStem ? '' : 'font-mono text-[11.5px]'
-                    }`}
-                  >
-                    {displayTitle}
-                  </p>
-
-                  <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
-                    <span className="min-w-0 truncate">
-                      {item.subtitle || (item.scriptureRef ? item.scriptureRef : 'Saved review card')}
-                    </span>
-                    {item.deck && (
-                      <span className="shrink-0 font-semibold text-crimson-text">
-                        Practice →
-                      </span>
-                    )}
-                  </div>
-                </>
-              );
-
-              if (item.deck) {
-                const targetDeck = item.deck;
-                return (
-                  <button
-                    key={item.cardId}
-                    type="button"
-                    onClick={() =>
-                      triggerFocusedPractice(
-                        targetDeck,
-                        [item.cardId],
-                        item.lessonTitle || targetDeck.title,
-                      )
-                    }
-                    className="flex min-h-[44px] w-full min-w-0 flex-col justify-between rounded-2xl border border-hairline bg-inset p-3.5 text-left text-xs transition-all hover:-translate-y-0.5 hover:border-brand/40 hover:bg-card hover:shadow-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                  >
-                    {cardInner}
-                  </button>
-                );
-              }
-
-              return (
-                <div
-                  key={item.cardId}
-                  className="flex min-w-0 flex-col justify-between rounded-2xl border border-hairline bg-inset p-3.5 text-xs"
-                >
-                  {cardInner}
-                </div>
-              );
-            })}
-          </div>
-
-          {filteredSchedule.length > 6 && (
-            <div className="mt-3.5 flex justify-center">
-              <button
-                type="button"
-                onClick={() => setShowAllScheduled((s) => !s)}
-                className="inline-flex min-h-[38px] items-center rounded-full border border-edge bg-inset px-4 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                {showAllScheduled
-                  ? 'Show fewer'
-                  : `Show ${Math.min(18, filteredSchedule.length) - 6} more upcoming`}
-              </button>
-            </div>
-          )}
-
-          <details
-            data-testid="schedule-technical-details"
-            className="mt-4 border-t border-hairline pt-3 text-xs text-ink-secondary"
-          >
-            <summary className="cursor-pointer select-none rounded-lg py-1 font-semibold text-ink-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
-              Scheduler diagnostics
-            </summary>
-            <ul className="mt-2 space-y-1 rounded-xl border border-hairline bg-inset p-3 font-mono text-[11px] text-ink-secondary">
-              {visibleSchedule.map((item) => (
-                <li key={item.cardId} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="truncate text-ink">{item.cardId}</span>
-                  <span>
-                    FSRS S={item.stability.toFixed(2)} · D={item.difficulty.toFixed(2)} · G
-                    {item.lastGrade}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </section>
-      )}
-
       {/* Priority Study Decks — Physical Index Card Grid */}
       <section aria-label="Priority study decks">
         <div className="flex flex-wrap items-end justify-between gap-2">
@@ -1022,11 +1133,23 @@ export default function TodayReviewView({
           {featuredDecks.map((deck, idx) => {
             const prog = deckProgressMap.get(deck.id);
             const reviewedCount = prog ? prog.reviewed.size : 0;
-            const dueCount = prog ? prog.due : Math.min(10, deck.questions);
+            const dueCount = prog ? prog.due : 0;
             const pct = Math.min(
               100,
               Math.round((reviewedCount / Math.max(1, deck.questions)) * 100),
             );
+            const deckBadgeText =
+              reviewedCount === 0
+                ? 'New deck'
+                : dueCount > 0
+                  ? `${dueCount} due`
+                  : 'Up to date';
+            const deckBadgeClass =
+              reviewedCount === 0
+                ? 'border border-hairline bg-inset text-ink-secondary'
+                : dueCount > 0
+                  ? 'bg-crimson-soft text-crimson-text'
+                  : 'bg-olive-soft text-olive-text';
 
             return (
               <article
@@ -1038,8 +1161,10 @@ export default function TodayReviewView({
                     <span className="font-mono text-[11px] font-semibold text-ink-muted">
                       NO. {String(idx + 1).padStart(2, '0')}
                     </span>
-                    <span className="rounded-full bg-crimson-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-crimson-text">
-                      {dueCount} due
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${deckBadgeClass}`}
+                    >
+                      {deckBadgeText}
                     </span>
                   </div>
 
@@ -1049,7 +1174,7 @@ export default function TodayReviewView({
 
                   <div className="mt-4">
                     <div className="flex justify-between font-mono text-[11px] text-ink-muted">
-                      <span>Mastery</span>
+                      <span>Cards studied</span>
                       <span>
                         {reviewedCount}/{deck.questions} ({pct}%)
                       </span>
