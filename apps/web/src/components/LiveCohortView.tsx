@@ -283,7 +283,7 @@ export default function LiveCohortView({
   }
 
   function handleSelectAnswer(choiceIdx: number) {
-    if (phase !== 'question' || questionIndex === null || selectedChoice !== null) return;
+    if (isHost || phase !== 'question' || questionIndex === null || selectedChoice !== null) return;
     setSelectedChoice(choiceIdx);
     clientRef.current?.answer(questionIndex, choiceIdx);
     setQueueDepth(clientRef.current?.queueDepth() ?? 0);
@@ -341,10 +341,19 @@ export default function LiveCohortView({
       ),
     [players],
   );
+  // Exclude non-playing hosts from competitive rankings and the final podium.
+  const competitors = useMemo(
+    () => sortedPlayers.filter((p) => !p.is_host || p.score > 0),
+    [sortedPlayers],
+  );
+  const hostOnlyPlayers = useMemo(
+    () => sortedPlayers.filter((p) => p.is_host && p.score === 0),
+    [sortedPlayers],
+  );
 
-  // Keyboard shortcuts 1-4 during live question
+  // Keyboard shortcuts 1-4 during live question (learners only)
   useEffect(() => {
-    if (phase !== 'question' || !question || selectedChoice !== null) return;
+    if (isHost || phase !== 'question' || !question || selectedChoice !== null) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest('dialog, [role="dialog"]')) return;
@@ -363,11 +372,12 @@ export default function LiveCohortView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [phase, question, selectedChoice, questionIndex]);
+  }, [isHost, phase, question, selectedChoice, questionIndex]);
 
   const revealRefs = revealData?.reference ? extractBibleReferences(revealData.reference) : [];
 
-  // Broadcast studio countdown arc math
+  // Broadcast studio countdown arc math (whole seconds — calm, flicker-free)
+  const remainingSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
   const timerRatio = Math.max(0, Math.min(1, remainingMs / Math.max(1, totalMs)));
   const timerRadius = 34;
   const timerCirc = 2 * Math.PI * timerRadius;
@@ -375,13 +385,13 @@ export default function LiveCohortView({
   const timerStroke =
     timerRatio > 0.45 ? '#7BA173' : timerRatio > 0.2 ? '#D9B15F' : '#E23D5D';
 
-  const podiumPlayers = sortedPlayers.slice(0, 3);
+  const podiumPlayers = competitors.slice(0, 3);
 
   return (
     <div className="space-y-6" data-testid="live-cohort-view">
       {!activeCode ? (
-        /* Broadcast Studio Pre-Show Console */
-        <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#191512] p-6 text-[#F3EDE4] shadow-paper-lg sm:p-8">
+        /* Broadcast Studio Pre-Show Console — Join CTA clears floating dock on 320×568 */
+        <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#191512] p-4 text-[#F3EDE4] shadow-paper-lg sm:p-8">
           {/* Ambient Studio Warm Crimson & Brass Glow */}
           <div
             aria-hidden="true"
@@ -398,16 +408,16 @@ export default function LiveCohortView({
             }}
           />
 
-          <div className="relative flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-6">
+          <div className="relative flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3.5 sm:gap-4 sm:pb-6">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#E6C67D]">
+              <div className="hidden items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#E6C67D] sm:inline-flex">
                 <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
                 Broadcast Studio
               </div>
-              <h2 className="mt-3 font-serif text-3xl font-medium tracking-tight text-[#F3EDE4] sm:text-4xl">
+              <h2 className="font-serif text-2xl font-medium tracking-tight text-[#F3EDE4] sm:mt-3 sm:text-4xl">
                 Live Cohort Rooms
               </h2>
-              <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-[#CBC1B6]">
+              <p className="mt-1 hidden max-w-xl text-sm leading-relaxed text-[#CBC1B6] sm:block">
                 Host a live group quiz from any CCI deck or enter your group&apos;s 6-character
                 room code to study together in real time.
               </p>
@@ -424,7 +434,7 @@ export default function LiveCohortView({
                 aria-selected={mode === 'join'}
                 data-testid="cohort-mode-join"
                 onClick={() => setMode('join')}
-                className={`inline-flex min-h-[40px] items-center rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-11 items-center rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
                   mode === 'join'
                     ? 'bg-brand text-white shadow-seal'
                     : 'text-[#CBC1B6] hover:text-white'
@@ -438,7 +448,7 @@ export default function LiveCohortView({
                 aria-selected={mode === 'host'}
                 data-testid="cohort-mode-host"
                 onClick={() => setMode('host')}
-                className={`inline-flex min-h-[40px] items-center rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-11 items-center rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
                   mode === 'host'
                     ? 'bg-brand text-white shadow-seal'
                     : 'text-[#CBC1B6] hover:text-white'
@@ -452,32 +462,16 @@ export default function LiveCohortView({
           {errorMsg && (
             <div
               role="alert"
-              className="relative mt-5 rounded-2xl border border-brand/50 bg-brand/15 px-4 py-3 text-sm text-[#FFD2DA]"
+              className="relative mt-4 rounded-2xl border border-brand/50 bg-brand/15 px-4 py-3 text-sm text-[#FFD2DA]"
             >
               {errorMsg}
             </div>
           )}
 
-          {/* Shared Studio Identity Control */}
-          <div className="relative mt-6 max-w-md">
-            <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
-              Your Display Name
-              <input
-                type="text"
-                data-testid="cohort-display-name"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                maxLength={40}
-                required
-                className="mt-2 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 text-sm font-medium text-[#F3EDE4] placeholder:text-[#9F9387] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
-              />
-            </label>
-          </div>
-
           {mode === 'join' ? (
-            <form onSubmit={handleJoinSubmit} className="relative mt-6 space-y-5">
+            <form onSubmit={handleJoinSubmit} className="relative mt-4 space-y-3.5 sm:mt-6 sm:space-y-5">
               <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
-                6-Character Studio Join Code
+                6-Character Room Code
                 <input
                   type="text"
                   data-testid="cohort-join-code"
@@ -486,20 +480,48 @@ export default function LiveCohortView({
                   placeholder="ABC123"
                   maxLength={12}
                   required
-                  className="mt-2 block w-full max-w-sm rounded-2xl border border-[#C8A258]/40 bg-black/40 px-5 py-3.5 font-mono text-2xl font-bold uppercase tracking-[0.28em] text-[#F3EDE4] placeholder:text-white/25 focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                  className="mt-1.5 block w-full max-w-sm rounded-2xl border border-[#C8A258]/45 bg-black/45 px-4 py-2.5 font-mono text-xl font-bold uppercase tracking-[0.26em] text-[#F3EDE4] placeholder:text-[#9F9387] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand sm:mt-2 sm:px-5 sm:py-3.5 sm:text-2xl"
                 />
               </label>
+
+              <label className="block max-w-md text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
+                Your Display Name
+                <input
+                  type="text"
+                  data-testid="cohort-display-name"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  maxLength={40}
+                  required
+                  className="mt-1.5 min-h-11 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-sm font-medium text-[#F3EDE4] placeholder:text-[#9F9387] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand sm:mt-2 sm:py-2.5"
+                />
+              </label>
+
               <button
                 type="submit"
                 data-testid="cohort-join-submit"
-                className="inline-flex items-center gap-2 rounded-full bg-brand px-7 py-3 text-sm font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-brand px-7 py-2.5 text-sm font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark sm:w-auto"
               >
-                <span>Enter Broadcast Studio</span>
+                <span>Join Live Room</span>
                 <span aria-hidden="true">→</span>
               </button>
             </form>
           ) : (
-            <form onSubmit={handleCreateRoom} className="relative mt-6 space-y-5">
+            <form onSubmit={handleCreateRoom} className="relative mt-4 space-y-4 sm:mt-6 sm:space-y-5">
+              <div className="max-w-md">
+                <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
+                  Your Display Name
+                  <input
+                    type="text"
+                    data-testid="cohort-display-name"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    maxLength={40}
+                    required
+                    className="mt-1.5 min-h-11 w-full rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2 text-sm font-medium text-[#F3EDE4] placeholder:text-[#9F9387] focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand sm:mt-2 sm:py-2.5"
+                  />
+                </label>
+              </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#CBC1B6]">
                   Room Name
@@ -769,7 +791,9 @@ export default function LiveCohortView({
                         {paused ? ' · PAUSED' : ' · LIVE'}
                       </span>
                       <p className="mt-1 font-mono text-xs text-[#9F9387]">
-                        {answeredCount} locked in · Press 1–{question.options.length}
+                        {isHost
+                          ? `${answeredCount} of ${competitors.length} learners answered · Host preview`
+                          : `${answeredCount} locked in · Press 1–${question.options.length}`}
                       </p>
                     </div>
 
@@ -779,7 +803,7 @@ export default function LiveCohortView({
                         className="h-20 w-20 -rotate-90"
                         viewBox="0 0 80 80"
                         role="img"
-                        aria-label={`${(remainingMs / 1000).toFixed(1)} seconds remaining`}
+                        aria-label={`${remainingSeconds} seconds remaining`}
                       >
                         <circle
                           cx="40"
@@ -802,8 +826,11 @@ export default function LiveCohortView({
                           className="transition-[stroke-dashoffset,stroke] duration-150 linear"
                         />
                       </svg>
-                      <span className="absolute font-mono text-sm font-bold text-white">
-                        {(remainingMs / 1000).toFixed(1)}s
+                      <span
+                        data-testid="cohort-timer-seconds"
+                        className="absolute font-mono text-base font-bold text-white"
+                      >
+                        {remainingSeconds}s
                       </span>
                     </div>
                   </div>
@@ -812,11 +839,25 @@ export default function LiveCohortView({
                     {question.text}
                   </h3>
 
-                  {/* 2x2 Broadcast Answer Tiles */}
+                  {/* 2x2 Broadcast Answer Tiles (read-only preview for Host; interactive buttons for Learners) */}
                   <div className="mt-6 grid gap-3 sm:grid-cols-2">
                     {question.options.map((opt, idx) => {
                       const letter = String.fromCharCode(65 + idx);
                       const chosen = selectedChoice === idx;
+                      if (isHost) {
+                        return (
+                          <div
+                            key={idx}
+                            data-testid={`cohort-host-option-${idx}`}
+                            className="flex items-start gap-3 rounded-2xl border border-white/12 bg-white/[0.04] p-4 text-left text-sm text-[#F3EDE4]"
+                          >
+                            <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-black/35 font-mono text-xs font-bold text-[#E6C67D]">
+                              {letter}
+                            </span>
+                            <span className="leading-relaxed">{opt}</span>
+                          </div>
+                        );
+                      }
                       return (
                         <button
                           key={idx}
@@ -824,7 +865,7 @@ export default function LiveCohortView({
                           data-testid={`cohort-option-${idx}`}
                           disabled={selectedChoice !== null}
                           onClick={() => handleSelectAnswer(idx)}
-                          className={`group flex items-start gap-3 rounded-2xl border p-4 text-left text-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                          className={`group flex min-h-12 items-start gap-3 rounded-2xl border p-4 text-left text-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
                             chosen
                               ? 'border-brand bg-brand/25 font-semibold text-white shadow-seal'
                               : 'border-white/12 bg-white/[0.04] text-[#F3EDE4] hover:border-[#C8A258]/60 hover:bg-white/[0.08] disabled:opacity-65'
@@ -844,6 +885,16 @@ export default function LiveCohortView({
                       );
                     })}
                   </div>
+
+                  {isHost && (
+                    <p
+                      role="status"
+                      data-testid="cohort-host-preview-note"
+                      className="mt-4 inline-flex items-center gap-2 rounded-full border border-[#C8A258]/40 bg-[#C8A258]/15 px-3.5 py-1.5 text-xs font-semibold text-[#E6C67D]"
+                    >
+                      <span>Host preview — learners are answering on their devices</span>
+                    </p>
+                  )}
 
                   {selectedChoice !== null && (
                     <p
@@ -996,20 +1047,26 @@ export default function LiveCohortView({
                     </div>
                   )}
 
-                  <div className="mx-auto max-w-md space-y-2 text-left">
-                    {sortedPlayers.map((p, i) => (
-                      <div
-                        key={p.session_id}
-                        className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm"
-                      >
-                        <span className="font-semibold text-[#F3EDE4]">
-                          <span className="mr-2 font-mono text-xs text-[#9F9387]">#{i + 1}</span>
-                          {p.display_name}
-                        </span>
-                        <span className="font-mono font-bold text-[#E6C67D]">{p.score} pts</span>
-                      </div>
-                    ))}
-                  </div>
+                  {competitors.length > 0 ? (
+                    <div className="mx-auto max-w-md space-y-2 text-left">
+                      {competitors.map((p, i) => (
+                        <div
+                          key={p.session_id}
+                          className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm"
+                        >
+                          <span className="font-semibold text-[#F3EDE4]">
+                            <span className="mr-2 font-mono text-xs text-[#9F9387]">#{i + 1}</span>
+                            {p.display_name}
+                          </span>
+                          <span className="font-mono font-bold text-[#E6C67D]">{p.score} pts</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-[#CBC1B6]">
+                      No learner scores were recorded in this session.
+                    </p>
+                  )}
 
                   {isHost && (
                     <div className="pt-2">
@@ -1049,7 +1106,7 @@ export default function LiveCohortView({
               </div>
 
               <ul className="mt-3.5 space-y-2">
-                {sortedPlayers.map((p, idx) => {
+                {competitors.map((p, idx) => {
                   const delta = rankDeltas[p.session_id] ?? 0;
                   const isTopThree = idx < 3 && p.score > 0;
                   return (
@@ -1078,11 +1135,6 @@ export default function LiveCohortView({
                           aria-label={p.connected ? 'Online' : 'Disconnected'}
                         />
                         <span className="truncate font-semibold text-ink">{p.display_name}</span>
-                        {p.is_host && (
-                          <span className="rounded-full bg-crimson-soft px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-crimson-text">
-                            Host
-                          </span>
-                        )}
                         {p.answered && phase === 'question' && (
                           <span className="text-olive-text" title="Answered">
                             ✓
@@ -1106,6 +1158,31 @@ export default function LiveCohortView({
                     </li>
                   );
                 })}
+                {hostOnlyPlayers.map((p) => (
+                  <li
+                    key={p.session_id}
+                    className="flex items-center justify-between rounded-2xl border border-dashed border-hairline bg-inset/60 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-crimson-soft font-mono text-[10px] font-bold text-crimson-text"
+                        aria-hidden="true"
+                      >
+                        ★
+                      </span>
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          p.connected ? 'bg-olive' : 'bg-ink-muted/40'
+                        }`}
+                        aria-label={p.connected ? 'Online' : 'Disconnected'}
+                      />
+                      <span className="truncate font-semibold text-ink">{p.display_name}</span>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-crimson-soft px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-crimson-text">
+                      Host
+                    </span>
+                  </li>
+                ))}
               </ul>
 
               <details

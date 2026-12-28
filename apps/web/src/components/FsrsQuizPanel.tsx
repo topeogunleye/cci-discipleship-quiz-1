@@ -265,7 +265,7 @@ export default function FsrsQuizPanel({
     : null;
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-3xl overflow-x-clip">
       {/* Subtle stacked cotton index card backdrop */}
       <div className="relative pb-3">
         <div
@@ -292,7 +292,7 @@ export default function FsrsQuizPanel({
         >
           {/* Top Index Card Header Rule */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
-            <div className="min-w-0">
+            <div className="min-w-0 max-w-full">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-crimson-text">
                   Adaptive Review Card
@@ -426,14 +426,14 @@ export default function FsrsQuizPanel({
                   data-testid={`quiz-option-${opt.letter}`}
                   disabled={revealed}
                   onClick={() => onUpdate({ ...session, selectedOption: opt.letter })}
-                  className={`group flex w-full items-start gap-2 rounded-2xl border px-3 py-2.5 text-left text-sm transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-3.5 sm:px-4 sm:py-3.5 ${optionClasses}`}
+                  className={`group flex w-full max-w-full min-w-0 items-start gap-2 rounded-2xl border px-3 py-2.5 text-left text-sm transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-3.5 sm:px-4 sm:py-3.5 ${optionClasses}`}
                 >
                   <span
                     className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-semibold transition-colors ${keycapClasses}`}
                   >
                     {opt.letter}
                   </span>
-                  <span className="min-w-0 flex-1 leading-relaxed">{opt.text}</span>
+                  <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] leading-relaxed">{opt.text}</span>
                   {!revealed && (
                     <span className="quiz-key-hint mt-0.5 hidden font-mono text-[11px] text-ink-muted opacity-60 group-hover:opacity-100 sm:inline">
                       {optIdx + 1}

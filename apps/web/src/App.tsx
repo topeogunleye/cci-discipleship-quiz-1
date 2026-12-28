@@ -95,6 +95,7 @@ export default function App() {
   const [tutorInitialPrompt, setTutorInitialPrompt] = useState<string | null>(null);
   const [tutorAutoScope, setTutorAutoScope] = useState(false);
   const [bibleRef, setBibleRef] = useState<string | null>(null);
+  const [accountOpenSignal, setAccountOpenSignal] = useState(0);
   const [hostCohortDeck, setHostCohortDeck] = useState<DeckSummary | null>(null);
   const [quiz, setQuiz] = useState(readQuizSession);
   useLayoutEffect(() => saveQuizSession(quiz), [quiz]);
@@ -477,11 +478,17 @@ export default function App() {
           <div className="flex shrink-0 items-center gap-1 min-[360px]:gap-1.5 sm:gap-2">
             <SyncStatusPill
               modalOpen={tutorOpen || bibleRef !== null}
+              openSignal={accountOpenSignal}
               status={syncStatus}
               onSyncNow={() => void syncControllerRef.current?.syncNow()}
               onSignIn={(email, password) =>
                 syncControllerRef.current
                   ? syncControllerRef.current.signIn(email, password)
+                  : Promise.resolve({ error: 'Sync not initialized.' })
+              }
+              onSignUp={(email, password) =>
+                syncControllerRef.current
+                  ? syncControllerRef.current.signUp(email, password)
                   : Promise.resolve({ error: 'Sync not initialized.' })
               }
               onSignOut={() =>
@@ -671,6 +678,7 @@ export default function App() {
                     setActiveView('cohort');
                   }}
                   onOpenBibleRef={(ref) => setBibleRef(ref)}
+                  onOpenAccount={() => setAccountOpenSignal((n) => n + 1)}
                   onAskTutor={(prompt, deckId) => handleAskTutor(prompt, Boolean(deckId))}
                   pausedQuizDeckId={pausedQuiz?.suggestion.deckId ?? null}
                   onResumePausedQuiz={
