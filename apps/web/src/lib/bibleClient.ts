@@ -1,11 +1,14 @@
 /**
  * bibleClient.ts — Bible reference extraction, passage fetching, and compliant caching.
  *
- * Licensing guardrails (matching v1 functions/api/esv-passage.js & functions/api/bible.js):
- * - Non-ESV translations (ASV, WEB, NKJV) may be cached in IndexedDB for offline reading
- *   and passed into the AI Study Tutor's `cachedPassages` list.
- * - ESV passage text is NEVER persisted to IndexedDB or Cache API; it stays in-memory
- *   for the current browser session only (capped at 500 verses).
+ * Licensing & edition-integrity guardrails:
+ * - Primary ASV & NKJV requests use `/api/api-bible` (`APIBIBLE_ASV`, `APIBIBLE_NKJV`) with
+ *   API.Bible FUMS view reporting and `no-store` transport, falling back cleanly to `/api/bible`
+ *   when `/api/api-bible` is unconfigured or unreachable.
+ * - Never labels or caches a fallback edition (e.g. Amplified `AMP`) under a different
+ *   requested translation key (e.g. `ASV`).
+ * - ESV & licensed API.Bible passages stay in session memory only; only verified public-domain
+ *   ASV / non-ESV YouVersion passages matching their own edition key are persisted in IndexedDB.
  */
 import { loadMeta, saveMeta } from './studyCore';
 import { apiUrl } from './apiBase';
@@ -16,19 +19,81 @@ export type BibleTranslation = 'ASV' | 'NKJV' | 'ESV';
 export interface BiblePassageResult {
   reference: string;
   translation: string;
+  requestedTranslation?: BibleTranslation;
+  fallback?: boolean;
+  provider?: 'api-bible' | 'youversion' | 'esv';
   text: string;
   copyright?: string;
   source: 'network' | 'cache' | 'offline-fallback';
   error?: string;
 }
 
-const BIBLE_CACHE_KEY = 'bible_passage_cache_v1';
+const BIBLE_CACHE_KEY = 'bible_passage_cache_v2';
+const BIBLE_PREF_STORAGE_KEY = 'discipleos-bible-translation';
 
-// In-memory cache (holds ESV session-only passages + fast lookup for non-ESV).
+// In-memory cache (holds ESV & API.Bible session-only passages + fast lookup).
 const sessionMemoryCache = new Map<string, BiblePassageResult>();
 
-// Matches canonical Bible references like "Romans 8:33–34", "John 3:18-19", "1 John 4:8",
-// "2 Corinthians 1:13", "Isaiah 32:17", "Psalm 24:1-6".
+let apiBibleTrackerLoading = false;
+
+declare global {
+  interface Window {
+    fumsData?: unknown[];
+    fums?: (...args: unknown[]) => void;
+  }
+}
+
+function reportApiBibleView(tokens?: string[]): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  if (!Array.isArray(tokens) || tokens.length === 0) return;
+  window.fumsData = window.fumsData || [];
+  window.fums =
+    window.fums ||
+    function (...args: unknown[]) {
+      window.fumsData?.push(args);
+    };
+  window.fums('trackView', tokens);
+  if (!apiBibleTrackerLoading) {
+    apiBibleTrackerLoading = true;
+    const script = document.createElement('script');
+    script.src = 'https://pkg.api.bible/fumsV3.min.js';
+    script.async = true;
+    script.onerror = () => {
+      apiBibleTrackerLoading = false;
+      script.remove();
+    };
+    document.head.appendChild(script);
+  }
+}
+
+export function normalizeEditionCode(raw?: string | null): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^APIBIBLE_/i, '')
+    .replace(/^eng/i, '')
+    .toUpperCase();
+}
+
+export function readPreferredBibleTranslation(): BibleTranslation {
+  if (typeof window === 'undefined') return 'ASV';
+  try {
+    const saved = window.localStorage.getItem(BIBLE_PREF_STORAGE_KEY);
+    if (saved === 'ASV' || saved === 'NKJV' || saved === 'ESV') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'ASV';
+}
+
+export function savePreferredBibleTranslation(translation: BibleTranslation): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(BIBLE_PREF_STORAGE_KEY, translation);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 const BIBLE_REF_RE =
   /\b((?:[1-3]\s+)?(?:Genesis|Exodus|Leviticus|Numbers|Deuteronomy|Joshua|Judges|Ruth|Samuel|Kings|Chronicles|Ezra|Nehemiah|Esther|Job|Psalms?|Proverbs|Ecclesiastes|Song of Solomon|Isaiah|Jeremiah|Lamentations|Ezekiel|Daniel|Hosea|Joel|Amos|Obadiah|Jonah|Micah|Nahum|Habakkuk|Zephaniah|Haggai|Zechariah|Malachi|Matthew|Mark|Luke|John|Acts|Romans|Corinthians|Galatians|Ephesians|Philippians|Colossians|Thessalonians|Timothy|Titus|Philemon|Hebrews|James|Peter|Jude|Revelation)\s+\d{1,3}:\d{1,3}(?:\s*[–—-]\s*\d{1,3})?)\b/gi;
 
@@ -56,39 +121,54 @@ export function extractBibleReferences(text: string): string[] {
   return results;
 }
 
-function cacheKey(reference: string, translation: string): string {
-  return `${translation.toUpperCase()}::${normalizeReference(reference).toLowerCase()}`;
+function cacheKey(reference: string, edition: string): string {
+  return `${normalizeEditionCode(edition)}::${normalizeReference(reference).toLowerCase()}`;
 }
 
-/** Load all persisted non-ESV passages from IndexedDB (for offline drawer + Tutor grounding). */
+function isAuthenticCachedEdition(entry: CachedBiblePassage | null | undefined, expectedEdition?: string): boolean {
+  if (!entry || !entry.reference || !entry.text || !entry.translation) return false;
+  const actual = normalizeEditionCode(entry.translation);
+  if (!actual || actual === 'ESV') return false;
+  if (expectedEdition && actual !== normalizeEditionCode(expectedEdition)) return false;
+  if (actual === 'ASV' && /amplified/i.test(entry.copyright || '')) return false;
+  return true;
+}
+
+/** Load all persisted, edition-verified non-ESV passages from IndexedDB. */
 export async function loadCachedBiblePassages(): Promise<CachedBiblePassage[]> {
   if (typeof indexedDB === 'undefined') return [];
   try {
     const map = await loadMeta<Record<string, CachedBiblePassage>>(BIBLE_CACHE_KEY);
     if (!map) return [];
-    return Object.values(map).filter(
-      (p) => p && p.reference && p.text && p.translation.toUpperCase() !== 'ESV',
-    );
+    return Object.values(map).filter((p) => isAuthenticCachedEdition(p));
   } catch {
     return [];
   }
 }
 
-async function persistNonEsvPassage(passage: CachedBiblePassage): Promise<void> {
+async function persistOfflinePassage(passage: CachedBiblePassage): Promise<void> {
   if (typeof indexedDB === 'undefined') return;
-  if (passage.translation.toUpperCase() === 'ESV') return; // Never persist ESV
+  if (!isAuthenticCachedEdition(passage)) return;
   try {
     const existing = (await loadMeta<Record<string, CachedBiblePassage>>(BIBLE_CACHE_KEY)) ?? {};
-    existing[cacheKey(passage.reference, passage.translation)] = passage;
+    const canonicalTranslation = normalizeEditionCode(passage.translation);
+    existing[cacheKey(passage.reference, canonicalTranslation)] = {
+      ...passage,
+      translation: canonicalTranslation,
+    };
     await saveMeta(BIBLE_CACHE_KEY, existing);
   } catch {
     // Non-fatal
   }
 }
 
+export function __clearBibleMemoryCacheForTests(): void {
+  sessionMemoryCache.clear();
+}
+
 /**
- * Fetch a Bible passage via the app's `/api/bible` (ASV/NKJV) or `/api/esv-passage` (ESV)
- * endpoints, falling back gracefully to IndexedDB cache when offline.
+ * Fetch a Bible passage via `/api/api-bible` (ASV/NKJV), `/api/bible` (YouVersion fallback),
+ * or `/api/esv-passage` (ESV), preserving exact resolved translation metadata.
  */
 export async function fetchBiblePassage(
   rawReference: string,
@@ -96,27 +176,36 @@ export async function fetchBiblePassage(
   opts: { fetcher?: typeof fetch; isOnline?: boolean } = {},
 ): Promise<BiblePassageResult> {
   const reference = normalizeReference(rawReference);
-  const key = cacheKey(reference, translation);
+  const requestedKey = cacheKey(reference, translation);
 
-  // 1. Check in-memory session cache first
-  const memHit = sessionMemoryCache.get(key);
-  if (memHit) return { ...memHit, source: 'cache' };
+  // 1. Exact in-memory session hit for the requested translation
+  const memHit = sessionMemoryCache.get(requestedKey);
+  if (memHit && normalizeEditionCode(memHit.translation) === translation) {
+    return {
+      ...memHit,
+      requestedTranslation: translation,
+      fallback: false,
+      source: 'cache',
+    };
+  }
 
-  // 2. Check persisted non-ESV IndexedDB cache
+  // 2. Check persisted IndexedDB cache (only accepts entries matching the requested edition)
   if (translation !== 'ESV' && typeof indexedDB !== 'undefined') {
     const persisted = await loadMeta<Record<string, CachedBiblePassage>>(BIBLE_CACHE_KEY).catch(
       () => null,
     );
-    const hit = persisted?.[key];
-    if (hit && hit.text) {
+    const hit = persisted?.[requestedKey];
+    if (isAuthenticCachedEdition(hit, translation) && hit) {
       const result: BiblePassageResult = {
         reference: hit.reference,
-        translation: hit.translation,
+        translation: normalizeEditionCode(hit.translation),
+        requestedTranslation: translation,
+        fallback: false,
         text: hit.text,
         copyright: hit.copyright,
         source: 'cache',
       };
-      sessionMemoryCache.set(key, result);
+      sessionMemoryCache.set(requestedKey, result);
       return result;
     }
   }
@@ -132,10 +221,11 @@ export async function fetchBiblePassage(
     return {
       reference,
       translation,
+      requestedTranslation: translation,
       text: '',
       source: 'offline-fallback',
       error:
-        'You are offline and this passage has not been cached yet. Connect once to preview and cache non-ESV passages locally.',
+        'You are offline and this passage has not been cached yet. Connect once to preview passages.',
     };
   }
 
@@ -150,6 +240,7 @@ export async function fetchBiblePassage(
         return {
           reference,
           translation: 'ESV',
+          requestedTranslation: 'ESV',
           text: '',
           source: 'offline-fallback',
           error: json.error || `Could not load ${reference} (ESV).`,
@@ -158,23 +249,84 @@ export async function fetchBiblePassage(
       const result: BiblePassageResult = {
         reference,
         translation: 'ESV',
-        text: json.text,
-        copyright: 'Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®).',
+        requestedTranslation: 'ESV',
+        fallback: false,
+        provider: 'esv',
+        text: json.text.trim(),
+        copyright:
+          'Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®).',
         source: 'network',
       };
-      // Session-only memory cache (never persisted to IndexedDB)
-      sessionMemoryCache.set(key, result);
+      sessionMemoryCache.set(requestedKey, result);
       return result;
     }
 
+    // Primary path for ASV & NKJV: licensed API.Bible endpoint (`APIBIBLE_ASV`, `APIBIBLE_NKJV`)
+    try {
+      const apiBibleRes = await fetcher(
+        apiUrl(
+          `/api/api-bible?q=${encodeURIComponent(reference)}&version=${encodeURIComponent(
+            `APIBIBLE_${translation}`,
+          )}`,
+        ),
+        { cache: 'no-store' },
+      );
+      if (apiBibleRes.ok) {
+        const apiJson = (await apiBibleRes.json().catch(() => ({}))) as {
+          text?: string;
+          provider?: string;
+          fumsTokens?: string[];
+          version?: { abbreviation?: string; copyright?: string; coverage?: string };
+        };
+        const apiText = (apiJson.text || '').trim();
+        const apiAbbr = normalizeEditionCode(apiJson.version?.abbreviation);
+        if (apiText && apiAbbr === translation) {
+          reportApiBibleView(apiJson.fumsTokens);
+          const rawCopyright = (apiJson.version?.copyright || '').trim();
+          const coveragePrefix = apiJson.version?.coverage ? `${apiJson.version.coverage}. ` : '';
+          const attribution = rawCopyright
+            ? `${coveragePrefix}${rawCopyright}${
+                /API\.Bible/i.test(rawCopyright) ? '' : ' Provided by API.Bible.'
+              }`
+            : undefined;
+          const result: BiblePassageResult = {
+            reference,
+            translation: apiAbbr,
+            requestedTranslation: translation,
+            fallback: false,
+            provider: 'api-bible',
+            text: apiText,
+            copyright: attribution,
+            source: 'network',
+          };
+          sessionMemoryCache.set(cacheKey(reference, apiAbbr), result);
+          // Public-domain ASV (1901) can also assist offline study; keep licensed NKJV session-only.
+          if (apiAbbr === 'ASV') {
+            await persistOfflinePassage({
+              reference,
+              translation: 'ASV',
+              text: apiText,
+              copyright: attribution,
+            });
+          }
+          return result;
+        }
+      }
+    } catch {
+      // Fall through cleanly to /api/bible fallback (e.g. local preview or mocked tests).
+    }
+
+    // Secondary path: /api/bible (YouVersion). Never mislabel a fallback edition (e.g. AMP) as ASV!
     const res = await fetcher(
       apiUrl(`/api/bible?q=${encodeURIComponent(reference)}&version=${encodeURIComponent(translation)}`),
+      { cache: 'no-store' },
     );
     const json = (await res.json().catch(() => ({}))) as {
       text?: string;
       content?: string;
       copyright?: string;
-      version?: { abbreviation?: string; copyright?: string };
+      fallback?: boolean;
+      version?: { abbreviation?: string; title?: string; copyright?: string; publisher?: string };
       error?: string;
     };
     const passageText = (json.text || json.content || '').trim();
@@ -182,35 +334,52 @@ export async function fetchBiblePassage(
       return {
         reference,
         translation,
+        requestedTranslation: translation,
         text: '',
         source: 'offline-fallback',
         error: json.error || `Passage preview unavailable (${res.status}).`,
       };
     }
-    const resolvedTranslation = json.version?.abbreviation || translation;
-    const copyright = json.copyright || json.version?.copyright;
+
+    const resolvedTranslation = normalizeEditionCode(json.version?.abbreviation || translation) || translation;
+    const isFallback = Boolean(json.fallback || resolvedTranslation !== translation);
+    const copyright =
+      json.copyright ||
+      [json.version?.title, json.version?.copyright, json.version?.publisher]
+        .filter(Boolean)
+        .join('. ') ||
+      undefined;
+
     const result: BiblePassageResult = {
       reference,
       translation: resolvedTranslation,
+      requestedTranslation: translation,
+      fallback: isFallback,
+      provider: 'youversion',
       text: passageText,
       copyright,
       source: 'network',
     };
-    sessionMemoryCache.set(key, result);
-    await persistNonEsvPassage({
-      reference,
-      translation: resolvedTranslation,
-      text: passageText,
-      copyright,
-    });
+
+    // Store ONLY under the actual returned edition key so AMP never poisons ASV:: cache!
+    sessionMemoryCache.set(cacheKey(reference, resolvedTranslation), result);
+    if (!isFallback && resolvedTranslation !== 'ESV') {
+      await persistOfflinePassage({
+        reference,
+        translation: resolvedTranslation,
+        text: passageText,
+        copyright,
+      });
+    }
     return result;
-  } catch {
+  } catch (err) {
     return {
       reference,
       translation,
+      requestedTranslation: translation,
       text: '',
       source: 'offline-fallback',
-      error: 'Unable to reach the Bible preview service right now.',
+      error: err instanceof Error ? err.message : 'Unable to reach Bible passage service.',
     };
   }
 }

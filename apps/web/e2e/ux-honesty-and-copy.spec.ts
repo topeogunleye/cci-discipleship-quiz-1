@@ -436,10 +436,26 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
     await page.goto('/');
     await expect(page.getByTestId('today-review-view')).toBeVisible();
 
-    // Start Adaptive Session, answer first card, rate it Again (1), and exit back to Today
+    // Primary hero CTA must clear the floating mobile dock at 320×568 (at least 8px gap)
+    const ctaBox = await page.getByTestId('start-adaptive-review-btn').boundingBox();
+    const dockBox = await page.getByTestId('mobile-nav-today').boundingBox();
+    expect(ctaBox).not.toBeNull();
+    expect(dockBox).not.toBeNull();
+    expect((ctaBox?.y ?? 0) + (ctaBox?.height ?? 0) + 8).toBeLessThanOrEqual(dockBox?.y ?? 0);
+
+    // Start Adaptive Session, answer first card, check recall rating sits above explanation, rate Again (1), and exit back to Today
     await page.getByTestId('start-adaptive-review-btn').click();
-    const firstQuestionHeading = await page.locator('#main-content h3').first().innerText();
+    const quizPanel = page.getByTestId('fsrs-quiz-panel');
+    await expect(quizPanel).toBeVisible();
+    const firstQuestionHeading = await quizPanel.locator('h3').first().innerText();
     await page.keyboard.press('a');
+    const gradeBtnBox = await page.getByTestId('fsrs-grade-1').boundingBox();
+    const whyHeadingBox = await page.getByText('Why this answer?').boundingBox();
+    expect(gradeBtnBox).not.toBeNull();
+    expect(whyHeadingBox).not.toBeNull();
+    expect((gradeBtnBox?.y ?? 0) + (gradeBtnBox?.height ?? 0)).toBeLessThanOrEqual(
+      (whyHeadingBox?.y ?? 0) + 2,
+    );
     await page.keyboard.press('1');
     await page.getByRole('button', { name: 'Exit' }).click();
 
@@ -458,10 +474,62 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
     ).toBe(true);
 
-    // 1-tap weak-card drill launches focused quiz on that exact card
+    // 1-tap weak-card drill launches an EXACT 1-card queue (01 / 01) labeled Practice focus (never Cited by Tutor)
     await page.getByTestId('drill-weak-cards-btn').click();
-    await expect(page.locator('#main-content h3').first()).toContainText(
+    await expect(quizPanel).toBeVisible();
+    await expect(quizPanel.locator('h3').first()).toContainText(
       firstQuestionHeading.slice(0, 28),
     );
+    await expect(quizPanel).toContainText('01 / 01');
+    await expect(quizPanel).toContainText('Practice focus');
+    await expect(quizPanel).not.toContainText('Cited by Tutor');
+  });
+
+  test('Bible drawer reflects returned edition honestly and shows Back to question from active quiz', async ({
+    page,
+  }) => {
+    await setupCloudFixtures(page, { supabaseConfigured: false });
+    await page.route('**/api/api-bible**', (route) =>
+      route.fulfill({ status: 503, json: { error: 'unavailable' } }),
+    );
+    await page.unroute('**/api/bible**');
+    await page.route('**/api/bible**', (route) =>
+      route.fulfill({
+        status: 200,
+        json: {
+          reference: 'Romans 5:12',
+          text: 'Therefore, just as sin came into the world through one man...',
+          version: { id: 1588, abbreviation: 'AMP' },
+          copyright: 'Amplified® Bible (AMP)',
+        },
+      }),
+    );
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page.getByTestId('start-adaptive-review-btn').click();
+    const quizPanel = page.getByTestId('fsrs-quiz-panel');
+    await expect(quizPanel).toBeVisible();
+
+    // Advance until a card exposes a Scripture § chip (card 1 usually does)
+    let scriptureBtn = quizPanel.locator('button').filter({ hasText: '§' }).first();
+    for (let step = 0; step < 5; step++) {
+      await page.getByTestId('quiz-option-A').click();
+      await expect(page.getByTestId('fsrs-grade-3')).toBeVisible();
+      if ((await scriptureBtn.count()) > 0) break;
+      await page.getByTestId('fsrs-grade-3').click();
+    }
+    await expect(scriptureBtn).toBeVisible();
+    await scriptureBtn.click();
+
+    const drawer = page.getByTestId('bible-passage-drawer');
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByTestId('bible-passage-edition')).toContainText('§ AMP');
+    await expect(drawer.getByTestId('bible-edition-fallback-notice')).toContainText(
+      /showing verified AMP/i,
+    );
+    await expect(drawer.getByRole('button', { name: 'Back to question' })).toBeVisible();
+    await drawer.getByRole('button', { name: 'Back to question' }).click();
+    await expect(drawer).toBeHidden();
   });
 });
