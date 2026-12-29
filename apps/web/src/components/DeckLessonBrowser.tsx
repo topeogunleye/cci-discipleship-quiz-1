@@ -79,7 +79,7 @@ export default function DeckLessonBrowser(props: DeckLessonBrowserProps) {
         <>
           <div className="flex items-center justify-between gap-2 sm:block">
             <button type="button" onClick={onBack}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-edge bg-card px-3 text-xs font-semibold text-crimson-text hover:bg-subtle sm:min-h-11 sm:gap-2 sm:px-4 sm:text-sm">
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-edge bg-card px-3 text-xs font-semibold text-crimson-text hover:bg-subtle sm:gap-2 sm:px-4 sm:text-sm">
               <span aria-hidden="true">←</span> Back to library
             </button>
           </div>
@@ -605,7 +605,7 @@ function LessonStudio({
                     ? `Remove bookmark for ${selectedDeck.title}`
                     : `Bookmark ${selectedDeck.title}`
                 }
-                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-base transition-colors sm:hidden ${
+                className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border text-base transition-colors sm:hidden ${
                   selectedDeckBookmarked
                     ? 'border-brass/40 bg-brass-soft text-brass-text'
                     : 'border-edge bg-inset text-ink-secondary hover:text-ink'
@@ -625,7 +625,7 @@ function LessonStudio({
                     ? `Remove bookmark for ${selectedDeck.title}`
                     : `Bookmark ${selectedDeck.title}`
                 }
-                className={`hidden min-h-[38px] rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors sm:inline-flex sm:items-center ${
+                className={`hidden min-h-11 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors sm:inline-flex sm:items-center ${
                   selectedDeckBookmarked
                     ? 'border-brass/40 bg-brass-soft text-brass-text'
                     : 'border-edge bg-inset text-ink-secondary hover:text-ink'
@@ -636,7 +636,7 @@ function LessonStudio({
               <button
                 type="button"
                 onClick={() => onStartQuiz(selectedDeck)}
-                className="min-h-9 rounded-full bg-brand px-2.5 py-1 text-[11.5px] font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-xs"
+                className="min-h-11 rounded-full bg-brand px-2.5 py-1 text-[11px] font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark sm:px-4 sm:py-2 sm:text-xs"
               >
                 Start quiz ({selectedDeck.questions})
               </button>
@@ -645,9 +645,9 @@ function LessonStudio({
                   type="button"
                   data-testid="studio-lesson-quiz-btn"
                   onClick={startLessonOrDeckQuiz}
-                  className="min-h-9 rounded-full border border-brand/35 bg-crimson-soft px-2.5 py-1 text-[11.5px] font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-xs"
+                  className="min-h-11 rounded-full border border-brand/35 bg-crimson-soft px-2.5 py-1 text-[11px] font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white sm:px-4 sm:py-2 sm:text-xs"
                 >
-                  <span className="sm:hidden">This lesson ({scopedLessonQuestionIds.length})</span>
+                  <span className="sm:hidden">Quiz lesson ({scopedLessonQuestionIds.length})</span>
                   <span className="hidden sm:inline">Quiz this lesson ({scopedLessonQuestionIds.length})</span>
                 </button>
               )}
@@ -659,7 +659,7 @@ function LessonStudio({
                     selectedDeck.id,
                   )
                 }
-                className="min-h-9 rounded-full border border-edge bg-inset px-2.5 py-1 text-[11.5px] font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-xs"
+                className="min-h-11 rounded-full border border-edge bg-inset px-2.5 py-1 text-[11px] font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink sm:px-4 sm:py-2 sm:text-xs"
               >
                 <span className="sm:hidden">Tutor</span>
                 <span className="hidden sm:inline">Ask Tutor</span>
@@ -668,7 +668,7 @@ function LessonStudio({
                 <button
                   type="button"
                   onClick={() => onStartFlashcards(selectedDeck)}
-                  className="min-h-10 rounded-full border border-brass/35 bg-brass-soft px-3.5 py-1.5 text-xs font-semibold text-brass-text transition-colors hover:border-brass sm:min-h-[38px]"
+                  className="min-h-11 rounded-full border border-brass/35 bg-brass-soft px-3.5 py-1.5 text-xs font-semibold text-brass-text transition-colors hover:border-brass"
                 >
                   Flashcards
                 </button>
@@ -677,7 +677,7 @@ function LessonStudio({
                 <button
                   type="button"
                   onClick={() => onStartTimedExam(selectedDeck)}
-                  className="min-h-10 rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink sm:min-h-[38px]"
+                  className="min-h-11 rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
                 >
                   Timed Exam
                 </button>
@@ -686,7 +686,7 @@ function LessonStudio({
                 <button
                   type="button"
                   onClick={() => onStartWeakDrill(selectedDeck)}
-                  className="min-h-10 rounded-full border border-brand/25 bg-crimson-soft px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white sm:min-h-[38px]"
+                  className="min-h-11 rounded-full border border-brand/25 bg-crimson-soft px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
                 >
                   Weak Spots
                 </button>
@@ -706,7 +706,7 @@ function LessonStudio({
                   onChange={(e) => {
                     onUpdateStudio({ deckId: selectedDeck.id, lessonId: e.target.value });
                   }}
-                  className="min-h-10 w-full min-w-0 rounded-xl border border-edge bg-inset px-2.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                  className="min-h-11 w-full min-w-0 rounded-xl border border-edge bg-inset px-2.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                 >
                   {deckLessons.map((lesson) => (
                     <option key={lesson.key} value={lesson.key}>
@@ -761,7 +761,7 @@ function LessonStudio({
                 type="button"
                 data-testid="lesson-start-over-btn"
                 onClick={() => seekToMs(0)}
-                className="min-h-8 font-semibold underline-offset-2 hover:underline"
+                className="min-h-11 px-1 font-semibold underline-offset-2 hover:underline"
               >
                 Start over
               </button>
@@ -804,7 +804,7 @@ function LessonStudio({
                             });
                           }
                         }}
-                        className="inline-flex min-h-10 items-center rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                        className="inline-flex min-h-11 items-center rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
                       >
                         {useRealVideo
                           ? `Play at ${formatTimestamp(jumpTarget.timestampStart)}`
@@ -815,7 +815,7 @@ function LessonStudio({
                       <button
                         type="button"
                         onClick={onResumePausedQuiz}
-                        className="inline-flex min-h-[36px] items-center rounded-full border border-brand/35 bg-card px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
+                        className="inline-flex min-h-11 items-center rounded-full border border-brand/35 bg-card px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
                       >
                         Resume quiz
                       </button>
@@ -823,7 +823,7 @@ function LessonStudio({
                       <button
                         type="button"
                         onClick={startLessonOrDeckQuiz}
-                        className="inline-flex min-h-[36px] items-center rounded-full border border-brand/35 bg-card px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
+                        className="inline-flex min-h-11 items-center rounded-full border border-brand/35 bg-card px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
                       >
                         {scopedLessonQuestionIds.length > 0
                           ? `Quiz me on this lesson (${scopedLessonQuestionIds.length})`
@@ -833,7 +833,7 @@ function LessonStudio({
                     <button
                       type="button"
                       onClick={() => setShowCitation(false)}
-                      className="inline-flex min-h-[36px] items-center rounded-full border border-edge bg-card px-3 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
+                      className="inline-flex min-h-11 items-center rounded-full border border-edge bg-card px-3 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:text-ink"
                     >
                       Dismiss
                     </button>
@@ -925,7 +925,7 @@ function LessonStudio({
                     ) : (
                       <div
                         data-testid="lesson-video-fallback-bar"
-                        className="flex w-full flex-col gap-1.5 px-2.5 py-2 text-left text-[#F3EDE4] sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:p-5"
+                        className="flex w-full flex-row items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[#F3EDE4] sm:gap-3 sm:p-5"
                         style={{
                           background:
                             'linear-gradient(135deg, rgba(181, 23, 58, 0.22) 0%, rgba(28, 22, 19, 0.96) 55%, #120F0D 100%)',
@@ -933,21 +933,29 @@ function LessonStudio({
                       >
                         <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#E6C67D]">
-                              {mediaStatus === 'auth'
-                                ? 'Sign in to watch'
-                                : cues.length
-                                  ? 'Transcript available'
-                                  : 'Video unavailable'}
-                            </span>
-                            {cues.length > 0 && (
+                            {!(mediaStatus === 'auth' && onOpenAccount) && (
+                              <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#E6C67D]">
+                                {mediaStatus === 'auth'
+                                  ? 'Members only'
+                                  : cues.length
+                                    ? 'Transcript available'
+                                    : 'Video unavailable'}
+                              </span>
+                            )}
+                            {cues.length > 0 ? (
                               <span
                                 data-testid={useRealVideo ? undefined : 'lesson-video-time'}
-                                className="font-mono text-[11px] font-semibold text-white/80 sm:text-xs"
+                                className="font-mono text-[11px] font-semibold text-white/85 sm:text-xs"
                               >
                                 {formatTimestamp(Math.floor(currentTimeMs / 1000))} /{' '}
                                 {formatTimestamp(Math.floor(totalDurationMs / 1000))}
                               </span>
+                            ) : (
+                              mediaStatus === 'auth' && onOpenAccount && (
+                                <span className="text-[11px] font-medium text-white/80 sm:hidden">
+                                  Lesson video
+                                </span>
+                              )
                             )}
                           </div>
                           <h3 className="hidden font-serif text-lg font-medium leading-snug text-[#F3EDE4] sm:block">
@@ -964,29 +972,27 @@ function LessonStudio({
                           </p>
                         </div>
 
-                        {mediaStatus === 'auth' && (
-                          <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2">
-                            {onOpenAccount && (
-                              <button
-                                type="button"
-                                data-testid="lesson-signin-to-watch-btn"
-                                onClick={onOpenAccount}
-                                className="inline-flex min-h-9 items-center rounded-full bg-brand px-3 py-1 text-[11.5px] font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:min-h-11 sm:px-4 sm:text-xs"
-                              >
-                                Sign in to watch
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTicketReloadCount((n) => n + 1);
-                                setMediaStatus('idle');
-                              }}
-                              className="inline-flex min-h-9 items-center rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-white/20 sm:min-h-11 sm:px-3.5 sm:text-xs"
-                            >
-                              Retry Video Stream
-                            </button>
-                          </div>
+                        {mediaStatus === 'auth' && onOpenAccount && (
+                          <button
+                            type="button"
+                            data-testid="lesson-signin-to-watch-btn"
+                            onClick={onOpenAccount}
+                            className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-brand px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:px-4 sm:text-xs"
+                          >
+                            Sign in to watch
+                          </button>
+                        )}
+                        {mediaStatus === 'offline' && Boolean(videoSrc) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTicketReloadCount((n) => n + 1);
+                              setMediaStatus('idle');
+                            }}
+                            className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-[11.5px] font-semibold text-white transition-colors hover:bg-white/20 sm:px-3.5 sm:text-xs"
+                          >
+                            Retry Video Stream
+                          </button>
                         )}
                       </div>
                     )}
@@ -1109,17 +1115,17 @@ function LessonStudio({
                         ref={isActive ? activeCueRef : null}
                         data-testid={isActive ? 'active-transcript-cue' : undefined}
                         aria-current={isActive ? 'true' : undefined}
-                        className={`rounded-r-xl border-l-[3px] px-3.5 py-3 transition-all duration-200 ${
+                        className={`rounded-r-xl border-l-[3px] px-2.5 py-2 transition-all duration-200 sm:px-3.5 sm:py-3 ${
                           isActive
                             ? 'border-l-brand bg-card shadow-paper ring-1 ring-brand/15'
                             : 'border-l-transparent bg-transparent hover:border-l-edge hover:bg-card/65'
                         }`}
                       >
-                        <div className="flex flex-col items-start gap-2.5 sm:flex-row">
+                        <div className="flex flex-row items-start gap-2 sm:gap-2.5">
                           <button
                             type="button"
                             onClick={() => seekToMs(cue.startMs)}
-                            className={`mt-0.5 inline-flex min-h-[28px] min-w-[48px] shrink-0 items-center justify-center rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                            className={`mt-0.5 inline-flex min-h-[28px] min-w-[44px] shrink-0 items-center justify-center rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold transition-colors sm:min-w-[48px] sm:px-2.5 sm:py-1 sm:text-[11px] ${
                               isActive
                                 ? 'bg-brand text-white'
                                 : 'border border-hairline bg-card text-ink-muted hover:border-brand hover:text-crimson-text'
@@ -1127,14 +1133,14 @@ function LessonStudio({
                           >
                             {formatTimestamp(Math.floor(cue.startMs / 1000))}
                           </button>
-                          <div className="min-w-0 w-full sm:flex-1">
+                          <div className="min-w-0 flex-1">
                             {cue.speaker && (
                               <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
                                 {cue.speaker}
                               </p>
                             )}
                             <p
-                              className={`text-[13.5px] leading-[1.68] ${
+                              className={`text-[13px] leading-[1.52] sm:text-[13.5px] sm:leading-[1.68] ${
                                 isActive ? 'text-ink' : 'text-ink-secondary'
                               }`}
                             >

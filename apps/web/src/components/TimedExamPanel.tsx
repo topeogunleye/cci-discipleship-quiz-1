@@ -70,12 +70,14 @@ export default function TimedExamPanel({
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [reviewFilter, setReviewFilter] = useState<'all' | 'missed'>('all');
+  const [confirmIncomplete, setConfirmIncomplete] = useState(false);
   const submittedRef = useRef(false);
 
   const submitExam = useCallback(
     (finalAnswers: Record<string, 'A' | 'B' | 'C' | 'D'>, qs: DeckQuestion[]) => {
       if (submittedRef.current) return;
       submittedRef.current = true;
+      setConfirmIncomplete(false);
       const now = Date.now();
       setElapsedSeconds(Math.max(1, Math.round((now - startedAtMs) / 1000)));
       setPhase('results');
@@ -178,6 +180,7 @@ export default function TimedExamPanel({
     setAnswers({});
     setCurrentIdx(0);
     setReviewFilter('all');
+    setConfirmIncomplete(false);
     const now = Date.now();
     setStartedAtMs(now);
     setRemainingSeconds(timeLimitMinutes * 60);
@@ -283,6 +286,7 @@ export default function TimedExamPanel({
   if (phase === 'active') {
     const q = examQuestions[currentIdx];
     const answeredCount = Object.keys(answers).length;
+    const unansweredCount = examQuestions.length - answeredCount;
     const picked = q ? answers[q.id] ?? null : null;
 
     return (
@@ -420,12 +424,48 @@ export default function TimedExamPanel({
             <button
               type="button"
               data-testid="timed-exam-submit"
-              onClick={() => submitExam(answers, examQuestions)}
+              onClick={() => {
+                if (unansweredCount > 0) {
+                  setConfirmIncomplete(true);
+                  return;
+                }
+                submitExam(answers, examQuestions);
+              }}
               className="min-h-11 rounded-full bg-brand px-5 text-xs font-semibold text-white shadow-seal hover:bg-brand-dark"
             >
               Submit exam ({answeredCount}/{examQuestions.length})
             </button>
           </div>
+
+          {confirmIncomplete && unansweredCount > 0 && (
+            <div
+              role="alert"
+              data-testid="timed-exam-incomplete-confirm"
+              className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/35 bg-crimson-soft/70 px-4 py-3 text-sm text-ink"
+            >
+              <p className="font-medium">
+                Submit with {unansweredCount} unanswered?
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="timed-exam-keep-working"
+                  onClick={() => setConfirmIncomplete(false)}
+                  className="min-h-11 rounded-full border border-edge bg-card px-4 text-xs font-semibold text-ink hover:bg-subtle"
+                >
+                  Keep working
+                </button>
+                <button
+                  type="button"
+                  data-testid="timed-exam-confirm-submit"
+                  onClick={() => submitExam(answers, examQuestions)}
+                  className="min-h-11 rounded-full bg-brand px-4 text-xs font-semibold text-white shadow-seal hover:bg-brand-dark"
+                >
+                  Submit anyway
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       </div>
     );

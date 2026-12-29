@@ -74,7 +74,8 @@ test.describe('Curriculum library and lesson studio', () => {
         await expect(page.getByTestId('transcript-cue-list')).toHaveCount(0);
         await expect(page.getByText('No timed transcript is available',{exact:false})).toBeVisible();
       } else {
-        await expect(page.getByText('Retry Video Stream')).toBeVisible();
+        await expect(page.getByTestId('lesson-signin-to-watch-btn')).toBeVisible();
+        await expect(page.getByText('Retry Video Stream')).toHaveCount(0);
         await expect(page.getByTestId('transcript-cue-list')).toBeVisible();
       }
       await checkWidths(page,edition.name);

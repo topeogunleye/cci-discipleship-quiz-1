@@ -648,6 +648,16 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
     await expect(page.getByTestId('timed-exam-active')).not.toContainText('Why this answer?');
     await expect(page.getByTestId('timed-exam-results')).toHaveCount(0);
     await page.getByTestId('timed-exam-submit').click();
+    const incompleteConfirm = page.getByTestId('timed-exam-incomplete-confirm');
+    await expect(incompleteConfirm).toBeVisible();
+    await expect(incompleteConfirm).toContainText('Submit with 9 unanswered?');
+    await expect(page.getByTestId('timed-exam-results')).toHaveCount(0);
+    await page.getByTestId('timed-exam-keep-working').click();
+    await expect(incompleteConfirm).toBeHidden();
+    await expect(page.getByTestId('timed-exam-active')).toBeVisible();
+    await page.getByTestId('timed-exam-submit').click();
+    await expect(incompleteConfirm).toBeVisible();
+    await page.getByTestId('timed-exam-confirm-submit').click();
     await expect(page.getByTestId('timed-exam-results')).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
@@ -671,16 +681,38 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
 
     await expect(page.getByTestId('mobile-lesson-select')).toBeVisible();
     await expect(page.getByTestId('lesson-video-fallback-bar')).toBeVisible();
+    await expect(page.getByTestId('lesson-signin-to-watch-btn')).toBeVisible();
+    await expect(page.getByText('Retry Video Stream')).toHaveCount(0);
     await expect(page.getByTestId('transcript-cue-list')).toBeVisible();
 
-    // First transcript cue sits inside or right at the initial 320x568 viewport fold
-    const firstCueBox = await page
+    // Verify 44px touch targets on lesson and sign-in actions at 320px
+    const lessonQuizBtnInit = page.getByTestId('studio-lesson-quiz-btn');
+    await expect(lessonQuizBtnInit).toBeVisible();
+    await expect(lessonQuizBtnInit).toContainText('Quiz lesson (');
+    for (const loc of [
+      page.getByRole('button', { name: /Back to library/ }),
+      page.getByRole('button', { name: /Start quiz/ }),
+      lessonQuizBtnInit,
+      page.getByTestId('mobile-lesson-select'),
+      page.getByTestId('lesson-signin-to-watch-btn'),
+    ]) {
+      const box = await loc.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+
+    // At least two complete transcript lines clear the bottom dock at 320x568
+    const firstCueTextBox = await page
       .getByTestId('transcript-cue-list')
       .locator('> div')
       .first()
+      .locator('p')
+      .last()
       .boundingBox();
-    expect(firstCueBox).not.toBeNull();
-    expect(firstCueBox!.y).toBeLessThan(568);
+    const dockNavBox = await page.getByTestId('mobile-nav-decks').locator('..').boundingBox();
+    expect(firstCueTextBox).not.toBeNull();
+    expect(dockNavBox).not.toBeNull();
+    expect(firstCueTextBox!.y + 40).toBeLessThanOrEqual(dockNavBox!.y);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
     ).toBe(true);
