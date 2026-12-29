@@ -648,6 +648,16 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
     await expect(page.getByTestId('timed-exam-active')).not.toContainText('Why this answer?');
     await expect(page.getByTestId('timed-exam-results')).toHaveCount(0);
     await page.getByTestId('timed-exam-submit').click();
+    const incompleteConfirm = page.getByTestId('timed-exam-incomplete-confirm');
+    await expect(incompleteConfirm).toBeVisible();
+    await expect(incompleteConfirm).toContainText('Submit with 9 unanswered?');
+    await expect(page.getByTestId('timed-exam-results')).toHaveCount(0);
+    await page.getByTestId('timed-exam-keep-working').click();
+    await expect(incompleteConfirm).toBeHidden();
+    await expect(page.getByTestId('timed-exam-active')).toBeVisible();
+    await page.getByTestId('timed-exam-submit').click();
+    await expect(incompleteConfirm).toBeVisible();
+    await page.getByTestId('timed-exam-confirm-submit').click();
     await expect(page.getByTestId('timed-exam-results')).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
@@ -659,5 +669,76 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
     const quizPanel = page.getByTestId('fsrs-quiz-panel');
     await expect(quizPanel).toBeVisible();
     await expect(quizPanel).toContainText('Practice focus');
+  });
+
+  test('Lesson Studio 320px first-fold, Continue Watching resume, and video-scoped lesson quiz', async ({
+    page,
+  }) => {
+    await setupCloudFixtures(page, { supabaseConfigured: false });
+    await page.route('**/api/videos**', (r) => r.fulfill({ status: 403 }));
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/?deck=deck_3c5dcd65aed307d2&lesson=section-01-justification');
+
+    await expect(page.getByTestId('mobile-lesson-select')).toBeVisible();
+    await expect(page.getByTestId('lesson-video-fallback-bar')).toBeVisible();
+    await expect(page.getByTestId('lesson-signin-to-watch-btn')).toBeVisible();
+    await expect(page.getByText('Retry Video Stream')).toHaveCount(0);
+    await expect(page.getByTestId('transcript-cue-list')).toBeVisible();
+
+    // Verify 44px touch targets on lesson and sign-in actions at 320px
+    const lessonQuizBtnInit = page.getByTestId('studio-lesson-quiz-btn');
+    await expect(lessonQuizBtnInit).toBeVisible();
+    await expect(lessonQuizBtnInit).toContainText('Quiz lesson (');
+    for (const loc of [
+      page.getByRole('button', { name: /Back to library/ }),
+      page.getByRole('button', { name: /Start quiz/ }),
+      lessonQuizBtnInit,
+      page.getByTestId('mobile-lesson-select'),
+      page.getByTestId('lesson-signin-to-watch-btn'),
+    ]) {
+      const box = await loc.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+
+    // At least two complete transcript lines clear the bottom dock at 320x568
+    const firstCueTextBox = await page
+      .getByTestId('transcript-cue-list')
+      .locator('> div')
+      .first()
+      .locator('p')
+      .last()
+      .boundingBox();
+    const dockNavBox = await page.getByTestId('mobile-nav-decks').locator('..').boundingBox();
+    expect(firstCueTextBox).not.toBeNull();
+    expect(dockNavBox).not.toBeNull();
+    expect(firstCueTextBox!.y + 40).toBeLessThanOrEqual(dockNavBox!.y);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+
+    // Seek to a later cue -> saves Continue Watching checkpoint -> appears on Today -> resumes cleanly
+    await page.getByTestId('transcript-cue-list').getByRole('button').nth(4).click();
+    await page.getByTestId('mobile-nav-today').click();
+    const continueCard = page.getByTestId('continue-watching-card');
+    await expect(continueCard).toBeVisible();
+    await continueCard.getByTestId('continue-watching-resume-btn').click();
+    await expect(page.getByTestId('lesson-resume-chip')).toBeVisible();
+
+    // Video-scoped lesson quiz button launches ONLY questions for the active lesson
+    const lessonQuizBtn = page.getByTestId('studio-lesson-quiz-btn');
+    await expect(lessonQuizBtn).toBeVisible();
+    const btnText = await lessonQuizBtn.innerText();
+    const countMatch = /\((\d+)\)/.exec(btnText);
+    expect(countMatch).not.toBeNull();
+    const scopedCount = Number(countMatch![1]);
+    expect(scopedCount).toBeGreaterThan(0);
+    expect(scopedCount).toBeLessThan(91);
+
+    await lessonQuizBtn.click();
+    const quizPanel = page.getByTestId('fsrs-quiz-panel');
+    await expect(quizPanel).toBeVisible();
+    await expect(quizPanel).toContainText('This lesson');
+    await expect(quizPanel).toContainText(`/ ${String(scopedCount).padStart(2, '0')}`);
   });
 });

@@ -60,7 +60,7 @@ export interface LessonSuggestion {
   citation: string;
 }
 
-export type QuizLaunchOrigin = "tutor" | "due" | "weak" | "deck";
+export type QuizLaunchOrigin = "tutor" | "due" | "weak" | "deck" | "lesson";
 
 export interface QuizDeckSuggestion {
   deckId: string;

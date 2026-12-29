@@ -74,7 +74,8 @@ test.describe('Curriculum library and lesson studio', () => {
         await expect(page.getByTestId('transcript-cue-list')).toHaveCount(0);
         await expect(page.getByText('No timed transcript is available',{exact:false})).toBeVisible();
       } else {
-        await expect(page.getByText('Retry Video Stream')).toBeVisible();
+        await expect(page.getByTestId('lesson-signin-to-watch-btn')).toBeVisible();
+        await expect(page.getByText('Retry Video Stream')).toHaveCount(0);
         await expect(page.getByTestId('transcript-cue-list')).toBeVisible();
       }
       await checkWidths(page,edition.name);
@@ -197,7 +198,7 @@ test.describe('Curriculum library and lesson studio', () => {
       } else {
         await expect(page.getByTestId('lesson-video-time')).toContainText('05:03');
         await expect(page.getByTestId('active-transcript-cue')).toBeVisible();
-        await expect(page.locator('[aria-label="Lessons in deck"] [aria-pressed=true]')).toContainText('JUSTIFICATION');
+        await expect(page.getByTestId('mobile-lesson-select')).toHaveValue('section-01-justification');
       }
       await checkWidths(page,'citation '+edition.name,[320,390,512,768]);
       await page.getByText('Back to library').click();
@@ -213,11 +214,12 @@ test.describe('Curriculum library and lesson studio', () => {
     await search.fill('Soteriology');
     const open = page.getByText('Open lesson').first();
     await open.click();
-    const lesson = page.getByRole('button', { name: /JUSTIFICATION/ });
-    await lesson.click();
+    const mobilePicker = page.getByTestId('mobile-lesson-select');
+    await mobilePicker.selectOption('section-01-justification');
     await page.getByTestId('mobile-nav-today').click();
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByTestId('nav-decks').click();
+    const lesson = page.getByRole('button', { name: /JUSTIFICATION/ });
     await expect(lesson).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: /Start quiz/ }).click();
     await page.getByRole('button', { name: 'Exit' }).click();
@@ -305,6 +307,13 @@ test.describe('Curriculum library and lesson studio', () => {
     await page.goto('/?deck=deck_3c3edfINVALID');
     await expect(page.getByRole('alert')).toContainText('unavailable');
     await expect(page.locator('main video, main iframe')).toHaveCount(0);
+    await page.route('**/content/decks/*.json', async route => {
+      const json: DeckArtifactPayload = await (await route.fetch()).json();
+      json.deck.title = long;
+      json.deck.questions[0].question = long;
+      json.deck.questions[0].options[0].text = long;
+      await route.fulfill({ json });
+    });
     await page.goto('/?deck=d-discipleship-experience-section-1-soteriology&lesson=section-01-justification&t=303');
     await expect(page.locator('main h2')).toHaveText(long);
     await expect(page.getByTestId('lesson-video-time')).toContainText('05:03');
@@ -313,13 +322,6 @@ test.describe('Curriculum library and lesson studio', () => {
     await page.getByText('Back to library').click();
     await expect(page.getByRole('article').first()).toContainText(long);
     await checkWidths(page,'long library',[320,390,768,1024]);
-    await page.route('**/content/decks/*.json', async route => {
-      const json: DeckArtifactPayload = await (await route.fetch()).json();
-      json.deck.title = long;
-      json.deck.questions[0].question = long;
-      json.deck.questions[0].options[0].text = long;
-      await route.fulfill({ json });
-    });
     await page.getByRole('button', { name: 'Quiz', exact: true }).first().click();
     await expect(page.getByTestId('quiz-option-A')).toContainText(long);
     await checkWidths(page, 'long quiz', [320, 390, 768, 1024]);

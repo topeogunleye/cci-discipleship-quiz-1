@@ -312,6 +312,11 @@ export default function FsrsQuizPanel({
                     Practice focus
                   </span>
                 )}
+                {card.isFocusCard && deckSuggestion.origin === 'lesson' && (
+                  <span className="rounded-full bg-crimson-soft px-2 py-0.5 text-[10px] font-semibold text-crimson-text">
+                    This lesson
+                  </span>
+                )}
               </div>
               <h2 className="mt-0.5 text-sm font-semibold text-ink-secondary">
                 {deckSuggestion.deckTitle}

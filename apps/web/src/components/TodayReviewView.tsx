@@ -11,6 +11,8 @@ import {
   formatRelativeReviewDue,
 } from '../lib/studyMetrics';
 import type { QuizLaunchOrigin, TutorSearchDoc } from '../lib/tutorClient';
+import type { WatchHistoryEntry } from '../lib/watchHistory';
+import { formatTimestamp } from '../lib/tutorClient';
 
 const GRADE_LABELS: Record<number, string> = {
   1: 'Again',
@@ -49,6 +51,9 @@ export interface TodayReviewViewProps {
   eventLog: StudyEvent[];
   wasmReady: boolean;
   offlineDocs?: TutorSearchDoc[];
+  continueWatching?: WatchHistoryEntry | null;
+  onResumeLesson?: (entry: WatchHistoryEntry) => void;
+  onDismissContinueWatching?: (entry: WatchHistoryEntry) => void;
   onStartDeckReview: (deck: DeckSummary) => void;
   onStartFocusedReview?: (
     deck: DeckSummary,
@@ -144,6 +149,9 @@ export default function TodayReviewView({
   eventLog,
   wasmReady,
   offlineDocs = [],
+  continueWatching = null,
+  onResumeLesson,
+  onDismissContinueWatching,
   onStartDeckReview,
   onStartFocusedReview,
   onBrowseDecks,
@@ -1008,6 +1016,58 @@ export default function TodayReviewView({
 
       {/* Upcoming Review Plan — immediately below hero when scheduled cards exist */}
       {upcomingReviewsSection}
+
+      {/* Continue Watching — appears only when the learner has an unfinished lesson */}
+      {continueWatching && onResumeLesson && (
+        <section
+          aria-label="Continue watching lesson"
+          data-testid="continue-watching-card"
+          className="relative overflow-hidden rounded-2xl border border-brand/25 bg-card px-4 py-3.5 shadow-paper sm:px-6 sm:py-4"
+        >
+          <span
+            aria-hidden="true"
+            className="absolute inset-y-0 left-0 w-1 bg-brand"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-3 pl-2">
+            <div className="min-w-0 flex-1">
+              <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-crimson-text">
+                Continue Watching · {formatTimestamp(continueWatching.positionSec)}
+                {continueWatching.durationSec
+                  ? ` / ${formatTimestamp(continueWatching.durationSec)}`
+                  : ''}
+              </p>
+              <p className="mt-0.5 truncate font-serif text-base font-medium text-ink sm:text-lg">
+                {continueWatching.lessonTitle || continueWatching.deckTitle}
+              </p>
+              {continueWatching.lessonTitle && continueWatching.deckTitle && (
+                <p className="truncate text-xs text-ink-muted">{continueWatching.deckTitle}</p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                data-testid="continue-watching-resume-btn"
+                onClick={() => onResumeLesson(continueWatching)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <span>Resume</span>
+                <span aria-hidden="true">→</span>
+              </button>
+              {onDismissContinueWatching && (
+                <button
+                  type="button"
+                  aria-label="Dismiss continue watching"
+                  data-testid="continue-watching-dismiss-btn"
+                  onClick={() => onDismissContinueWatching(continueWatching)}
+                  className="inline-flex size-11 items-center justify-center rounded-full border border-hairline bg-inset text-sm text-ink-muted transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Calm Scripture Focus Strip */}
       <section
