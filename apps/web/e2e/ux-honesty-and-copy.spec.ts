@@ -660,4 +660,53 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
     await expect(quizPanel).toBeVisible();
     await expect(quizPanel).toContainText('Practice focus');
   });
+
+  test('Lesson Studio 320px first-fold, Continue Watching resume, and video-scoped lesson quiz', async ({
+    page,
+  }) => {
+    await setupCloudFixtures(page, { supabaseConfigured: false });
+    await page.route('**/api/videos**', (r) => r.fulfill({ status: 403 }));
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/?deck=deck_3c5dcd65aed307d2&lesson=section-01-justification');
+
+    await expect(page.getByTestId('mobile-lesson-select')).toBeVisible();
+    await expect(page.getByTestId('lesson-video-fallback-bar')).toBeVisible();
+    await expect(page.getByTestId('transcript-cue-list')).toBeVisible();
+
+    // First transcript cue sits inside or right at the initial 320x568 viewport fold
+    const firstCueBox = await page
+      .getByTestId('transcript-cue-list')
+      .locator('> div')
+      .first()
+      .boundingBox();
+    expect(firstCueBox).not.toBeNull();
+    expect(firstCueBox!.y).toBeLessThan(568);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+    ).toBe(true);
+
+    // Seek to a later cue -> saves Continue Watching checkpoint -> appears on Today -> resumes cleanly
+    await page.getByTestId('transcript-cue-list').getByRole('button').nth(4).click();
+    await page.getByTestId('mobile-nav-today').click();
+    const continueCard = page.getByTestId('continue-watching-card');
+    await expect(continueCard).toBeVisible();
+    await continueCard.getByTestId('continue-watching-resume-btn').click();
+    await expect(page.getByTestId('lesson-resume-chip')).toBeVisible();
+
+    // Video-scoped lesson quiz button launches ONLY questions for the active lesson
+    const lessonQuizBtn = page.getByTestId('studio-lesson-quiz-btn');
+    await expect(lessonQuizBtn).toBeVisible();
+    const btnText = await lessonQuizBtn.innerText();
+    const countMatch = /\((\d+)\)/.exec(btnText);
+    expect(countMatch).not.toBeNull();
+    const scopedCount = Number(countMatch![1]);
+    expect(scopedCount).toBeGreaterThan(0);
+    expect(scopedCount).toBeLessThan(91);
+
+    await lessonQuizBtn.click();
+    const quizPanel = page.getByTestId('fsrs-quiz-panel');
+    await expect(quizPanel).toBeVisible();
+    await expect(quizPanel).toContainText('This lesson');
+    await expect(quizPanel).toContainText(`/ ${String(scopedCount).padStart(2, '0')}`);
+  });
 });

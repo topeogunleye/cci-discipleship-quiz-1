@@ -31,6 +31,11 @@ import {
   saveAdvancedModesEnabled,
 } from './lib/studyPreferences';
 import {
+  clearLessonWatchPosition,
+  getMostRecentWatchEntry,
+  type WatchHistoryEntry,
+} from './lib/watchHistory';
+import {
   buildFsrsQuizQueue,
   type CachedBiblePassage,
   type DeckQuestion,
@@ -105,6 +110,12 @@ export default function App() {
   const [bibleRef, setBibleRef] = useState<string | null>(null);
   const [accountOpenSignal, setAccountOpenSignal] = useState(0);
   const [advancedModes, setAdvancedModes] = useState<boolean>(readAdvancedModesEnabled);
+  const [continueWatching, setContinueWatching] = useState<WatchHistoryEntry | null>(
+    getMostRecentWatchEntry,
+  );
+  const refreshWatchHistory = useCallback(() => {
+    setContinueWatching(getMostRecentWatchEntry());
+  }, []);
   const [extraStudySession, setExtraStudySession] = useState<{
     mode: 'flashcards' | 'exam';
     deck: DeckSummary;
@@ -720,6 +731,17 @@ export default function App() {
                     eventLog={eventLog}
                     wasmReady={wasmReady}
                     offlineDocs={offlineDocs}
+                    continueWatching={continueWatching}
+                    onResumeLesson={(entry) =>
+                      openStudio({
+                        deckId: entry.deckId,
+                        lessonId: entry.lessonId,
+                      })
+                    }
+                    onDismissContinueWatching={(entry) => {
+                      clearLessonWatchPosition(entry.deckId, entry.lessonId);
+                      refreshWatchHistory();
+                    }}
                     onStartDeckReview={handleStartDeckReview}
                     onStartFocusedReview={handleStartFocusedReview}
                     onBrowseDecks={navigation.backToLibrary}
@@ -786,6 +808,8 @@ export default function App() {
                     onBack={navigation.backToLibrary}
                     onToggleBookmark={handleToggleBookmark}
                     onStartQuiz={handleStartDeckReview}
+                    onStartFocusedReview={handleStartFocusedReview}
+                    onWatchHistoryChange={refreshWatchHistory}
                     onStartFlashcards={(deck) => void handleStartExtraStudyMode('flashcards', deck)}
                     onStartTimedExam={(deck) => void handleStartExtraStudyMode('exam', deck)}
                     onStartWeakDrill={(deck) => void handleStartWeakSpotsDrill(deck)}

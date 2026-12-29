@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  loadDeckArtifact,
   loadLessonTranscriptMap,
   loadTranscriptArtifact,
   type CurriculumPayload,
@@ -11,7 +12,13 @@ import {
 import { extractBibleReferences } from '../lib/bibleClient';
 import { apiCredentials, apiUrl, withPlaybackTicket } from '../lib/apiBase';
 import { isNativePlatform } from '../lib/nativeBridge';
-import { formatTimestamp } from '../lib/tutorClient';
+import { formatTimestamp, type DeckQuestion, type QuizLaunchOrigin } from '../lib/tutorClient';
+import {
+  clearLessonWatchPosition,
+  filterQuestionIdsForLesson,
+  getLessonWatchPosition,
+  saveLessonWatchPosition,
+} from '../lib/watchHistory';
 import DeckLibrary from './DeckLibrary';
 import { curriculumName, type LibraryState, type StudioLocation } from '../lib/deckNavigation';
 
@@ -33,6 +40,12 @@ export interface DeckLessonBrowserProps {
   onBack: () => void;
   onToggleBookmark: (deckId: string, nextValue: boolean) => void;
   onStartQuiz: (deck: DeckSummary) => void;
+  onStartFocusedReview?: (
+    deck: DeckSummary,
+    focusQuestionIds: string[],
+    lessonTitle?: string,
+    origin?: QuizLaunchOrigin,
+  ) => void;
   onStartFlashcards?: (deck: DeckSummary) => void;
   onStartTimedExam?: (deck: DeckSummary) => void;
   onStartWeakDrill?: (deck: DeckSummary) => void;
@@ -40,6 +53,7 @@ export interface DeckLessonBrowserProps {
   onOpenBibleRef: (reference: string) => void;
   onOpenAccount?: () => void;
   onAskTutor: (prompt: string, deckId?: string) => void;
+  onWatchHistoryChange?: () => void;
   pausedQuizDeckId?: string | null;
   onResumePausedQuiz?: () => void;
   onPreparePlaybackTicket?: (videoId: string, force?: boolean) => Promise<string | null>;
@@ -60,13 +74,15 @@ export default function DeckLessonBrowser(props: DeckLessonBrowserProps) {
   const selected = studio && decks.find(d => d.id === studio.deckId || d.legacyDeckId === studio.deckId);
 
   return (
-    <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]" data-testid="deck-lesson-browser">
+    <div className="min-w-0 space-y-2 [overflow-wrap:anywhere] sm:space-y-5" data-testid="deck-lesson-browser">
       {studio ? (
         <>
-          <button type="button" onClick={onBack}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-edge bg-card px-4 text-sm font-semibold text-crimson-text hover:bg-subtle">
-            <span aria-hidden="true">←</span> Back to library
-          </button>
+          <div className="flex items-center justify-between gap-2 sm:block">
+            <button type="button" onClick={onBack}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-edge bg-card px-3 text-xs font-semibold text-crimson-text hover:bg-subtle sm:min-h-11 sm:gap-2 sm:px-4 sm:text-sm">
+              <span aria-hidden="true">←</span> Back to library
+            </button>
+          </div>
           {selected ? (
             <LessonStudio {...props} selectedDeck={selected} studio={studio}
               key={JSON.stringify([selected.id, studio.citation?.lessonId ?? studio.lessonId, studio.timestampStart])} />
@@ -86,11 +102,11 @@ export default function DeckLessonBrowser(props: DeckLessonBrowserProps) {
 }
 
 function LessonStudio({
-  selectedDeck, studio, lessonVideos, curricula, transcriptIndex, bookmarks,
+  decks, selectedDeck, studio, lessonVideos, curricula, transcriptIndex, bookmarks,
   advancedModes = false, accountEmail, videoSessionReady, onUpdateStudio, onToggleBookmark,
-  onStartQuiz, onStartFlashcards, onStartTimedExam, onStartWeakDrill, onHostCohort,
-  onOpenBibleRef, onOpenAccount, onAskTutor, pausedQuizDeckId, onResumePausedQuiz,
-  onPreparePlaybackTicket,
+  onStartQuiz, onStartFocusedReview, onStartFlashcards, onStartTimedExam, onStartWeakDrill,
+  onHostCohort, onOpenBibleRef, onOpenAccount, onAskTutor, onWatchHistoryChange,
+  pausedQuizDeckId, onResumePausedQuiz, onPreparePlaybackTicket,
 }: DeckLessonBrowserProps & { selectedDeck: DeckSummary; studio: StudioLocation }) {
   const jumpTarget = studio.citation;
   const [showCitation, setShowCitation] = useState(true);
@@ -98,10 +114,19 @@ function LessonStudio({
 
   // Local clock for the native player and the offline transcript.
   const [currentTimeMs, setCurrentTimeMs] = useState(startMs);
+  const [resumedFromSec, setResumedFromSec] = useState<number | null>(null);
+  const [deckQuestions, setDeckQuestions] = useState<DeckQuestion[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [mediaDurationMs, setMediaDurationMs] = useState<number | null>(null);
   const [mediaStatus, setMediaStatus] = useState<'idle' | 'ready' | 'auth' | 'offline'>('idle');
   const [captionMap, setCaptionMap] = useState<Record<string, string>>({});
+  const lastSavedSecRef = useRef<number>(-1);
+  const latestProgressRef = useRef<{
+    lessonId: string;
+    lessonTitle: string;
+    positionSec: number;
+    durationSec: number | null;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -228,6 +253,26 @@ function LessonStudio({
     }
   }, [studio, selectedDeck.id, activeLesson, onUpdateStudio]);
 
+  // Load deck artifact questions only for multi-lesson decks (video-scoped quizzing).
+  useEffect(() => {
+    if (deckLessons.length <= 1) {
+      setDeckQuestions([]);
+      return;
+    }
+    let cancelled = false;
+    setDeckQuestions([]);
+    void loadDeckArtifact(selectedDeck.id)
+      .then((payload) => {
+        if (!cancelled) setDeckQuestions(payload.deck.questions ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setDeckQuestions([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDeck.id, deckLessons.length]);
+
   // Load synchronized transcript cues when activeLesson changes
   useEffect(() => {
     setCues([]);
@@ -307,6 +352,113 @@ function LessonStudio({
     if (cues.length === 0) return 600_000;
     return Math.max(60_000, cues[cues.length - 1].endMs);
   }, [cues, mediaDurationMs]);
+
+  const scopedLessonQuestionIds = useMemo(() => {
+    if (!activeLesson || deckLessons.length <= 1 || deckQuestions.length === 0) return [];
+    return filterQuestionIdsForLesson(deckQuestions, activeLesson.key, {
+      deckId: selectedDeck.id,
+      decks,
+      lessonVideos,
+      curricula,
+      transcriptIndex,
+    });
+  }, [activeLesson, deckLessons.length, deckQuestions, selectedDeck.id, decks, lessonVideos, curricula, transcriptIndex]);
+
+  function startLessonOrDeckQuiz() {
+    if (scopedLessonQuestionIds.length > 0 && onStartFocusedReview && activeLesson) {
+      onStartFocusedReview(selectedDeck, scopedLessonQuestionIds, activeLesson.title, 'lesson');
+      return;
+    }
+    onStartQuiz(selectedDeck);
+  }
+
+  // Restore saved watch position when reopening a lesson without an explicit timestamp jump.
+  useEffect(() => {
+    if (!activeLesson || jumpTarget || (studio.timestampStart ?? 0) > 0) {
+      setResumedFromSec(null);
+      return;
+    }
+    const saved = getLessonWatchPosition(selectedDeck.id, activeLesson.key);
+    if (saved && saved.positionSec >= 5) {
+      setCurrentTimeMs(saved.positionSec * 1000);
+      setResumedFromSec(saved.positionSec);
+      lastSavedSecRef.current = saved.positionSec;
+    } else {
+      setResumedFromSec(null);
+    }
+  }, [selectedDeck.id, activeLesson?.key, jumpTarget, studio.timestampStart]);
+
+  // Track latest lesson watch position for throttled & unmount persistence.
+  useEffect(() => {
+    if (!activeLesson) {
+      latestProgressRef.current = null;
+      return;
+    }
+    latestProgressRef.current = {
+      lessonId: activeLesson.key,
+      lessonTitle: activeLesson.title,
+      positionSec: Math.floor(currentTimeMs / 1000),
+      durationSec: mediaDurationMs && mediaDurationMs > 0
+        ? Math.floor(mediaDurationMs / 1000)
+        : cues.length > 0
+          ? Math.floor(totalDurationMs / 1000)
+          : null,
+    };
+  }, [activeLesson?.key, activeLesson?.title, currentTimeMs, mediaDurationMs, cues.length, totalDurationMs]);
+
+  function persistWatchPositionNow(force = false) {
+    const snap = latestProgressRef.current;
+    if (!snap) return;
+    if (!force && Math.abs(snap.positionSec - lastSavedSecRef.current) < 5) return;
+    if (!force && snap.positionSec < 5) return;
+    saveLessonWatchPosition({
+      deckId: selectedDeck.id,
+      legacyDeckId: selectedDeck.legacyDeckId,
+      deckTitle: selectedDeck.title,
+      lessonId: snap.lessonId,
+      lessonTitle: snap.lessonTitle,
+      positionSec: snap.positionSec,
+      durationSec: snap.durationSec,
+    });
+    lastSavedSecRef.current = snap.positionSec;
+    onWatchHistoryChange?.();
+  }
+
+  useEffect(() => {
+    const snap = latestProgressRef.current;
+    if (!snap || snap.positionSec < 5) return;
+    if (Math.abs(snap.positionSec - lastSavedSecRef.current) >= 5) {
+      saveLessonWatchPosition({
+        deckId: selectedDeck.id,
+        legacyDeckId: selectedDeck.legacyDeckId,
+        deckTitle: selectedDeck.title,
+        lessonId: snap.lessonId,
+        lessonTitle: snap.lessonTitle,
+        positionSec: snap.positionSec,
+        durationSec: snap.durationSec,
+      });
+      lastSavedSecRef.current = snap.positionSec;
+      onWatchHistoryChange?.();
+    }
+  }, [currentTimeMs, selectedDeck.id, selectedDeck.legacyDeckId, selectedDeck.title, onWatchHistoryChange]);
+
+  useEffect(() => {
+    return () => {
+      const snap = latestProgressRef.current;
+      if (snap && snap.positionSec >= 5) {
+        saveLessonWatchPosition({
+          deckId: selectedDeck.id,
+          legacyDeckId: selectedDeck.legacyDeckId,
+          deckTitle: selectedDeck.title,
+          lessonId: snap.lessonId,
+          lessonTitle: snap.lessonTitle,
+          positionSec: snap.positionSec,
+          durationSec: snap.durationSec,
+        });
+        onWatchHistoryChange?.();
+      }
+    };
+  }, [selectedDeck.id, selectedDeck.legacyDeckId, selectedDeck.title, onWatchHistoryChange]);
 
   // Advance the reading position offline when the recording cannot play.
   useEffect(() => {
@@ -391,6 +543,27 @@ function LessonStudio({
     if (videoRef.current && Number.isFinite(videoRef.current.duration)) {
       videoRef.current.currentTime = clamped / 1000;
     }
+    if (activeLesson) {
+      const sec = Math.floor(clamped / 1000);
+      if (sec < 5) {
+        clearLessonWatchPosition(selectedDeck.id, activeLesson.key);
+        setResumedFromSec(null);
+        lastSavedSecRef.current = 0;
+        onWatchHistoryChange?.();
+      } else {
+        saveLessonWatchPosition({
+          deckId: selectedDeck.id,
+          legacyDeckId: selectedDeck.legacyDeckId,
+          deckTitle: selectedDeck.title,
+          lessonId: activeLesson.key,
+          lessonTitle: activeLesson.title,
+          positionSec: sec,
+          durationSec: Math.floor(totalDurationMs / 1000),
+        });
+        lastSavedSecRef.current = sec;
+        onWatchHistoryChange?.();
+      }
+    }
   }
 
   const visibleCues = useMemo(() => {
@@ -406,21 +579,40 @@ function LessonStudio({
       {/* Cinema + Editorial Split Stage */}
       <section
           aria-label="Lesson video and synchronized transcript"
-          className="index-card-surface min-w-0 rounded-3xl p-3.5 sm:p-7"
+          className="index-card-surface min-w-0 rounded-2xl p-2 sm:rounded-3xl sm:p-7"
         >
           {/* Studio Top Editorial Header */}
-          <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-hairline pb-3.5 sm:gap-4 sm:pb-5">
-            <div className="min-w-0 flex-auto basis-64">
-              <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-ink-muted sm:text-[11px] sm:tracking-[0.18em]">
-                <span className="hidden text-crimson-text sm:inline">Lesson Studio</span>
-                <span className="hidden sm:inline" aria-hidden="true">·</span>
-                <span>{curriculumName(selectedDeck.curriculum)}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono">{selectedDeck.questions} cards</span>
+          <div className="flex flex-col gap-1.5 border-b border-hairline pb-1.5 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4 sm:pb-5">
+            <div className="flex items-start justify-between gap-2 sm:min-w-0 sm:flex-auto sm:basis-60">
+              <div className="min-w-0">
+                <div className="hidden flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-ink-muted sm:flex">
+                  <span className="text-crimson-text">Lesson Studio</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{curriculumName(selectedDeck.curriculum)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono">{selectedDeck.questions} cards</span>
+                </div>
+                <h2 className="font-serif text-base font-medium leading-snug text-ink sm:mt-1.5 sm:text-3xl sm:leading-tight">
+                  {selectedDeck.title}
+                </h2>
               </div>
-              <h2 className="mt-1 font-serif text-xl font-medium leading-tight text-ink sm:mt-1.5 sm:text-3xl">
-                {selectedDeck.title}
-              </h2>
+              <button
+                type="button"
+                onClick={() => onToggleBookmark(selectedDeck.id, !selectedDeckBookmarked)}
+                aria-pressed={selectedDeckBookmarked}
+                aria-label={
+                  selectedDeckBookmarked
+                    ? `Remove bookmark for ${selectedDeck.title}`
+                    : `Bookmark ${selectedDeck.title}`
+                }
+                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-base transition-colors sm:hidden ${
+                  selectedDeckBookmarked
+                    ? 'border-brass/40 bg-brass-soft text-brass-text'
+                    : 'border-edge bg-inset text-ink-secondary hover:text-ink'
+                }`}
+              >
+                {selectedDeckBookmarked ? '★' : '☆'}
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -433,7 +625,7 @@ function LessonStudio({
                     ? `Remove bookmark for ${selectedDeck.title}`
                     : `Bookmark ${selectedDeck.title}`
                 }
-                className={`min-h-10 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors sm:min-h-[38px] sm:px-3.5 sm:py-2 ${
+                className={`hidden min-h-[38px] rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors sm:inline-flex sm:items-center ${
                   selectedDeckBookmarked
                     ? 'border-brass/40 bg-brass-soft text-brass-text'
                     : 'border-edge bg-inset text-ink-secondary hover:text-ink'
@@ -444,10 +636,21 @@ function LessonStudio({
               <button
                 type="button"
                 onClick={() => onStartQuiz(selectedDeck)}
-                className="min-h-10 rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark sm:min-h-[38px] sm:px-4 sm:py-2"
+                className="min-h-9 rounded-full bg-brand px-2.5 py-1 text-[11.5px] font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-xs"
               >
                 Start quiz ({selectedDeck.questions})
               </button>
+              {scopedLessonQuestionIds.length > 0 && onStartFocusedReview && (
+                <button
+                  type="button"
+                  data-testid="studio-lesson-quiz-btn"
+                  onClick={startLessonOrDeckQuiz}
+                  className="min-h-9 rounded-full border border-brand/35 bg-crimson-soft px-2.5 py-1 text-[11.5px] font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-xs"
+                >
+                  <span className="sm:hidden">This lesson ({scopedLessonQuestionIds.length})</span>
+                  <span className="hidden sm:inline">Quiz this lesson ({scopedLessonQuestionIds.length})</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -456,9 +659,10 @@ function LessonStudio({
                     selectedDeck.id,
                   )
                 }
-                className="min-h-10 rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink sm:min-h-[38px] sm:px-4 sm:py-2"
+                className="min-h-9 rounded-full border border-edge bg-inset px-2.5 py-1 text-[11.5px] font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink sm:min-h-[38px] sm:px-4 sm:py-2 sm:text-xs"
               >
-                Ask Tutor
+                <span className="sm:hidden">Tutor</span>
+                <span className="hidden sm:inline">Ask Tutor</span>
               </button>
               {advancedModes && onStartFlashcards && (
                 <button
@@ -490,36 +694,77 @@ function LessonStudio({
             </div>
           </div>
 
-          {/* Lesson Picker Strip — compact wrapped pills on mobile so transcript stays in view */}
+          {/* Lesson Picker — compact dropdown on mobile (< sm) to bring transcript into view, pill strip on sm+ */}
           {deckLessons.length > 1 && (
+            <div className="mt-2 sm:mt-4">
+              <label className="block sm:hidden">
+                <span className="sr-only">Choose lesson</span>
+                <select
+                  data-testid="mobile-lesson-select"
+                  aria-label="Choose lesson"
+                  value={activeLesson?.key ?? deckLessons[0].key}
+                  onChange={(e) => {
+                    onUpdateStudio({ deckId: selectedDeck.id, lessonId: e.target.value });
+                  }}
+                  className="min-h-10 w-full min-w-0 rounded-xl border border-edge bg-inset px-2.5 text-xs font-semibold text-ink focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                >
+                  {deckLessons.map((lesson) => (
+                    <option key={lesson.key} value={lesson.key}>
+                      Lesson {lesson.index} of {deckLessons.length} · {lesson.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div
+                className="hidden flex-wrap gap-1.5 sm:flex"
+                role="group"
+                aria-label="Lessons in deck"
+              >
+                {deckLessons.map((lesson) => {
+                  const active = activeLesson?.key === lesson.key;
+                  return (
+                    <button
+                      key={lesson.key}
+                      type="button"
+                      onClick={() => {
+                        onUpdateStudio({ deckId: selectedDeck.id, lessonId: lesson.key });
+                      }}
+                      aria-pressed={active}
+                      className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        active
+                          ? 'bg-ink text-canvas shadow-sm'
+                          : 'border border-hairline bg-inset text-ink-secondary hover:border-edge hover:text-ink'
+                      }`}
+                    >
+                      <span className="mr-1 font-mono text-[11px] opacity-75">
+                        {String(lesson.index).padStart(2, '0')}
+                      </span>
+                      {lesson.title}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Slim Continue Watching resume chip (shown only when reopening a saved position) */}
+          {resumedFromSec !== null && !jumpTarget && (
             <div
-              className="mt-3 flex flex-wrap gap-1 sm:mt-4 sm:gap-1.5"
-              role="group"
-              aria-label="Lessons in deck"
+              data-testid="lesson-resume-chip"
+              className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-olive/30 bg-olive-soft/75 px-3 py-1.5 text-xs text-olive-text sm:mt-3"
             >
-              {deckLessons.map((lesson) => {
-                const active = activeLesson?.key === lesson.key;
-                return (
-                  <button
-                    key={lesson.key}
-                    type="button"
-                    onClick={() => {
-                      onUpdateStudio({ deckId: selectedDeck.id, lessonId: lesson.key });
-                    }}
-                    aria-pressed={active}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors sm:px-3 sm:py-1.5 sm:text-xs ${
-                      active
-                        ? 'bg-ink text-canvas shadow-sm'
-                        : 'border border-hairline bg-inset text-ink-secondary hover:border-edge hover:text-ink'
-                    }`}
-                  >
-                    <span className="mr-1 font-mono text-[10.5px] opacity-75 sm:text-[11px]">
-                      {String(lesson.index).padStart(2, '0')}
-                    </span>
-                    {lesson.title}
-                  </button>
-                );
-              })}
+              <span>
+                Resumed from <strong className="font-mono font-semibold">{formatTimestamp(resumedFromSec)}</strong>
+              </span>
+              <button
+                type="button"
+                data-testid="lesson-start-over-btn"
+                onClick={() => seekToMs(0)}
+                className="min-h-8 font-semibold underline-offset-2 hover:underline"
+              >
+                Start over
+              </button>
             </div>
           )}
 
@@ -577,10 +822,12 @@ function LessonStudio({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => onStartQuiz(selectedDeck)}
+                        onClick={startLessonOrDeckQuiz}
                         className="inline-flex min-h-[36px] items-center rounded-full border border-brand/35 bg-card px-3.5 py-1.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white"
                       >
-                        Quiz me on this lesson
+                        {scopedLessonQuestionIds.length > 0
+                          ? `Quiz me on this lesson (${scopedLessonQuestionIds.length})`
+                          : 'Quiz me on this lesson'}
                       </button>
                     )}
                     <button
@@ -597,7 +844,7 @@ function LessonStudio({
           </div>
 
           {/* Side-by-Side Split: 16:9 Cinema Stage (7 cols) + Transcript Column (5 cols) */}
-          <div className="mt-5 grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-12">
+          <div className="mt-2 grid min-w-0 grid-cols-1 items-start gap-2 sm:mt-5 sm:gap-5 lg:grid-cols-12">
             {/* Cinema Theater Stage */}
             <div className="min-w-0 lg:col-span-7">
               <div className="relative">
@@ -648,8 +895,18 @@ function LessonStudio({
                           setCurrentTimeMs(Math.floor(e.currentTarget.currentTime * 1000))
                         }
                         onPlay={() => setIsPlaying(true)}
-                        onPause={() => setIsPlaying(false)}
-                        onEnded={() => setIsPlaying(false)}
+                        onPause={() => {
+                          setIsPlaying(false);
+                          persistWatchPositionNow(true);
+                        }}
+                        onEnded={() => {
+                          setIsPlaying(false);
+                          if (activeLesson) {
+                            clearLessonWatchPosition(selectedDeck.id, activeLesson.key);
+                            setResumedFromSec(null);
+                            onWatchHistoryChange?.();
+                          }
+                        }}
                         crossOrigin="use-credentials"
                         onError={() => {
                           void handleVideoError();
@@ -668,15 +925,15 @@ function LessonStudio({
                     ) : (
                       <div
                         data-testid="lesson-video-fallback-bar"
-                        className="flex w-full flex-col gap-2.5 p-3.5 text-left text-[#F3EDE4] sm:flex-row sm:items-center sm:justify-between sm:p-5"
+                        className="flex w-full flex-col gap-1.5 px-2.5 py-2 text-left text-[#F3EDE4] sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:p-5"
                         style={{
                           background:
                             'linear-gradient(135deg, rgba(181, 23, 58, 0.22) 0%, rgba(28, 22, 19, 0.96) 55%, #120F0D 100%)',
                         }}
                       >
-                        <div className="min-w-0 flex-1 space-y-1">
+                        <div className="min-w-0 flex-1 space-y-0.5 sm:space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#E6C67D]">
+                            <span className="rounded-full border border-white/15 bg-white/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#E6C67D]">
                               {mediaStatus === 'auth'
                                 ? 'Sign in to watch'
                                 : cues.length
@@ -684,16 +941,19 @@ function LessonStudio({
                                   : 'Video unavailable'}
                             </span>
                             {cues.length > 0 && (
-                              <span className="font-mono text-xs font-semibold text-white/80">
+                              <span
+                                data-testid={useRealVideo ? undefined : 'lesson-video-time'}
+                                className="font-mono text-[11px] font-semibold text-white/80 sm:text-xs"
+                              >
                                 {formatTimestamp(Math.floor(currentTimeMs / 1000))} /{' '}
                                 {formatTimestamp(Math.floor(totalDurationMs / 1000))}
                               </span>
                             )}
                           </div>
-                          <h3 className="font-serif text-base font-medium leading-snug text-[#F3EDE4] sm:text-lg">
+                          <h3 className="hidden font-serif text-lg font-medium leading-snug text-[#F3EDE4] sm:block">
                             {activeLesson?.title || selectedDeck.title}
                           </h3>
-                          <p className="text-xs leading-snug text-[#CBC1B6]">
+                          <p className="hidden text-xs leading-snug text-[#CBC1B6] sm:block">
                             {mediaStatus === 'auth'
                               ? cues.length
                                 ? 'Sign in with your CCI account for video, or read the synced transcript below.'
@@ -705,13 +965,13 @@ function LessonStudio({
                         </div>
 
                         {mediaStatus === 'auth' && (
-                          <div className="flex shrink-0 flex-wrap items-center gap-2">
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:gap-2">
                             {onOpenAccount && (
                               <button
                                 type="button"
                                 data-testid="lesson-signin-to-watch-btn"
                                 onClick={onOpenAccount}
-                                className="inline-flex min-h-11 items-center rounded-full bg-brand px-4 py-2 text-xs font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                                className="inline-flex min-h-9 items-center rounded-full bg-brand px-3 py-1 text-[11.5px] font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:min-h-11 sm:px-4 sm:text-xs"
                               >
                                 Sign in to watch
                               </button>
@@ -722,7 +982,7 @@ function LessonStudio({
                                 setTicketReloadCount((n) => n + 1);
                                 setMediaStatus('idle');
                               }}
-                              className="inline-flex min-h-11 items-center rounded-full border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/20"
+                              className="inline-flex min-h-9 items-center rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11.5px] font-semibold text-white transition-colors hover:bg-white/20 sm:min-h-11 sm:px-3.5 sm:text-xs"
                             >
                               Retry Video Stream
                             </button>
@@ -732,30 +992,35 @@ function LessonStudio({
                     )}
                   </div>
 
-                  {/* YouTube provides native controls. Avoid resetting the iframe on every tick. */}
-                  {!embedded && (useRealVideo || cues.length > 0) && <div className="flex flex-wrap items-center gap-2.5 border-t border-white/10 bg-[#191513] px-4 py-3 text-xs text-[#F3EDE4]">
+                  {/* YouTube provides native controls. Hide duplicate offline transport on < sm when video cannot play. */}
+                  {!embedded && (useRealVideo || cues.length > 0) && (
+                    <div
+                      className={`${
+                        useRealVideo ? 'flex' : 'hidden sm:flex'
+                      } flex-wrap items-center gap-1.5 border-t border-white/10 bg-[#191513] px-2.5 py-1.5 text-xs text-[#F3EDE4] sm:gap-2.5 sm:px-4 sm:py-3`}
+                    >
                     <button
                       type="button"
                       onClick={handleTogglePlay}
-                      className="inline-flex min-h-[40px] items-center rounded-full bg-brand px-4 py-2 font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark"
+                      className="inline-flex min-h-9 items-center rounded-full bg-brand px-3 py-1 font-semibold text-white shadow-seal transition-colors hover:bg-brand-dark sm:min-h-[40px] sm:px-4 sm:py-2"
                     >
                       {isPlaying ? 'Pause' : 'Play'}
                     </button>
                     <button
                       type="button"
                       onClick={() => seekToMs(currentTimeMs - 15_000)}
-                      className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center rounded-full border border-white/15 bg-white/5 px-3 py-2 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
+                      className="inline-flex min-h-9 min-w-[40px] items-center justify-center rounded-full border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10 sm:min-h-[40px] sm:min-w-[44px] sm:px-3 sm:py-2"
                     >
                       -15s
                     </button>
                     <button
                       type="button"
                       onClick={() => seekToMs(currentTimeMs + 15_000)}
-                      className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center rounded-full border border-white/15 bg-white/5 px-3 py-2 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10"
+                      className="inline-flex min-h-9 min-w-[40px] items-center justify-center rounded-full border border-white/15 bg-white/5 px-2.5 py-1 font-mono text-[11px] font-semibold text-[#E5DDD3] transition-colors hover:bg-white/10 sm:min-h-[40px] sm:min-w-[44px] sm:px-3 sm:py-2"
                     >
                       +15s
                     </button>
-                    <label className="flex min-w-0 grow basis-40 items-center gap-2">
+                    <label className="hidden min-w-0 grow basis-40 items-center gap-2 sm:flex">
                       <span className="sr-only">Lesson timeline</span>
                       <input
                         type="range"
@@ -768,18 +1033,19 @@ function LessonStudio({
                       />
                     </label>
                     <span
-                      data-testid="lesson-video-time"
-                      className="font-mono text-[11px] font-medium text-[#CBC1B6]"
+                      data-testid={useRealVideo ? 'lesson-video-time' : undefined}
+                      className="ml-auto font-mono text-[11px] font-medium text-[#CBC1B6] sm:ml-0"
                     >
                       {formatTimestamp(Math.floor(currentTimeMs / 1000))} /{' '}
                       {formatTimestamp(Math.floor(totalDurationMs / 1000))}
                     </span>
-                  </div>}
+                  </div>
+                  )}
                 </div>
               </div>
 
               {/* Quiet below-cinema deck action bar */}
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-inset px-4 py-3 text-xs">
+              <div className="mt-2.5 hidden flex-wrap items-center justify-between gap-3 rounded-2xl border border-hairline bg-inset px-4 py-3 text-xs sm:mt-4 sm:flex">
                 <span className="text-ink-secondary">
                   Ready to study this lesson with your small group?
                 </span>
@@ -794,19 +1060,19 @@ function LessonStudio({
             </div>
 
             {/* Magazine-Style Synchronized Transcript Column (Side-by-side on desktop) */}
-            <div className="flex min-w-0 flex-col rounded-2xl border border-hairline bg-inset/75 p-3 sm:p-5 lg:col-span-5 lg:max-h-[560px]">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-hairline pb-3">
-                <div className="min-w-0">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted">
+            <div className="flex min-w-0 flex-col rounded-2xl border border-hairline bg-inset/75 p-2 sm:p-5 lg:col-span-5 lg:max-h-[560px]">
+              <div className="flex items-center justify-between gap-2 border-b border-hairline pb-2 sm:flex-wrap sm:items-start sm:pb-3">
+                <div className="min-w-0 shrink-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
                     Transcript
                   </p>
-                  <h3 className="mt-0.5 font-serif text-base font-medium text-ink">
+                  <h3 className="mt-0.5 hidden font-serif text-base font-medium text-ink sm:block">
                     {activeLesson?.title || 'Synchronized Reading'}
                   </h3>
-                  <p className="font-mono text-[11px] text-ink-muted">
+                  <p className="font-mono text-[10.5px] text-ink-muted sm:text-[11px]">
                     {cues.length > 0
-                      ? `${cues.length} timed cues`
-                      : 'No timed cues linked yet'}
+                      ? `${cues.length} cues`
+                      : 'No timed cues'}
                   </p>
                 </div>
 
@@ -817,7 +1083,7 @@ function LessonStudio({
                     onChange={(e) => setTranscriptQuery(e.target.value)}
                     placeholder="Find phrase…"
                     aria-label="Filter transcript cues"
-                    className="w-full min-w-0 rounded-full border border-edge bg-card px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
+                    className="min-w-0 flex-1 rounded-full border border-edge bg-card px-2.5 py-1 text-xs text-ink placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand sm:w-full sm:flex-none sm:px-3 sm:py-1.5"
                   />
                 )}
               </div>
@@ -832,7 +1098,7 @@ function LessonStudio({
                 <div
                   ref={transcriptRef}
                   data-testid="transcript-cue-list"
-                  className="editorial-scroll mt-3 min-h-0 max-h-96 space-y-2 overflow-y-auto pr-1"
+                  className="editorial-scroll mt-2 min-h-0 max-h-96 space-y-2 overflow-y-auto pr-1 sm:mt-3"
                 >
                   {visibleCues.map((cue) => {
                     const isActive = cue === cues[activeCueIndex];
