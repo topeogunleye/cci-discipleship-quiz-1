@@ -53,6 +53,13 @@ import FlashcardStudyPanel from './components/FlashcardStudyPanel';
 import TimedExamPanel from './components/TimedExamPanel';
 import TutorDrawer from './components/TutorDrawer';
 import BiblePassageDrawer from './components/BiblePassageDrawer';
+import ProductTourOverlay from './components/ProductTourOverlay';
+import {
+  deriveFirstStepsProgress,
+  patchOnboardingState,
+  readOnboardingState,
+  type OnboardingPersistedState,
+} from './lib/onboardingState';
 
 type ThemeMode = 'light' | 'dark';
 
@@ -110,6 +117,12 @@ export default function App() {
   const [bibleRef, setBibleRef] = useState<string | null>(null);
   const [accountOpenSignal, setAccountOpenSignal] = useState(0);
   const [advancedModes, setAdvancedModes] = useState<boolean>(readAdvancedModesEnabled);
+  const [onboarding, setOnboarding] = useState<OnboardingPersistedState>(readOnboardingState);
+  const [tourOpen, setTourOpen] = useState(false);
+
+  const updateOnboarding = useCallback((patch: Partial<OnboardingPersistedState>) => {
+    setOnboarding((prev) => patchOnboardingState(prev, patch));
+  }, []);
   const [continueWatching, setContinueWatching] = useState<WatchHistoryEntry | null>(
     getMostRecentWatchEntry,
   );
@@ -238,6 +251,11 @@ export default function App() {
   useEffect(() => {
     return registerNativeLifecycle({
       onBackButton: () => {
+        if (tourOpen) {
+          setTourOpen(false);
+          updateOnboarding({ completedTour: true });
+          return true;
+        }
         if (bibleRef) {
           setBibleRef(null);
           return true;
@@ -269,7 +287,7 @@ export default function App() {
         void syncControllerRef.current?.syncNow();
       },
     });
-  }, [bibleRef, tutorOpen, extraStudySession, activeQuiz, activeView, studio, library, navigation.practice]);
+  }, [tourOpen, updateOnboarding, bibleRef, tutorOpen, extraStudySession, activeQuiz, activeView, studio, library, navigation.practice]);
 
   // The browser dispatches Escape to the topmost modal's cancel handler.
   useEffect(() => {
@@ -287,6 +305,49 @@ export default function App() {
     if (!wasmReady) return {} as Record<string, boolean>;
     return reduceLog(eventLog).bookmarks;
   }, [wasmReady, eventLog]);
+
+  useEffect(() => {
+    if (activeView === 'decks') updateOnboarding({ visitedDecks: true });
+  }, [activeView, updateOnboarding]);
+
+  useEffect(() => {
+    if (tutorOpen) updateOnboarding({ openedTutor: true });
+  }, [tutorOpen, updateOnboarding]);
+
+  const ratedCardsCount = useMemo(
+    () => eventLog.reduce((acc, ev) => (ev.kind === 'review_rated' ? acc + 1 : acc), 0),
+    [eventLog],
+  );
+
+  const firstStepsProgress = useMemo(
+    () =>
+      deriveFirstStepsProgress(onboarding, {
+        ratedCardsCount,
+        hasWatchHistory: Boolean(continueWatching),
+        isSignedIn: Boolean(syncStatus.accountEmail),
+        hasSyncedBefore: syncStatus.hasSyncedBefore,
+      }),
+    [
+      onboarding,
+      ratedCardsCount,
+      continueWatching,
+      syncStatus.accountEmail,
+      syncStatus.hasSyncedBefore,
+    ],
+  );
+
+  const handleStartTour = useCallback(() => {
+    setTutorOpen(false);
+    setBibleRef(null);
+    setExtraStudySession(null);
+    setActiveView('today');
+    setTourOpen(true);
+  }, [setActiveView]);
+
+  const handleCloseTour = useCallback(() => {
+    setTourOpen(false);
+    updateOnboarding({ completedTour: true });
+  }, [updateOnboarding]);
 
   const handleRecordEvents = useCallback(async (newEvents: StudyEvent[]) => {
     if (!syncControllerRef.current) return;
@@ -563,10 +624,12 @@ export default function App() {
           {/* Right Utility Cluster: Sync Capsule + Theme Toggle + AI Study Companion */}
           <div className="flex shrink-0 items-center gap-1 min-[360px]:gap-1.5 sm:gap-2">
             <SyncStatusPill
-              modalOpen={tutorOpen || bibleRef !== null}
+              modalOpen={tutorOpen || bibleRef !== null || tourOpen}
               openSignal={accountOpenSignal}
               advancedModes={advancedModes}
               onToggleAdvancedModes={handleToggleAdvancedModes}
+              onStartTour={handleStartTour}
+              onOpen={() => updateOnboarding({ openedSync: true })}
               status={syncStatus}
               onSyncNow={() => void syncControllerRef.current?.syncNow()}
               onSignIn={(email, password) =>
@@ -724,6 +787,8 @@ export default function App() {
                     lessonVideos={lessonVideos}
                     curricula={curricula}
                     transcriptIndex={transcriptIndex}
+                    showFirstRatingTip={firstStepsProgress.shouldShowFsrsTip}
+                    onDismissFirstRatingTip={() => updateOnboarding({ seenFsrsTip: true })}
                     onClose={exitQuiz}
                   />
                 ) : (
@@ -749,6 +814,10 @@ export default function App() {
                     onOpenTutor={() => setTutorOpen(true)}
                     onOpenCohort={() => setActiveView('cohort')}
                     onOpenBibleRef={(ref) => setBibleRef(ref)}
+                    firstStepsProgress={firstStepsProgress}
+                    onStartTour={handleStartTour}
+                    onDismissFirstSteps={() => updateOnboarding({ checklistDismissed: true })}
+                    onOpenSync={() => setAccountOpenSignal((n) => n + 1)}
                   />
                 )}
               </div>
@@ -912,6 +981,15 @@ export default function App() {
         onClose={handleCloseBible}
         onPassageCached={refreshCachedPassages}
         onAskTutor={handleAskTutor}
+      />
+
+      {/* Opt-In 4-Step Guided Product Tour */}
+      <ProductTourOverlay
+        open={tourOpen}
+        activeView={activeView}
+        onNavigateView={setActiveView}
+        onComplete={handleCloseTour}
+        onSkip={handleCloseTour}
       />
     </div>
   );

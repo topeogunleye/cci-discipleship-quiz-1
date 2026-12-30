@@ -29,6 +29,8 @@ export interface FsrsQuizPanelProps {
   lessonVideos?: LessonVideoEntry[];
   curricula?: Record<string, CurriculumPayload['curriculum']>;
   transcriptIndex?: TranscriptIndexEntry[];
+  showFirstRatingTip?: boolean;
+  onDismissFirstRatingTip?: () => void;
   onClose: () => void;
 }
 
@@ -94,6 +96,8 @@ export default function FsrsQuizPanel({
   lessonVideos = [],
   curricula = {},
   transcriptIndex = [],
+  showFirstRatingTip = false,
+  onDismissFirstRatingTip,
   onClose,
 }: FsrsQuizPanelProps) {
   const { suggestion: deckSuggestion, queue: sessionQueue, selectedOption, completed } = session;
@@ -489,6 +493,29 @@ export default function FsrsQuizPanel({
 
               {/* Recall scheduling placed right next to the verdict before optional source reading */}
               <div className="mt-3">
+                {showFirstRatingTip && (
+                  <div
+                    data-testid="fsrs-first-rating-tip"
+                    className="mb-2.5 flex flex-wrap items-start justify-between gap-2 rounded-xl border border-brass/35 bg-brass-soft/75 px-3 py-2 text-xs leading-snug text-ink"
+                  >
+                    <p className="min-w-0 flex-1 break-words">
+                      <strong className="font-semibold text-brass-text">First time rating?</strong>{' '}
+                      Pick how recall felt—<strong>Again</strong> repeats soon;{' '}
+                      <strong>Good</strong> or <strong>Easy</strong> schedules days ahead.
+                    </p>
+                    {onDismissFirstRatingTip && (
+                      <button
+                        type="button"
+                        data-testid="dismiss-fsrs-tip-btn"
+                        onClick={onDismissFirstRatingTip}
+                        className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold text-brass-text hover:bg-brass/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                      >
+                        Got it
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <p className="text-xs font-semibold text-ink-secondary">
                   How well did you remember? Rate to schedule your next review:
                 </p>

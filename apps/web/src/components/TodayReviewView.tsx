@@ -13,6 +13,8 @@ import {
 import type { QuizLaunchOrigin, TutorSearchDoc } from '../lib/tutorClient';
 import type { WatchHistoryEntry } from '../lib/watchHistory';
 import { formatTimestamp } from '../lib/tutorClient';
+import FirstStepsCard from './FirstStepsCard';
+import type { FirstStepId, FirstStepsProgress } from '../lib/onboardingState';
 
 const GRADE_LABELS: Record<number, string> = {
   1: 'Again',
@@ -65,6 +67,10 @@ export interface TodayReviewViewProps {
   onOpenTutor: () => void;
   onOpenCohort: () => void;
   onOpenBibleRef?: (reference: string) => void;
+  firstStepsProgress?: FirstStepsProgress;
+  onStartTour?: () => void;
+  onDismissFirstSteps?: () => void;
+  onOpenSync?: () => void;
 }
 
 const DAILY_SCRIPTURE_FOCUS: Array<{
@@ -158,6 +164,10 @@ export default function TodayReviewView({
   onOpenTutor,
   onOpenCohort,
   onOpenBibleRef,
+  firstStepsProgress,
+  onStartTour,
+  onDismissFirstSteps,
+  onOpenSync,
 }: TodayReviewViewProps) {
   const [scheduleFilter, setScheduleFilter] = useState<ScheduleFilter>('all');
   const [showAllScheduled, setShowAllScheduled] = useState(false);
@@ -1065,6 +1075,21 @@ export default function TodayReviewView({
           </div>
         </aside>
       </section>
+
+      {/* First Steps Onboarding Checklist — dismissible, auto-hides once complete */}
+      {firstStepsProgress && onStartTour && onDismissFirstSteps && (
+        <FirstStepsCard
+          progress={firstStepsProgress}
+          onStartTour={onStartTour}
+          onDismiss={onDismissFirstSteps}
+          onSelectStep={(stepId: FirstStepId) => {
+            if (stepId === 'rate_card') handlePrimaryHeroAction();
+            else if (stepId === 'explore_decks') onBrowseDecks();
+            else if (stepId === 'ask_tutor') onOpenTutor();
+            else if (stepId === 'sync_backup') onOpenSync?.();
+          }}
+        />
+      )}
 
       {/* Upcoming Review Plan — immediately below hero when scheduled cards exist */}
       {upcomingReviewsSection}
