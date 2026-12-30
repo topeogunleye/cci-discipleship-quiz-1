@@ -278,7 +278,7 @@ describe('pipeline artifacts validate against Zod schemas', () => {
     expect(summary.errors).toEqual([]);
     expect(summary.duplicateQuestionIds).toEqual([]);
     expect(summary.duplicateChunkIds).toEqual([]);
-    expect(summary.totals.decks).toBe(119);
+    expect(summary.totals.decks).toBe(125);
     expect(summary.totals.questions).toBeGreaterThan(3000);
   });
 
@@ -323,8 +323,8 @@ describe('pipeline artifacts validate against Zod schemas', () => {
   });
 
   it('parses all 55 Nationals questions with zero discarded-text warnings and preserves progress alias resolution', () => {
-    expect(summary.totals.decks).toBe(119);
-    expect(summary.totals.questions).toBe(3072);
+    expect(summary.totals.decks).toBe(125);
+    expect(summary.totals.questions).toBe(3150);
     expect(summary.warnings.filter((w) => w.includes('extra text after ANSWER'))).toEqual([]);
     // The separate missing episodes.json warning remains unsuppressed and matches Nationals' edition.json config.
     expect(summary.warnings).toEqual(['curricula/discipleship-nationals: episodes.json missing']);
