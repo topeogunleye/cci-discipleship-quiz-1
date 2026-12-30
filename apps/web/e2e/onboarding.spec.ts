@@ -15,15 +15,20 @@ test.describe('First-steps onboarding, 30s spotlight tour & Psalm 28 & 29 book f
     await page.goto('/');
 
     const card = page.getByTestId('first-steps-card');
+    const heroStrip = page.getByTestId('hero-onboarding-strip');
+    await expect(heroStrip).toBeVisible();
+    await expect(page.getByTestId('hero-start-tour-btn')).toBeVisible();
     await expect(card).toBeVisible();
     await expect(page.getByTestId('first-steps-progress-pill')).toHaveText('0/4 done');
 
-    // Verify 320px header spans full inner width (not squeezed beside buttons) and zero horizontal overflow
+    // Verify 320x568 above-the-fold CTA + onboarding strip clear the mobile dock (500px) and header spans full width
     const metrics = await page.evaluate(() => {
       const root = document.documentElement;
       const cardEl = document.querySelector('[data-testid="first-steps-card"]')!;
       const h2 = cardEl.querySelector('h2')!;
       const tourBtn = document.querySelector('[data-testid="start-product-tour-btn"]')!;
+      const heroTourBtn = document.querySelector('[data-testid="hero-start-tour-btn"]')!;
+      const heroCta = document.querySelector('[data-testid="start-adaptive-review-btn"]')!;
       const h2Rect = h2.getBoundingClientRect();
       const btnRect = tourBtn.getBoundingClientRect();
       return {
@@ -31,11 +36,15 @@ test.describe('First-steps onboarding, 30s spotlight tour & Psalm 28 & 29 book f
         clientWidth: root.clientWidth,
         h2Width: h2Rect.width,
         buttonsStackedBelowHeading: btnRect.top >= h2Rect.bottom,
+        heroTourBottom: heroTourBtn.getBoundingClientRect().bottom,
+        heroCtaBottom: heroCta.getBoundingClientRect().bottom,
       };
     });
     expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
     expect(metrics.h2Width).toBeGreaterThanOrEqual(220);
     expect(metrics.buttonsStackedBelowHeading).toBe(true);
+    expect(metrics.heroTourBottom).toBeLessThanOrEqual(500);
+    expect(metrics.heroCtaBottom).toBeLessThanOrEqual(500);
 
     // Launch 30s Spotlight Tour on 320x568 and verify all 4 steps fit strictly within [12, 568]
     await page.getByTestId('start-product-tour-btn').click();
@@ -55,14 +64,16 @@ test.describe('First-steps onboarding, 30s spotlight tour & Psalm 28 & 29 book f
     }
     await expect(dialog).toHaveCount(0);
 
-    // Test Dismiss + Restore Checklist from SyncStatusPill
+    // Test Dismiss + Restore Checklist from SyncStatusPill (both strip and card hide/restore together)
     await page.getByTestId('dismiss-first-steps-btn').click();
     await expect(card).toHaveCount(0);
+    await expect(heroStrip).toHaveCount(0);
 
     await page.getByTestId('sync-status-pill').click();
     const restoreBtn = page.getByTestId('restore-first-steps-btn');
     await expect(restoreBtn).toBeVisible();
     await restoreBtn.click();
+    await expect(heroStrip).toBeVisible();
     await expect(card).toBeVisible();
     await expect(page.getByTestId('first-steps-progress-pill')).toHaveText('1/4 done');
   });
@@ -70,8 +81,23 @@ test.describe('First-steps onboarding, 30s spotlight tour & Psalm 28 & 29 book f
   test('completes all 4 steps end-to-end, shows FSRS rating micro-tip only once, and groups all 21 Triumph30 Psalms cleanly', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1280, height: 620 });
     await page.goto('/');
+
+    // Verify onboarding strip + Take 30s tour are strictly above the fold on short laptop viewports (1280x620)
+    const desktopStrip = page.getByTestId('hero-onboarding-strip');
+    await expect(desktopStrip).toBeVisible();
+    const stripBox = await desktopStrip.boundingBox();
+    expect(stripBox).not.toBeNull();
+    expect(stripBox!.y + stripBox!.height).toBeLessThanOrEqual(620);
+    const heroTourBtn = page.getByTestId('hero-start-tour-btn');
+    await heroTourBtn.click();
+    await expect(page.getByTestId('product-tour-dialog')).toBeVisible();
+    await page.getByTestId('product-tour-skip-btn').click();
+
+    // Verify Steps ↓ scrolls smoothly to FirstStepsCard
+    await page.getByTestId('hero-scroll-first-steps-btn').click();
+    await expect(page.getByTestId('first-steps-card')).toBeInViewport();
 
     // Step 4 via Sync menu + tour replay
     await page.getByTestId('sync-status-pill').click();

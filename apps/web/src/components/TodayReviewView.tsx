@@ -432,6 +432,7 @@ export default function TodayReviewView({
   const isFirstVisit = metrics.retentionSamples === 0 && metrics.reviewedTodayCount === 0;
   const isDayComplete = metrics.reviewedTodayCount >= 10 && metrics.overdueOrDueCount === 0;
   const firstSessionCount = primaryDeck ? Math.min(10, primaryDeck.questions) : 10;
+  const showOnboardingStrip = Boolean(firstStepsProgress?.shouldShowCard && onStartTour);
   const nextScheduledItem = enrichedSchedule.find((item) => !item.isDueNow) ?? null;
   const primaryDeckDisplay = primaryDeck
     ? formatCompactDeckTitle(primaryDeck.title)
@@ -836,9 +837,46 @@ export default function TodayReviewView({
             )}
           </p>
 
+          {/* Above-the-fold onboarding entry strip — visible immediately on first visit, hides once complete or dismissed */}
+          {showOnboardingStrip && firstStepsProgress && onStartTour && (
+            <div
+              data-testid="hero-onboarding-strip"
+              className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-brand/25 bg-crimson-soft px-3 py-2 sm:mt-4 sm:px-4 sm:py-2.5"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                <span className="font-semibold text-crimson-text">New here?</span>
+                <span className="font-mono text-[11px] font-semibold text-brass-text">
+                  {firstStepsProgress.completedCount}/{firstStepsProgress.totalCount} first steps
+                </span>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="hero-scroll-first-steps-btn"
+                  onClick={() => {
+                    const el = document.getElementById('first-steps-guide');
+                    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    el?.focus({ preventScroll: true });
+                  }}
+                  className="inline-flex min-h-[44px] items-center rounded-full border border-edge bg-card px-3 text-xs font-semibold text-ink-secondary transition-colors hover:border-ink/30 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  Steps ↓
+                </button>
+                <button
+                  type="button"
+                  data-testid="hero-start-tour-btn"
+                  onClick={onStartTour}
+                  className="inline-flex min-h-[44px] items-center rounded-full border border-brand/40 bg-card px-3.5 text-xs font-semibold text-crimson-text transition-colors hover:bg-brand hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  Take 30s tour
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Primary Session Card — clears floating mobile dock at 320×568 */}
           {primaryDeck && (
-            <div className="relative mt-3.5 sm:mt-7 sm:pb-3 sm:pt-1">
+            <div className={`relative sm:pb-3 sm:pt-1 ${showOnboardingStrip ? 'mt-2.5 sm:mt-4' : 'mt-3.5 sm:mt-7'}`}>
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-x-4 bottom-0 top-4 hidden rounded-2xl border border-hairline bg-subtle/80 sm:block"

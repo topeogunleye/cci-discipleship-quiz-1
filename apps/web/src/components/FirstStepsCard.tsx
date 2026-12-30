@@ -19,9 +19,11 @@ export default function FirstStepsCard({
 
   return (
     <section
+      id="first-steps-guide"
+      tabIndex={-1}
       aria-label="First steps guide"
       data-testid="first-steps-card"
-      className="index-card-surface rounded-3xl p-4 sm:p-6"
+      className="index-card-surface scroll-mt-24 rounded-3xl p-4 focus:outline-none sm:p-6"
     >
       <div className="flex flex-col gap-3 border-b border-hairline pb-3.5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 sm:flex-1">
