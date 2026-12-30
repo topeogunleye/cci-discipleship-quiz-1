@@ -5,7 +5,7 @@ const editions = [
   { id: null, name: 'CCI Discipleship', count: 12, title: 'Soteriology', video: '', lesson: 'section-01-justification' },
   { id: 'plug-podcast', name: 'Plug Podcast', count: 12, title: 'The Way, the Truth, and the Life', video: 'Bf7N0uCFomo' },
   { id: 'discipleship-nationals', name: 'Nationals', count: 3, title: 'Nationals - Round 1', video: 'fiuybzRgXvE' },
-  { id: 'triumph30', name: 'Triumph30', count: 92, title: 'Hebrews 1', video: '_bQAR8NL89M' },
+  { id: 'triumph30', name: 'Triumph30', count: 98, title: 'Hebrews 1', video: '_bQAR8NL89M' },
 ];
 
 const widths = [...new Set([
@@ -37,7 +37,7 @@ async function enterLibrary(page: Page) {
   await page.setViewportSize({width:390,height:844});
   await page.goto('/');
   await page.getByTestId('mobile-nav-decks').click();
-  await expect(page.getByRole('article')).toHaveCount(119);
+  await expect(page.getByRole('article')).toHaveCount(125);
   await expect(page.locator('main iframe,main video,main [data-testid=lesson-video-time]')).toHaveCount(0);
 }
 
@@ -147,7 +147,7 @@ test.describe('Curriculum library and lesson studio', () => {
     await search.fill('no-such-deck');
     await expect(page.getByText(/No decks match/)).toBeVisible();
     await page.getByText('Reset filters').click();
-    await expect(page.getByRole('article')).toHaveCount(119);
+    await expect(page.getByRole('article')).toHaveCount(125);
     await page.getByRole('button',{name:'Triumph30',exact:true}).click();
     await book.selectOption('Genesis');
     const card=page.getByRole('article').filter({hasText:'Genesis 30 ·'});
@@ -259,7 +259,7 @@ test.describe('Curriculum library and lesson studio', () => {
     await expect(quiz).toContainText(question.question);
     await expect(quiz.getByTestId('quiz-option-A')).toContainText(question.options[0].text);
     await page.getByRole('button', { name: 'Exit' }).click();
-    await expect(page.getByRole('article')).toHaveCount(119);
+    await expect(page.getByRole('article')).toHaveCount(125);
   });
 
   test('native video and transcript stack on phones and align side by side on desktop', async ({ page }) => {
@@ -378,7 +378,7 @@ test('first-visit online load survives immediate offline reload without 503 asse
   await expect(page.getByTestId('today-review-view')).toBeVisible();
   expect(failedAssets).toEqual([]);
   await page.getByTestId('nav-decks').click();
-  await expect(page.getByRole('article')).toHaveCount(119);
+  await expect(page.getByRole('article')).toHaveCount(125);
   // Also verify offline reload on a query-string deep link never trips redirected-response errors.
   await page.getByRole('article').first().getByText('Open lesson').click();
   await expect(page.locator('main h2')).toBeVisible();
