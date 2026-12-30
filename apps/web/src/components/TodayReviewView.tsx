@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import type { DeckSummary } from '../content';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { loadDeckArtifact, type DeckSummary } from '../content';
 import {
   retrievability,
   summarizeLog,
@@ -161,6 +161,17 @@ export default function TodayReviewView({
 }: TodayReviewViewProps) {
   const [scheduleFilter, setScheduleFilter] = useState<ScheduleFilter>('all');
   const [showAllScheduled, setShowAllScheduled] = useState(false);
+  const [deckQuestionMeta, setDeckQuestionMeta] = useState<
+    Record<string, { stem: string; lessonTitle: string; deckId: string; scriptureRef: string | null }>
+  >({});
+  const requestedDecksRef = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const editorialDate = useMemo(() => formatEditorialDate(), []);
   const salutation = useMemo(() => getEditorialSalutation(), []);
@@ -265,9 +276,50 @@ export default function TodayReviewView({
     return map;
   }, [eventLog]);
 
+  // Fall back to loading individual deck artifacts if any scheduled card is missing from tutor-search-docs.json
+  useEffect(() => {
+    const missingDeckIds = new Set<string>();
+    for (const item of metrics.scheduledItems) {
+      if (questionMetaById.has(item.cardId) || deckQuestionMeta[item.cardId]) continue;
+      const rawDeckId = cardDeckFromEvents.get(item.cardId);
+      const deck = rawDeckId ? deckById.get(rawDeckId) : undefined;
+      if (deck && !requestedDecksRef.current.has(deck.id)) {
+        missingDeckIds.add(deck.id);
+      }
+    }
+    if (missingDeckIds.size === 0) return;
+
+    for (const deckId of missingDeckIds) {
+      requestedDecksRef.current.add(deckId);
+      void loadDeckArtifact(deckId)
+        .then((payload) => {
+          if (!mountedRef.current) return;
+          const entries: Record<
+            string,
+            { stem: string; lessonTitle: string; deckId: string; scriptureRef: string | null }
+          > = {};
+          for (const q of payload.deck.questions ?? []) {
+            if (!q.id || !q.question) continue;
+            entries[q.id] = {
+              stem: q.question.trim(),
+              lessonTitle: '',
+              deckId: payload.deck.id,
+              scriptureRef: null,
+            };
+          }
+          if (Object.keys(entries).length > 0) {
+            setDeckQuestionMeta((prev) => ({ ...prev, ...entries }));
+          }
+        })
+        .catch(() => {
+          requestedDecksRef.current.delete(deckId);
+        });
+    }
+  }, [metrics.scheduledItems, questionMetaById, deckQuestionMeta, cardDeckFromEvents, deckById]);
+
   const enrichedSchedule = useMemo(() => {
     return metrics.scheduledItems.map((item) => {
-      const qMeta = questionMetaById.get(item.cardId);
+      const qMeta = questionMetaById.get(item.cardId) ?? deckQuestionMeta[item.cardId];
       const rawDeckId = qMeta?.deckId || cardDeckFromEvents.get(item.cardId) || null;
       const deck = rawDeckId ? deckById.get(rawDeckId) ?? null : null;
       const dueInfo = formatRelativeReviewDue(item.dueAtMs, nowMs);
@@ -287,7 +339,7 @@ export default function TodayReviewView({
         subtitle: subtitleParts.join(' · '),
       };
     });
-  }, [metrics.scheduledItems, questionMetaById, cardDeckFromEvents, deckById, nowMs]);
+  }, [metrics.scheduledItems, questionMetaById, deckQuestionMeta, cardDeckFromEvents, deckById, nowMs]);
 
   const dueNowItems = useMemo(
     () => enrichedSchedule.filter((item) => item.isDueNow),
@@ -574,7 +626,13 @@ export default function TodayReviewView({
         <div className="mt-3.5 grid gap-2.5 sm:grid-cols-2">
           {visibleSchedule.map((item) => {
             const ratingLabel = GRADE_LABELS[item.lastGrade] ?? `Rating ${item.lastGrade}`;
-            const displayTitle = item.questionStem || item.cardId;
+            const displayTitle =
+              item.questionStem || (item.deck ? item.deck.title : 'Scheduled review card');
+            const displaySubtitle = item.questionStem
+              ? item.subtitle || (item.scriptureRef ? item.scriptureRef : 'Saved review card')
+              : item.deck
+                ? 'Scheduled review card'
+                : 'Loading question…';
             const duePillClass = item.isDueNow
               ? 'bg-crimson-soft text-crimson-text border border-brand/25'
               : 'bg-olive-soft text-olive-text border border-olive/20';
@@ -596,18 +654,12 @@ export default function TodayReviewView({
                   </span>
                 </div>
 
-                <p
-                  className={`mt-2 line-clamp-2 text-[13px] font-medium leading-snug text-ink ${
-                    item.questionStem ? '' : 'font-mono text-[11.5px]'
-                  }`}
-                >
+                <p className="mt-2 line-clamp-2 text-[13px] font-medium leading-snug text-ink">
                   {displayTitle}
                 </p>
 
                 <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-ink-muted">
-                  <span className="min-w-0 truncate">
-                    {item.subtitle || (item.scriptureRef ? item.scriptureRef : 'Saved review card')}
-                  </span>
+                  <span className="min-w-0 truncate">{displaySubtitle}</span>
                   {item.deck && (
                     <span className="shrink-0 font-semibold text-crimson-text">
                       Practice →

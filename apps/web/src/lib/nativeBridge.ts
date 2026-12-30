@@ -2,7 +2,7 @@
  * nativeBridge.ts — Capacitor 8 bridge for Android & iOS native shells.
  * Degrades cleanly to standard Web APIs on desktop/mobile browsers.
  */
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, SystemBars, SystemBarsStyle, SystemBarType } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -14,6 +14,13 @@ export const isNativePlatform = (): boolean => {
     return false;
   }
 };
+
+export function syncNativeSystemBars(theme: 'light' | 'dark'): void {
+  if (!isNativePlatform()) return;
+  const style = theme === 'dark' ? SystemBarsStyle.Dark : SystemBarsStyle.Light;
+  void SystemBars.setStyle({ bar: SystemBarType.StatusBar, style }).catch(() => {});
+  void SystemBars.setStyle({ bar: SystemBarType.NavigationBar, style }).catch(() => {});
+}
 
 export function registerNativeLifecycle(handlers: {
   onBackButton?: () => boolean;

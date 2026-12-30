@@ -23,7 +23,7 @@ import {
   type SyncStatusSnapshot,
 } from './lib/syncEngine';
 import { loadCachedBiblePassages } from './lib/bibleClient';
-import { registerNativeLifecycle } from './lib/nativeBridge';
+import { registerNativeLifecycle, syncNativeSystemBars } from './lib/nativeBridge';
 import { readQuizSession, saveQuizSession } from './lib/quizSession';
 import {
   computeWeakCardIds,
@@ -193,6 +193,7 @@ export default function App() {
     if (meta) {
       meta.setAttribute('content', theme === 'dark' ? '#161311' : '#F7F3EC');
     }
+    syncNativeSystemBars(theme);
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
@@ -472,14 +473,14 @@ export default function App() {
       {/* Skip Link for Keyboard / Screen Reader Accessibility */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-brand focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-[calc(1rem+var(--app-safe-top))] focus:z-50 focus:rounded-full focus:bg-brand focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg"
       >
         Skip to main content
       </a>
 
       {/* Fixed-height sticky editorial header with floating glassmorphic pill navigation */}
-      <header className="study-glass sticky top-0 z-30 h-[72px] border-b border-hairline">
-        <div className="mx-auto flex h-full max-w-6xl items-center justify-between gap-1.5 px-2.5 min-[360px]:gap-2 min-[360px]:px-3 sm:px-5 lg:gap-3 lg:px-8">
+      <header className="study-glass sticky top-0 z-30 border-b border-hairline pt-[var(--app-safe-top)]">
+        <div className="mx-auto flex h-[72px] max-w-6xl items-center justify-between gap-1.5 px-2.5 min-[360px]:gap-2 min-[360px]:px-3 sm:px-5 lg:gap-3 lg:px-8">
           {/* Brand Wax Seal & Wordmark */}
           <button
             type="button"
@@ -854,7 +855,7 @@ export default function App() {
       <nav
         aria-label="Mobile navigation"
         hidden={Boolean(activeQuiz || extraStudySession)}
-        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 sm:inset-x-4 md:hidden"
+        className="fixed inset-x-3 bottom-[max(0.75rem,var(--app-safe-bottom))] z-30 sm:inset-x-4 md:hidden"
       >
         <div className="study-pill-dock mx-auto grid h-14 max-w-sm grid-cols-3 rounded-full p-1.5">
           {NAV_TABS.map((tab) => {

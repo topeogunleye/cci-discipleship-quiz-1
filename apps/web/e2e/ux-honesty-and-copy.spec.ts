@@ -741,4 +741,49 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
     await expect(quizPanel).toContainText('This lesson');
     await expect(quizPanel).toContainText(`/ ${String(scopedCount).padStart(2, '0')}`);
   });
+
+  test('Android safe-area top inset pads sticky header and Upcoming Reviews resolves stems without tutor-search-docs.json', async ({
+    page,
+  }) => {
+    await setupCloudFixtures(page, { supabaseConfigured: false });
+    await page.route('**/content/tutor-search-docs.json', (route) =>
+      route.fulfill({ status: 503, body: '' }),
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page.getByTestId('today-review-view')).toBeVisible();
+
+    // Verify Capacitor-injected --safe-area-inset-top pads <header> without crushing the 72px action row
+    const beforeHeader = await page.locator('header').first().boundingBox();
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--safe-area-inset-top', '44px');
+    });
+    const afterHeader = await page.locator('header').first().boundingBox();
+    const brandBox = await page
+      .getByRole('button', { name: /DiscipleOS — Go to Today's Study/ })
+      .boundingBox();
+    expect(beforeHeader).not.toBeNull();
+    expect(afterHeader).not.toBeNull();
+    expect(brandBox).not.toBeNull();
+    expect(Math.round(afterHeader!.height - beforeHeader!.height)).toBe(44);
+    expect(brandBox!.y).toBeGreaterThanOrEqual(44);
+
+    // Seed a real reviewed card from Section 1 while tutor-search-docs.json is unavailable (503)
+    await seedEventsInIndexedDb(page, [
+      {
+        id: 'rev_fallback_stem_1',
+        kind: 'review_rated',
+        ts_ms: Date.now() - 60_000,
+        device_id: 'android-fixture',
+        card_id: 'q_df7f772ea5c59e79',
+        lesson_id: 'deck_3c5dcd65aed307d2',
+        grade: 3,
+      },
+    ]);
+    await page.reload();
+    const schedule = page.getByTestId('fsrs-schedule-list');
+    await expect(schedule).toBeVisible();
+    await expect(schedule).toContainText('Luke 24:47');
+    await expect(schedule.innerText()).resolves.not.toMatch(/\bq_[0-9a-f]{10,}\b/i);
+  });
 });
