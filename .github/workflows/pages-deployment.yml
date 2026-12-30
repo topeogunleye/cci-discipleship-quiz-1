@@ -36,8 +36,16 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Run tests
+      - name: Run legacy tests
         run: npm test
+
+      - name: Run DiscipleOS v2 pipeline and web unit tests
+        run: |
+          npm run pipeline
+          npm run pipeline:test
+          npm --prefix apps/web ci
+          npm run test:v2
+          npm --prefix apps/web run build
 
   deploy:
     needs: web-ci

@@ -8,12 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       app_version:
-        description: 'App bundle to package (legacy or v2)'
+        description: 'App bundle to package (v2, both, or legacy)'
         type: choice
-        default: legacy
+        default: v2
         options:
-          - legacy
           - v2
+          - both
+          - legacy
       api_base:
         description: 'Hosted Pages API origin for v2 native QA builds (blank = production)'
         type: string
@@ -30,6 +31,8 @@ jobs:
   tests:
     name: Node tests
     runs-on: ubuntu-24.04
+    outputs:
+      app_versions: ${{ steps.matrix.outputs.app_versions }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,10 +52,29 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Determine mobile target matrix
+        id: matrix
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            case "${{ inputs.app_version }}" in
+              both)   echo 'app_versions=["v2","legacy"]' >> "$GITHUB_OUTPUT" ;;
+              legacy) echo 'app_versions=["legacy"]' >> "$GITHUB_OUTPUT" ;;
+              *)      echo 'app_versions=["v2"]' >> "$GITHUB_OUTPUT" ;;
+            esac
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            echo 'app_versions=["v2","legacy"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'app_versions=["v2"]' >> "$GITHUB_OUTPUT"
+          fi
+
   android:
-    name: Android debug APK
+    name: Android APK (${{ matrix.app_version }})
     needs: tests
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        app_version: ${{ fromJSON(needs.tests.outputs.app_versions) }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,14 +111,15 @@ jobs:
           key: android-debug-keystore-v1
 
       - name: Install apps/web dependencies (v2 native build)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.app_version == 'v2' }}
+        if: ${{ matrix.app_version == 'v2' }}
         run: npm --prefix apps/web ci
 
       - name: Build and sync the Android web assets
         env:
           VITE_API_BASE: ${{ inputs.api_base }}
+          VITE_COHORT_URL: ${{ vars.VITE_COHORT_URL }}
         run: |
-          if [ "${{ inputs.app_version }}" = "v2" ]; then
+          if [ "${{ matrix.app_version }}" = "v2" ]; then
             npm run sync:android:v2
           else
             npm run sync:android
@@ -105,7 +128,7 @@ jobs:
       - name: Build APK
         working-directory: android
         run: |
-          if [ "${{ inputs.app_version }}" = "v2" ]; then
+          if [ "${{ matrix.app_version }}" = "v2" ]; then
             ./gradlew --no-daemon --stacktrace assembleQa
           else
             ./gradlew --no-daemon --stacktrace assembleDebug
@@ -114,15 +137,19 @@ jobs:
       - name: Upload Android APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.app_version == 'v2' && 'cci-android-qa-apk-v2' || 'cci-android-debug-apk' }}
-          path: ${{ inputs.app_version == 'v2' && 'android/app/build/outputs/apk/qa/app-qa.apk' || 'android/app/build/outputs/apk/debug/app-debug.apk' }}
+          name: ${{ matrix.app_version == 'v2' && 'cci-android-qa-apk-v2' || 'cci-android-debug-apk' }}
+          path: ${{ matrix.app_version == 'v2' && 'android/app/build/outputs/apk/qa/app-qa.apk' || 'android/app/build/outputs/apk/debug/app-debug.apk' }}
           if-no-files-found: error
           retention-days: 14
 
   ios-simulator:
-    name: iOS Simulator app (unsigned)
+    name: iOS Simulator app (${{ matrix.app_version }})
     needs: tests
     runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        app_version: ${{ fromJSON(needs.tests.outputs.app_versions) }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -137,14 +164,15 @@ jobs:
         run: npm ci
 
       - name: Install apps/web dependencies (v2 native build)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.app_version == 'v2' }}
+        if: ${{ matrix.app_version == 'v2' }}
         run: npm --prefix apps/web ci
 
       - name: Build and sync the iOS web assets
         env:
           VITE_API_BASE: ${{ inputs.api_base }}
+          VITE_COHORT_URL: ${{ vars.VITE_COHORT_URL }}
         run: |
-          if [ "${{ inputs.app_version }}" = "v2" ]; then
+          if [ "${{ matrix.app_version }}" = "v2" ]; then
             npm run sync:ios:v2
           else
             npm run sync:ios
@@ -175,7 +203,7 @@ jobs:
       - name: Upload iOS Simulator app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ inputs.app_version == 'v2' && 'cci-ios-simulator-app-v2' || 'cci-ios-simulator-app' }}
+          name: ${{ matrix.app_version == 'v2' && 'cci-ios-simulator-app-v2' || 'cci-ios-simulator-app' }}
           path: ${{ runner.temp }}/CCI-DiscipleshipStudy-iOS-Simulator.zip
           if-no-files-found: error
           retention-days: 14
