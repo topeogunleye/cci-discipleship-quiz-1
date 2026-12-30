@@ -22,10 +22,10 @@ function titleOf(deck: DeckSummary) {
   return deck.title.replace(/^(?:Discipleship Experience )?\(Section \d+\)\s*/i, '');
 }
 
-// The manifest names each session by book and chapter, including ranges like 1 Samuel 5–6.
+// The manifest names each session by book and chapter, including ranges like 1 Samuel 5–6 or Psalm 28 & 29.
 function passage(deck: DeckSummary) {
   if (deck.curriculum !== 'triumph30') return null;
-  const match = titleOf(deck).match(/^(.+?)\s+(\d+)(?:[–-](\d+))?\s*·/);
+  const match = titleOf(deck).match(/^(.+?)\s+(\d+)(?:\s*(?:[–-]|&|and)\s*(\d+))?\s*·/i);
   if (!match) return null;
   return { book: match[1], first: Number(match[2]), last: Number(match[3] ?? match[2]) };
 }

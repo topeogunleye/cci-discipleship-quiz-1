@@ -17,6 +17,7 @@ export interface SyncStatusPillProps {
   advancedModes?: boolean;
   onToggleAdvancedModes?: (enabled: boolean) => void;
   onStartTour?: () => void;
+  onRestoreChecklist?: () => void;
   onOpen?: () => void;
   onSyncNow: () => void;
   onSignIn?: (email: string, password: string) => Promise<{ error?: string }>;
@@ -41,6 +42,7 @@ export default function SyncStatusPill({
   advancedModes = false,
   onToggleAdvancedModes,
   onStartTour,
+  onRestoreChecklist,
   onOpen,
   onSyncNow,
   onSignIn,
@@ -478,17 +480,32 @@ export default function SyncStatusPill({
                   Quick 4-step walkthrough of Today, Decks &amp; Studio, Tutor, and Sync.
                 </p>
               </div>
-              <button
-                type="button"
-                data-testid="replay-product-tour-btn"
-                onClick={() => {
-                  setRequested(false);
-                  onStartTour();
-                }}
-                className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-brand/40 hover:text-crimson-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-              >
-                Take 30s tour
-              </button>
+              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                {onRestoreChecklist && (
+                  <button
+                    type="button"
+                    data-testid="restore-first-steps-btn"
+                    onClick={() => {
+                      setRequested(false);
+                      onRestoreChecklist();
+                    }}
+                    className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-hairline bg-inset px-3 py-1.5 text-xs font-semibold text-ink-muted transition-colors hover:border-edge hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    Show checklist
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="replay-product-tour-btn"
+                  onClick={() => {
+                    setRequested(false);
+                    onStartTour();
+                  }}
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-brand/40 hover:text-crimson-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                >
+                  Take 30s tour
+                </button>
+              </div>
             </div>
           </div>
         )}
