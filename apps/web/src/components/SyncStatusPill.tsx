@@ -16,6 +16,8 @@ export interface SyncStatusPillProps {
   openSignal?: number;
   advancedModes?: boolean;
   onToggleAdvancedModes?: (enabled: boolean) => void;
+  onStartTour?: () => void;
+  onOpen?: () => void;
   onSyncNow: () => void;
   onSignIn?: (email: string, password: string) => Promise<{ error?: string }>;
   onSignUp?: (
@@ -38,6 +40,8 @@ export default function SyncStatusPill({
   openSignal = 0,
   advancedModes = false,
   onToggleAdvancedModes,
+  onStartTour,
+  onOpen,
   onSyncNow,
   onSignIn,
   onSignUp,
@@ -52,6 +56,9 @@ export default function SyncStatusPill({
   useEffect(() => {
     if (openSignal > 0 && !modalOpen) setRequested(true);
   }, [openSignal, modalOpen]);
+  useEffect(() => {
+    if (open) onOpen?.();
+  }, [open, onOpen]);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -457,6 +464,30 @@ export default function SyncStatusPill({
                 }`}
               >
                 {advancedModes ? 'On' : 'Off'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {onStartTour && (
+          <div className="mt-4 border-t border-hairline pt-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-ink">Guided App Tour</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-ink-muted">
+                  Quick 4-step walkthrough of Today, Decks &amp; Studio, Tutor, and Sync.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="replay-product-tour-btn"
+                onClick={() => {
+                  setRequested(false);
+                  onStartTour();
+                }}
+                className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-edge bg-inset px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:border-brand/40 hover:text-crimson-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                Take 30s tour
               </button>
             </div>
           </div>
