@@ -16,6 +16,7 @@ interface SpotlightLayout {
   spot: { top: number; left: number; width: number; height: number } | null;
   cardWidth: number;
   cardLeft: number;
+  cardMaxHeight: number;
   cardTop?: number;
   cardBottom?: number;
 }
@@ -34,18 +35,20 @@ function findVisibleTarget(selectors: string[]): HTMLElement | null {
   return null;
 }
 
-function computeSpotlightLayout(target: HTMLElement | null): SpotlightLayout {
+function computeSpotlightLayout(target: HTMLElement | null, estimatedHeight = 256): SpotlightLayout {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
   const margin = 12;
   const cardWidth = Math.max(240, Math.min(356, vw - margin * 2));
 
   if (!target) {
+    const cardTop = Math.max(margin, Math.round(vh * 0.18));
     return {
       spot: null,
       cardWidth,
       cardLeft: Math.max(margin, Math.round((vw - cardWidth) / 2)),
-      cardTop: Math.max(margin, Math.round(vh * 0.22)),
+      cardTop,
+      cardMaxHeight: Math.max(160, vh - cardTop - margin),
     };
   }
 
@@ -65,24 +68,28 @@ function computeSpotlightLayout(target: HTMLElement | null): SpotlightLayout {
   const idealLeft = Math.round(spot.left + spot.width / 2 - cardWidth / 2);
   const cardLeft = Math.min(Math.max(margin, idealLeft), Math.max(margin, vw - cardWidth - margin));
 
-  const gap = 12;
+  const gap = 10;
   const spaceBelow = vh - spotBottom - gap - margin;
   const spaceAbove = spotTop - gap - margin;
 
-  if (spaceBelow >= 220 || spaceBelow >= spaceAbove) {
+  if (spaceBelow >= estimatedHeight || (spaceBelow >= spaceAbove && spaceAbove < estimatedHeight)) {
+    const cardTop = Math.max(margin, spotBottom + gap);
     return {
       spot,
       cardWidth,
       cardLeft,
-      cardTop: Math.min(vh - 180, Math.max(margin, spotBottom + gap)),
+      cardTop,
+      cardMaxHeight: Math.max(150, vh - cardTop - margin),
     };
   }
 
+  const cardBottom = Math.max(margin, vh - spotTop + gap);
   return {
     spot,
     cardWidth,
     cardLeft,
-    cardBottom: Math.max(margin, vh - spotTop + gap),
+    cardBottom,
+    cardMaxHeight: Math.max(150, vh - cardBottom - margin),
   };
 }
 
@@ -136,7 +143,8 @@ export default function ProductTourOverlay({
           target.scrollIntoView({ block: 'center', behavior: 'instant' });
         }
       }
-      setLayout(computeSpotlightLayout(findVisibleTarget(step.targetSelectors)));
+      const measuredHeight = dialogRef.current?.scrollHeight ?? 256;
+      setLayout(computeSpotlightLayout(findVisibleTarget(step.targetSelectors), measuredHeight));
     },
     [open, step],
   );
@@ -240,7 +248,7 @@ export default function ProductTourOverlay({
           left: `${layout.cardLeft}px`,
           ...(layout.cardTop !== undefined ? { top: `${layout.cardTop}px` } : {}),
           ...(layout.cardBottom !== undefined ? { bottom: `${layout.cardBottom}px` } : {}),
-          maxHeight: 'calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))',
+          maxHeight: `${layout.cardMaxHeight}px`,
         }}
         className="editorial-scroll fixed overflow-y-auto rounded-2xl border border-edge bg-card p-4 shadow-paper-lg sm:p-5"
       >

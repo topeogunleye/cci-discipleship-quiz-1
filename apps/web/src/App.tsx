@@ -629,6 +629,14 @@ export default function App() {
               advancedModes={advancedModes}
               onToggleAdvancedModes={handleToggleAdvancedModes}
               onStartTour={handleStartTour}
+              onRestoreChecklist={
+                onboarding.checklistDismissed && !firstStepsProgress.allCompleted
+                  ? () => {
+                      updateOnboarding({ checklistDismissed: false });
+                      setActiveView('today');
+                    }
+                  : undefined
+              }
               onOpen={() => updateOnboarding({ openedSync: true })}
               status={syncStatus}
               onSyncNow={() => void syncControllerRef.current?.syncNow()}

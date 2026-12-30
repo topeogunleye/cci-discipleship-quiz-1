@@ -23,8 +23,8 @@ export default function FirstStepsCard({
       data-testid="first-steps-card"
       className="index-card-surface rounded-3xl p-4 sm:p-6"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-hairline pb-3.5">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col gap-3 border-b border-hairline pb-3.5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 sm:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-crimson-text">
               Getting Started
@@ -36,15 +36,15 @@ export default function FirstStepsCard({
               {progress.completedCount}/{progress.totalCount} done
             </span>
           </div>
-          <h2 className="mt-1 break-words font-serif text-lg font-medium leading-snug text-ink sm:text-xl">
+          <h2 className="mt-1 font-serif text-lg font-medium leading-snug text-ink sm:text-xl">
             First steps in DiscipleOS
           </h2>
-          <p className="mt-0.5 break-words text-xs leading-relaxed text-ink-secondary">
+          <p className="mt-0.5 text-xs leading-relaxed text-ink-secondary">
             Explore at your own pace—your study progress saves offline automatically.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <button
             type="button"
             data-testid="start-product-tour-btn"
