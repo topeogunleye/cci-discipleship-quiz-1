@@ -204,7 +204,8 @@ export async function loadTutorSearchCorpus(
       const docs = (await res.json()) as TutorSearchDoc[];
       if (Array.isArray(docs) && docs.length > 0) {
         if (typeof indexedDB !== 'undefined') {
-          await saveSearchDocs(docs).catch(() => {});
+          // Persist asynchronously so multi-MB IndexedDB writes never block cold-start rendering.
+          void saveSearchDocs(docs).catch(() => {});
         }
         return docs;
       }
