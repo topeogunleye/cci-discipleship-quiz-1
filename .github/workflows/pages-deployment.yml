@@ -70,13 +70,23 @@ jobs:
       - name: Build the app
         run: node scripts/build.js
 
-      - name: Build DiscipleOS v2 staged app (/v2/)
+      - name: Build DiscipleOS v2 staged app (/v2/) and sync Tutor index
         env:
           VITE_BASE_PATH: /v2/
           VITE_COHORT_URL: ${{ vars.VITE_COHORT_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TUTOR_EMBEDDING_PROVIDER: ${{ vars.TUTOR_EMBEDDING_PROVIDER }}
         run: |
           node packages/content-pipeline/dist/cli.js --repo .
-          node packages/content-pipeline/dist/ingest-cli.js --repo . --provider local-hash --dry-run
+          PROVIDER="${TUTOR_EMBEDDING_PROVIDER:-local-hash}"
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            node packages/content-pipeline/dist/ingest-cli.js --repo . --provider "$PROVIDER"
+          else
+            node packages/content-pipeline/dist/ingest-cli.js --repo . --provider local-hash --dry-run
+          fi
           npm --prefix apps/web ci
           npm --prefix apps/web run build
           rm -rf dist/v2
