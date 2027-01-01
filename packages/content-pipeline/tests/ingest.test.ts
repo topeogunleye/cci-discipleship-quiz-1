@@ -9,6 +9,7 @@ import {
   computeLocalHashEmbedding,
   extractScriptureRefs,
   parseRefTimestampSeconds,
+  pruneStaleChunksInSupabase,
   runIngestion,
   upsertChunksToSupabase,
 } from '../src/ingest.js';
@@ -120,6 +121,33 @@ describe('pipeline chunk enrichment & ingestion', () => {
     expect(res).toEqual({ upserted: 5, batches: 3 });
     expect(requests.map((r) => r.count)).toEqual([2, 2, 1]);
     expect(requests.every((r) => r.hasVector && r.url.includes('/rest/v1/content_chunks'))).toBe(true);
+  });
+
+  it('prunes stale chunk IDs from Supabase when active corpus exceeds safety threshold', async () => {
+    const activeIds = Array.from({ length: 120 }, (_, i) => `c_active_${i}`);
+    const deletedUrls: string[] = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if ((init?.method ?? 'GET') === 'GET') {
+        const rows = [...activeIds.map((id) => ({ id })), { id: 'c_stale_old_1' }, { id: 'c_stale_old_2' }];
+        return new Response(JSON.stringify(rows), { status: 200 });
+      }
+      if (init?.method === 'DELETE') {
+        deletedUrls.push(url);
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 200 });
+    };
+
+    const res = await pruneStaleChunksInSupabase(activeIds, {
+      supabaseUrl: 'https://example.supabase.co',
+      serviceRoleKey: 'service-role-test-key',
+      fetcher: mockFetch,
+    });
+    expect(res).toEqual({ pruned: 2 });
+    expect(deletedUrls).toEqual([
+      'https://example.supabase.co/rest/v1/content_chunks?id=in.(c_stale_old_1,c_stale_old_2)',
+    ]);
   });
 
   it('caches embeddings across repeated runs', async () => {

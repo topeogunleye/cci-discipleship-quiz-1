@@ -523,6 +523,11 @@ test('Psalms 25-31 keep approved source windows, transcript anchors, and balance
   assert.equal(batch.length, 6);
   assert.equal(batch.reduce((n, d) => n + d.questions.length, 0), 78);
   assert.doesNotMatch(text.slice(text.indexOf('DECK: (Section 93)')), /[*`]|->|[ \t]+$/m);
+  assert.doesNotMatch(
+    text,
+    /(?<!Emmanuel )(?<!Laju )(?<!Apostle )(?<!Pastor )\bIren\b/,
+    'Never refer to Apostle Emmanuel Iren or Pastor Laju Iren by bare surname "Iren"',
+  );
   const ranks = [0, 0, 0, 0];
   const letters = { A: 0, B: 0, C: 0, D: 0 };
   batch.forEach((deck, i) => {

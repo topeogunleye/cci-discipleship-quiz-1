@@ -659,6 +659,53 @@ export async function upsertChunksToSupabase(rows, opts) {
     }
     return { upserted, batches };
 }
+export async function pruneStaleChunksInSupabase(activeIds, opts) {
+    const fetcher = opts.fetcher ?? fetch;
+    const keep = new Set(activeIds);
+    if (keep.size < 100)
+        return { pruned: 0 };
+    const baseUrl = opts.supabaseUrl.replace(/\/$/, '');
+    const existingIds = [];
+    const pageSize = 1000;
+    for (let offset = 0; offset < 50_000; offset += pageSize) {
+        const res = await fetchWithRetry(fetcher, `${baseUrl}/rest/v1/content_chunks?select=id&order=id.asc&limit=${pageSize}&offset=${offset}`, {
+            method: 'GET',
+            headers: {
+                apikey: opts.serviceRoleKey,
+                Authorization: `Bearer ${opts.serviceRoleKey}`,
+            },
+        });
+        if (!res.ok) {
+            throw new Error(`Supabase list chunk IDs failed (${res.status}): ${await res.text()}`);
+        }
+        const rows = (await res.json());
+        for (const r of rows) {
+            if (r && typeof r.id === 'string')
+                existingIds.push(r.id);
+        }
+        if (rows.length < pageSize)
+            break;
+    }
+    const staleIds = existingIds.filter((id) => !keep.has(id));
+    const delBatch = Math.max(1, Math.min(opts.batchSize ?? 100, 200));
+    let pruned = 0;
+    for (let i = 0; i < staleIds.length; i += delBatch) {
+        const slice = staleIds.slice(i, i + delBatch);
+        const inList = slice.map((id) => encodeURIComponent(id)).join(',');
+        const delRes = await fetchWithRetry(fetcher, `${baseUrl}/rest/v1/content_chunks?id=in.(${inList})`, {
+            method: 'DELETE',
+            headers: {
+                apikey: opts.serviceRoleKey,
+                Authorization: `Bearer ${opts.serviceRoleKey}`,
+            },
+        });
+        if (!delRes.ok) {
+            throw new Error(`Supabase delete stale chunks failed (${delRes.status}): ${await delRes.text()}`);
+        }
+        pruned += slice.length;
+    }
+    return { pruned };
+}
 export async function runIngestion(opts) {
     const repoRoot = resolve(opts.repoRoot);
     const outDir = resolve(opts.pipelineOutDir ?? join(repoRoot, '.pipeline-out'));
@@ -734,6 +781,7 @@ export async function runIngestion(opts) {
         writeFileSync(join(outDir, 'tutor-search-docs.json'), JSON.stringify(searchDocs));
     }
     let upserted = 0;
+    let pruned = 0;
     if (!opts.dryRun) {
         if (!opts.supabaseUrl || !opts.supabaseServiceRoleKey) {
             throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required unless --dry-run is set');
@@ -745,6 +793,15 @@ export async function runIngestion(opts) {
             fetcher: opts.fetcher,
         });
         upserted = res.upserted;
+        if (opts.prune) {
+            const pruneRes = await pruneStaleChunksInSupabase(embeddedRows.map((r) => r.id), {
+                supabaseUrl: opts.supabaseUrl,
+                serviceRoleKey: opts.supabaseServiceRoleKey,
+                batchSize: opts.batchSize,
+                fetcher: opts.fetcher,
+            });
+            pruned = pruneRes.pruned;
+        }
     }
     return {
         totalChunks: chunks.length,
@@ -754,6 +811,7 @@ export async function runIngestion(opts) {
         embeddedFresh: toEmbedTexts.length,
         embeddedFromCache: fromCache,
         upserted,
+        pruned,
         provider: opts.provider,
         dryRun: Boolean(opts.dryRun),
         lessonCount: lessonCatalog.length,

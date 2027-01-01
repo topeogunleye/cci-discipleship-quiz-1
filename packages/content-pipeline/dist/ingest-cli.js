@@ -14,6 +14,7 @@ Options:
   --provider <name>     openai | gemini | local-hash (auto-detects from API keys)
   --model <name>        Embedding model override
   --batch-size <n>      Embedding & Supabase upsert batch size (default: 100)
+  --prune               Delete obsolete Supabase content_chunks IDs no longer in pipeline output
   --dry-run             Enrich & embed chunks without writing to Supabase
   --help, -h            Show this help message
 
@@ -33,6 +34,7 @@ async function main() {
     let model;
     let batchSize = 100;
     let dryRun = false;
+    let prune = false;
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
         if (a === '--repo')
@@ -45,6 +47,8 @@ async function main() {
             model = args[++i];
         else if (a === '--batch-size')
             batchSize = Math.max(1, Number(args[++i]) || 100);
+        else if (a === '--prune')
+            prune = true;
         else if (a === '--dry-run')
             dryRun = true;
         else if (a === '--help' || a === '-h') {
@@ -77,6 +81,7 @@ async function main() {
         supabaseUrl: process.env.SUPABASE_URL,
         supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
         dryRun,
+        prune,
     });
     console.log(`DiscipleOS Tutor Ingestion (${summary.provider}${summary.dryRun ? ', dry-run' : ''})`);
     console.log(`  total chunks:       ${summary.totalChunks}`);
@@ -88,6 +93,8 @@ async function main() {
     console.log(`  unique decks:       ${summary.uniqueDeckCount}`);
     console.log(`  lessons indexed:    ${summary.lessonCount}`);
     console.log(`  upserted rows:      ${summary.upserted}`);
+    if (prune)
+        console.log(`  pruned stale rows:  ${summary.pruned}`);
 }
 main().catch((err) => {
     console.error(err instanceof Error ? err.message : err);
