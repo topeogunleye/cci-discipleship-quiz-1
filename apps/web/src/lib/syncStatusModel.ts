@@ -96,8 +96,8 @@ export function describeSyncStatus(
         ? 'Retry sync'
         : 'Sync now';
 
-  // Never show "Waiting to sync N" to signed-out guests — their records stay local until sign-in.
-  const showWaitingRow = showSyncAction || (!isGuestWithCloudAuth && status.pendingCount > 0);
+  // Never show "Waiting to sync N" to signed-out guests or local-only sessions where cloud sync is not connected.
+  const showWaitingRow = showSyncAction || (status.canSync && !isGuestWithCloudAuth && status.pendingCount > 0);
 
   let badgeLabel: string;
   let badgeTone: SyncBadgeTone;

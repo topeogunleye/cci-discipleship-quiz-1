@@ -755,17 +755,20 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
 
     // Verify Capacitor-injected --safe-area-inset-top pads <header> without crushing the 72px action row
     const beforeHeader = await page.locator('header').first().boundingBox();
+    expect(beforeHeader).not.toBeNull();
     await page.evaluate(() => {
       document.documentElement.style.setProperty('--safe-area-inset-top', '44px');
     });
-    const afterHeader = await page.locator('header').first().boundingBox();
+    await expect
+      .poll(async () => {
+        const box = await page.locator('header').first().boundingBox();
+        return box ? Math.round(box.height - beforeHeader!.height) : -1;
+      })
+      .toBe(44);
     const brandBox = await page
       .getByRole('button', { name: /DiscipleOS — Go to Today's Study/ })
       .boundingBox();
-    expect(beforeHeader).not.toBeNull();
-    expect(afterHeader).not.toBeNull();
     expect(brandBox).not.toBeNull();
-    expect(Math.round(afterHeader!.height - beforeHeader!.height)).toBe(44);
     expect(brandBox!.y).toBeGreaterThanOrEqual(44);
 
     // Seed a real reviewed card from Section 1 while tutor-search-docs.json is unavailable (503)
@@ -785,5 +788,65 @@ test.describe('UX-08 & UX-09: Honest Status, Retention Validity, and Plain Langu
     await expect(schedule).toBeVisible();
     await expect(schedule).toContainText('Luke 24:47');
     await expect(schedule.innerText()).resolves.not.toMatch(/\bq_[0-9a-f]{10,}\b/i);
+  });
+
+  test('never shows Sync failed · Failed to fetch or hides Sign-in when /api/auth/config fails after a prior visit', async ({
+    page,
+  }) => {
+    let failAuthConfig = false;
+    let authConfigResponses = 0;
+    await page.route('**/api/auth/config', (route) => {
+      if (failAuthConfig) {
+        return route.abort('failed');
+      }
+      authConfigResponses += 1;
+      return route.fulfill({
+        json: {
+          configured: true,
+          url: new URL(route.request().url()).origin,
+          publishableKey: 'local-test-key',
+        },
+      });
+    });
+    await page.route('**/api/auth/session', (route) => route.fulfill({ json: { ok: true } }));
+    await page.route('**/api/sync', (route) => route.abort('failed'));
+    await page.route('**/api/bible**', (route) => route.fulfill({ status: 503 }));
+
+    // First visit caches /api/auth/config (wait for WASM + controller.init() to persist it) and records study progress
+    await page.goto('/');
+    await expect(page.getByTestId('today-review-view')).toBeVisible();
+    await expect
+      .poll(async () => {
+        return await page.evaluate(() => localStorage.getItem('discipleos-auth-config-v1'));
+      })
+      .toBeTruthy();
+    expect(authConfigResponses).toBeGreaterThanOrEqual(1);
+    await seedEventsInIndexedDb(page, [
+      {
+        id: 'rev_cached_cfg_1',
+        kind: 'review_rated',
+        ts_ms: Date.now() - 30_000,
+        device_id: 'fixture-device',
+        card_id: 'q_df7f772ea5c59e79',
+        lesson_id: 'deck_3c5dcd65aed307d2',
+        grade: 3,
+      },
+    ]);
+
+    // Simulate transient edge/ISP failure on reload where /api/auth/config and /api/sync throw Failed to fetch
+    failAuthConfig = true;
+    await page.reload();
+    await expect(page.getByTestId('today-review-view')).toBeVisible();
+
+    const pill = page.getByTestId('sync-status-pill');
+    await expect(pill).toHaveAttribute('data-sync-state', 'local-only');
+    await expect(pill).toContainText('Saved on device');
+    await expect(pill).not.toContainText('Sync failed');
+
+    await pill.click();
+    const panel = page.getByTestId('sync-details-dialog');
+    await expect(panel.getByTestId('sync-details-heading')).toHaveText('Saved on this device');
+    await expect(panel.getByTestId('sync-error-message')).toHaveCount(0);
+    await expect(panel.getByPlaceholder('Email')).toBeVisible();
   });
 });
