@@ -120,6 +120,9 @@ export declare function upsertChunksToSupabase(rows: EmbeddedContentChunk[], opt
     upserted: number;
     batches: number;
 }>;
+export declare function pruneStaleChunksInSupabase(activeIds: Iterable<string>, opts: UpsertOptions): Promise<{
+    pruned: number;
+}>;
 export interface IngestPipelineOptions {
     repoRoot: string;
     pipelineOutDir?: string;
@@ -131,6 +134,7 @@ export interface IngestPipelineOptions {
     supabaseUrl?: string;
     supabaseServiceRoleKey?: string;
     dryRun?: boolean;
+    prune?: boolean;
     writeArtifacts?: boolean;
     cachePath?: string;
     fetcher?: typeof fetch;
@@ -143,6 +147,7 @@ export interface IngestSummary {
     embeddedFresh: number;
     embeddedFromCache: number;
     upserted: number;
+    pruned: number;
     provider: EmbeddingProvider;
     dryRun: boolean;
     lessonCount: number;
