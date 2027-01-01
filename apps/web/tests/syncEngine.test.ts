@@ -7,10 +7,14 @@ import {
   loadEvents,
   makeStudyEvent,
   reduceLog,
+  saveMeta,
   type StudyEvent,
 } from '../src/lib/studyCore';
 import {
+  AUTH_CONFIG_CACHE_KEY,
   buildSupabaseProgressEnvelope,
+  DefaultSyncTransport,
+  formatSyncErrorMessage,
   OfflineSyncController,
   type SyncTransport,
 } from '../src/lib/syncEngine';
@@ -26,6 +30,9 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await deleteDb();
+  if (typeof localStorage !== 'undefined') {
+    localStorage.clear();
+  }
 });
 
 describe('OfflineSyncController (IndexedDB + WASM CRDT merge + Supabase delta sync)', () => {
@@ -198,6 +205,213 @@ describe('OfflineSyncController (IndexedDB + WASM CRDT merge + Supabase delta sy
     });
     expect(view.showWaitingRow).toBe(false);
     expect(view.badgeLabel).toBe('Saved on device');
+  });
+
+  it('DefaultSyncTransport rejects HTML SPA 200 OK fallbacks and unauthenticated network fetch failures as unconfigured', async () => {
+    const htmlTransport = new DefaultSyncTransport({
+      syncEndpoint: 'https://example.invalid/api/sync',
+      fetcher: async () =>
+        new Response('<!doctype html><html><body>SPA fallback</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    });
+
+    const htmlRes = await htmlTransport.pullAndPush({
+      deviceId: 'web-html-test',
+      baseVersion: 0,
+      deltaEvents: [],
+      fullMergedLog: [],
+      buildV2Envelope: (merged) => buildSupabaseProgressEnvelope(merged, 'web-html-test'),
+    });
+    expect(htmlRes.ok).toBe(false);
+    expect(htmlRes.unconfigured).toBe(true);
+
+    const netErrTransport = new DefaultSyncTransport({
+      syncEndpoint: 'https://example.invalid/api/sync',
+      fetcher: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    const netRes = await netErrTransport.pullAndPush({
+      deviceId: 'web-net-test',
+      baseVersion: 0,
+      deltaEvents: [],
+      fullMergedLog: [],
+      buildV2Envelope: (merged) => buildSupabaseProgressEnvelope(merged, 'web-net-test'),
+    });
+    expect(netRes.ok).toBe(false);
+    expect(netRes.unconfigured).toBe(true);
+    expect(netRes.error).toBeUndefined();
+  });
+
+  it('bounds hung HTTP sync requests with AbortController instead of hanging in Syncing…', async () => {
+    const hungTransport = new DefaultSyncTransport({
+      syncEndpoint: 'https://example.invalid/api/sync',
+      timeoutMs: 40,
+      fetcher: async (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            const abortErr = new Error('The operation was aborted.');
+            abortErr.name = 'AbortError';
+            reject(abortErr);
+          });
+        }),
+    });
+
+    const started = Date.now();
+    const res = await hungTransport.pullAndPush({
+      deviceId: 'web-timeout-test',
+      baseVersion: 0,
+      deltaEvents: [],
+      fullMergedLog: [],
+      buildV2Envelope: (merged) => buildSupabaseProgressEnvelope(merged, 'web-timeout-test'),
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(res.ok).toBe(false);
+    expect(res.unconfigured).toBe(true);
+  });
+
+  it('falls back to cached /api/auth/config when boot fetch fails with Failed to fetch and purges bogus device checkpoints', async () => {
+    const memStore = new Map<string, string>();
+    const prevStorage = globalThis.localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => memStore.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          memStore.set(k, String(v));
+        },
+        removeItem: (k: string) => {
+          memStore.delete(k);
+        },
+        clear: () => {
+          memStore.clear();
+        },
+      },
+    });
+    memStore.set(
+      AUTH_CONFIG_CACHE_KEY,
+      JSON.stringify({
+        configured: true,
+        url: 'https://uswlgvyswebuhzhvfleh.supabase.co',
+        publishableKey: 'sb_publishable_testcachedkey12345',
+      }),
+    );
+
+    // Seed a bogus legacy unauthenticated META_CHECKPOINT + 2 pending events (reproduces video state)
+    await saveMeta('sync_checkpoint', {
+      version: 1,
+      lastSyncedAt: 1_750_000_000_000,
+      syncedEventIds: [],
+      accountEmail: null,
+      accountId: null,
+    });
+
+    const prevFetch = globalThis.fetch;
+    let syncEndpointCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/auth/config')) {
+        throw new TypeError('Failed to fetch');
+      }
+      if (url.includes('/api/sync')) {
+        syncEndpointCalls += 1;
+        throw new TypeError('Failed to fetch');
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      const controller = new OfflineSyncController({ isOnline: true, authConfigTimeoutMs: 50 });
+      await controller.init({ initSupabase: true });
+      await controller.recordEvents([
+        makeStudyEvent({
+          id: 'ev_video_repro_1',
+          kind: 'answer_submitted',
+          ts_ms: 1_750_000_050_000,
+          device_id: controller.getDeviceId(),
+          card_id: 'q_psalm_25_1',
+          correct: true,
+        }),
+      ]);
+
+      const snap = controller.getStatus();
+      expect(snap.supabaseConfigured).toBe(true);
+      expect(snap.state).toBe('local-only');
+      expect(snap.lastError).toBeNull();
+      expect(snap.hasSyncedBefore).toBe(false);
+      expect(snap.lastSyncedAt).toBeNull();
+      expect(syncEndpointCalls).toBe(0);
+
+      const view = describeSyncStatus(snap);
+      expect(view.accountBadge).toBe('Guest');
+      expect(view.badgeLabel).toBe('Saved on device');
+      expect(view.showSyncAction).toBe(false);
+
+      controller.destroy();
+    } finally {
+      globalThis.fetch = prevFetch;
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: prevStorage,
+      });
+    }
+  });
+
+  it('stays cleanly in Saved on device (never Sync failed · Failed to fetch) even with no cached auth config when /api/auth/config fails', async () => {
+    const prevFetch = globalThis.fetch;
+    let authCalls = 0;
+    let syncCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes('/api/auth/config')) {
+        authCalls += 1;
+        throw new TypeError('Failed to fetch');
+      }
+      if (url.includes('/api/sync')) {
+        syncCalls += 1;
+        throw new TypeError('Failed to fetch');
+      }
+      return new Response('{}', { status: 503 });
+    }) as typeof fetch;
+
+    try {
+      const controller = new OfflineSyncController({ isOnline: true, authConfigTimeoutMs: 50 });
+      await controller.init({ initSupabase: true });
+      await controller.recordEvents([
+        makeStudyEvent({
+          id: 'ev_cold_boot_1',
+          kind: 'review_rated',
+          ts_ms: 1_750_000_060_000,
+          device_id: controller.getDeviceId(),
+          card_id: 'q_cold_1',
+          grade: 3,
+        }),
+      ]);
+
+      const snap = controller.getStatus();
+      expect(authCalls).toBe(1);
+      expect(syncCalls).toBe(0);
+      expect(snap.state).toBe('local-only');
+      expect(snap.lastError).toBeNull();
+      const view = describeSyncStatus(snap);
+      expect(view.badgeLabel).toBe('Saved on device');
+      expect(view.showWaitingRow).toBe(false);
+
+      controller.destroy();
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('translates raw browser Failed to fetch errors into friendly copy on authenticated sync errors', () => {
+    expect(formatSyncErrorMessage(new TypeError('Failed to fetch'))).toBe(
+      'Could not reach cloud backup right now. Your study records remain saved on this device.',
+    );
+    expect(formatSyncErrorMessage('Temporary gateway error (503)')).toBe(
+      'Temporary gateway error (503)',
+    );
   });
 });
 

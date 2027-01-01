@@ -76,6 +76,128 @@ export interface SyncTransport {
 const META_DEVICE_ID = 'sync_device_id';
 const META_CHECKPOINT = 'sync_checkpoint';
 const META_ACCOUNT_CHECKPOINT_PREFIX = 'sync_checkpoint_account:';
+export const AUTH_CONFIG_CACHE_KEY = 'discipleos-auth-config-v1';
+
+const AUTH_CONFIG_TIMEOUT_MS = 6_000;
+const HTTP_SYNC_TIMEOUT_MS = 8_000;
+const SUPABASE_RPC_TIMEOUT_MS = 10_000;
+
+interface CachedSupabaseAuthConfig {
+  configured: true;
+  url: string;
+  publishableKey: string;
+}
+
+function readCachedAuthConfig(): CachedSupabaseAuthConfig | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(AUTH_CONFIG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedSupabaseAuthConfig> | null;
+    if (
+      parsed &&
+      parsed.configured === true &&
+      typeof parsed.url === 'string' &&
+      /^https?:\/\/[^/\s]+/i.test(parsed.url) &&
+      typeof parsed.publishableKey === 'string' &&
+      parsed.publishableKey.trim().length > 0
+    ) {
+      return {
+        configured: true,
+        url: parsed.url.trim(),
+        publishableKey: parsed.publishableKey.trim(),
+      };
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+function writeCachedAuthConfig(cfg: CachedSupabaseAuthConfig | null): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    if (!cfg) {
+      localStorage.removeItem(AUTH_CONFIG_CACHE_KEY);
+    } else {
+      localStorage.setItem(AUTH_CONFIG_CACHE_KEY, JSON.stringify(cfg));
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function isTransientNetworkFetchError(err: unknown): boolean {
+  if (!err) return false;
+  if (typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError') {
+    return true;
+  }
+  const name = typeof (err as { name?: unknown }).name === 'string' ? (err as { name: string }).name : '';
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  const msg =
+    typeof err === 'string'
+      ? err
+      : err instanceof Error
+        ? err.message
+        : String((err as { message?: unknown }).message ?? '');
+  return (
+    /^(load failed|failed to fetch|network request failed|networkerror|the operation was aborted\.?)$/i.test(
+      msg.trim(),
+    ) ||
+    /fetch(?:ing)? failed|networkerror when attempting to fetch|aborted due to timeout|signal is aborted/i.test(
+      msg,
+    )
+  );
+}
+
+export function formatSyncErrorMessage(raw: unknown): string {
+  const msg =
+    typeof raw === 'string'
+      ? raw.trim()
+      : raw instanceof Error
+        ? raw.message.trim()
+        : '';
+  if (!msg) return 'Unable to sync right now. Your progress remains saved on this device.';
+  if (isTransientNetworkFetchError(raw)) {
+    return 'Could not reach cloud backup right now. Your study records remain saved on this device.';
+  }
+  return msg;
+}
+
+async function fetchWithTimeout(
+  fetcher: typeof fetch,
+  input: RequestInfo | URL,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || typeof AbortController === 'undefined') {
+    return fetcher(input, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetcher(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function withPromiseTimeout<T>(promise: PromiseLike<T>, timeoutMs: number): Promise<T> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return await promise;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error('Sync request timed out');
+      err.name = 'TimeoutError';
+      reject(err);
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([Promise.resolve(promise), timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function emptyCheckpoint(
   accountEmail: string | null = null,
@@ -210,10 +332,12 @@ export class DefaultSyncTransport implements SyncTransport {
   private session: Session | null = null;
   private fetcher: typeof fetch;
   private syncEndpoint: string;
+  private timeoutMs: number;
 
-  constructor(opts: { fetcher?: typeof fetch; syncEndpoint?: string } = {}) {
+  constructor(opts: { fetcher?: typeof fetch; syncEndpoint?: string; timeoutMs?: number } = {}) {
     this.fetcher = opts.fetcher ?? ((input, init) => globalThis.fetch(input, init));
     this.syncEndpoint = opts.syncEndpoint ?? apiUrl('/api/sync');
+    this.timeoutMs = opts.timeoutMs ?? HTTP_SYNC_TIMEOUT_MS;
   }
 
   setSupabase(client: SupabaseClient | null, session: Session | null): void {
@@ -233,13 +357,26 @@ export class DefaultSyncTransport implements SyncTransport {
   }): Promise<SyncTransportResult> {
     // Path 1: Authenticated Supabase RPC with optimistic CAS
     if (this.supabase && this.session) {
-      const readRes = await this.supabase.rpc('get_user_progress');
+      let readRes: { data: unknown; error: { message: string } | null };
+      try {
+        readRes = await withPromiseTimeout(
+          this.supabase.rpc('get_user_progress'),
+          SUPABASE_RPC_TIMEOUT_MS,
+        );
+      } catch (err) {
+        return {
+          ok: false,
+          version: params.baseVersion,
+          remoteEvents: [],
+          error: formatSyncErrorMessage(err),
+        };
+      }
       if (readRes.error) {
         return {
           ok: false,
           version: params.baseVersion,
           remoteEvents: [],
-          error: readRes.error.message,
+          error: formatSyncErrorMessage(readRes.error.message),
         };
       }
       const remoteDoc = (readRes.data as { version?: number; data?: unknown } | null) ?? {
@@ -260,16 +397,29 @@ export class DefaultSyncTransport implements SyncTransport {
         };
       }
 
-      const writeRes = await this.supabase.rpc('sync_user_progress', {
-        p_expected_version: remoteVersion,
-        p_data: envelope,
-      });
+      let writeRes: { data: unknown; error: { message: string } | null };
+      try {
+        writeRes = await withPromiseTimeout(
+          this.supabase.rpc('sync_user_progress', {
+            p_expected_version: remoteVersion,
+            p_data: envelope,
+          }),
+          SUPABASE_RPC_TIMEOUT_MS,
+        );
+      } catch (err) {
+        return {
+          ok: false,
+          version: remoteVersion,
+          remoteEvents,
+          error: formatSyncErrorMessage(err),
+        };
+      }
       if (writeRes.error) {
         return {
           ok: false,
           version: remoteVersion,
           remoteEvents,
-          error: writeRes.error.message,
+          error: formatSyncErrorMessage(writeRes.error.message),
         };
       }
       const payload = writeRes.data as { ok?: boolean; version?: number; data?: unknown } | null;
@@ -290,17 +440,22 @@ export class DefaultSyncTransport implements SyncTransport {
 
     // Path 2: HTTP Delta Sync endpoint (/api/sync)
     try {
-      const res = await this.fetcher(this.syncEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        cache: 'no-store',
-        body: JSON.stringify({
-          schemaVersion: 2,
-          deviceId: params.deviceId,
-          baseVersion: params.baseVersion,
-          deltaEvents: params.deltaEvents,
-        }),
-      });
+      const res = await fetchWithTimeout(
+        this.fetcher,
+        this.syncEndpoint,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          cache: 'no-store',
+          body: JSON.stringify({
+            schemaVersion: 2,
+            deviceId: params.deviceId,
+            baseVersion: params.baseVersion,
+            deltaEvents: params.deltaEvents,
+          }),
+        },
+        this.timeoutMs,
+      );
       if (res.status === 404 || res.status === 405 || res.status === 501) {
         return {
           ok: false,
@@ -309,7 +464,26 @@ export class DefaultSyncTransport implements SyncTransport {
           unconfigured: true,
         };
       }
-      const json = (await res.json().catch(() => ({}))) as {
+      const contentType = res.headers?.get?.('content-type') ?? '';
+      let parsedBody: unknown = null;
+      let jsonValid = false;
+      try {
+        parsedBody = await res.json();
+        jsonValid = Boolean(parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody));
+      } catch {
+        jsonValid = false;
+      }
+      // Static hosts (e.g. SPA HTML fallback) or non-JSON endpoints returning 200 OK
+      // without a structured sync payload must be treated as unconfigured, never as synced!
+      if (res.ok && (!jsonValid || (contentType && !/json/i.test(contentType)))) {
+        return {
+          ok: false,
+          version: params.baseVersion,
+          remoteEvents: [],
+          unconfigured: true,
+        };
+      }
+      const json = (jsonValid ? parsedBody : {}) as {
         ok?: boolean;
         version?: number;
         remoteEvents?: StudyEvent[];
@@ -322,7 +496,17 @@ export class DefaultSyncTransport implements SyncTransport {
           version: Number(json.version ?? params.baseVersion),
           remoteEvents: Array.isArray(json.remoteEvents) ? json.remoteEvents : [],
           conflict: res.status === 409 || Boolean(json.conflict),
-          error: json.error || `Sync failed (${res.status})`,
+          error: formatSyncErrorMessage(json.error || `Sync failed (${res.status})`),
+        };
+      }
+      if (json.ok !== true) {
+        return {
+          ok: false,
+          version: params.baseVersion,
+          remoteEvents: [],
+          unconfigured: json.ok === undefined && !json.error && !json.conflict,
+          conflict: Boolean(json.conflict),
+          error: json.error ? formatSyncErrorMessage(json.error) : undefined,
         };
       }
       return {
@@ -331,11 +515,23 @@ export class DefaultSyncTransport implements SyncTransport {
         remoteEvents: Array.isArray(json.remoteEvents) ? json.remoteEvents : [],
       };
     } catch (err) {
+      // If no authenticated session exists and `/api/sync` could not even be reached
+      // (e.g. transient edge/DNS timeout on a static deployment without `/api/sync`),
+      // fall back cleanly to local-only device storage instead of alarming a guest with
+      // a red "Failed to fetch" banner.
+      if (!this.session && isTransientNetworkFetchError(err)) {
+        return {
+          ok: false,
+          version: params.baseVersion,
+          remoteEvents: [],
+          unconfigured: true,
+        };
+      }
       return {
         ok: false,
         version: params.baseVersion,
         remoteEvents: [],
-        error: err instanceof Error ? err.message : 'Network error during sync',
+        error: formatSyncErrorMessage(err),
       };
     }
   }
@@ -357,6 +553,10 @@ export class OfflineSyncController {
   private accountId: string | null = null;
   private sessionEpoch = 0;
   private authChecked = false;
+  private authAttempted = false;
+  private authDiscoveryFailed = false;
+  private authSubscription: { unsubscribe: () => void } | null = null;
+  private authConfigTimeoutMs: number;
   private supabaseConfigured = false;
   private videoSessionReady = false;
   private playbackTickets = new Map<string, { ticket: string; expiresAt: number }>();
@@ -368,8 +568,11 @@ export class OfflineSyncController {
   private onlineHandler: (() => void) | null = null;
   private offlineHandler: (() => void) | null = null;
 
-  constructor(opts: { transport?: SyncTransport; isOnline?: boolean } = {}) {
+  constructor(
+    opts: { transport?: SyncTransport; isOnline?: boolean; authConfigTimeoutMs?: number } = {},
+  ) {
     this.transport = opts.transport ?? new DefaultSyncTransport();
+    this.authConfigTimeoutMs = opts.authConfigTimeoutMs ?? AUTH_CONFIG_TIMEOUT_MS;
     this.isOnline =
       opts.isOnline !== undefined
         ? opts.isOnline
@@ -385,12 +588,7 @@ export class OfflineSyncController {
           this.localOnly = false;
         }
         this.emit();
-        if (this.currentSession) {
-          void this.renewVideoSession();
-        }
-        if (this.canSyncNow()) {
-          void this.syncNow();
-        }
+        void this.handleOnlineRecovery();
       };
       this.offlineHandler = () => {
         this.isOnline = false;
@@ -533,6 +731,7 @@ export class OfflineSyncController {
     this.emit();
 
     if (opts.initSupabase !== false) {
+      this.authAttempted = true;
       await this.initSupabaseAuth();
     } else {
       this.authChecked = true;
@@ -546,41 +745,113 @@ export class OfflineSyncController {
     return this.eventLog;
   }
 
+  private async activateSupabaseConfig(cfg: CachedSupabaseAuthConfig): Promise<void> {
+    this.supabaseConfigured = true;
+    this.authDiscoveryFailed = false;
+    if (this.authSubscription) {
+      this.authSubscription.unsubscribe();
+      this.authSubscription = null;
+    }
+    if (typeof indexedDB !== 'undefined') {
+      // Purge any legacy unauthenticated `/api/sync` checkpoint so cloud-auth deployments
+      // never leak a stale device-level `lastSyncedAt` timestamp.
+      await saveMeta(META_CHECKPOINT, emptyCheckpoint(null, null)).catch(() => {});
+    }
+    this.supabaseClient = createClient(cfg.url, cfg.publishableKey, {
+      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
+    });
+    const { data } = await this.supabaseClient.auth.getSession();
+    this.authChecked = true;
+    await this.applySession(data.session ?? null);
+    const sub = this.supabaseClient.auth.onAuthStateChange((_ev, session) => {
+      void this.applySession(session ?? null);
+    });
+    this.authSubscription = sub?.data?.subscription ?? null;
+  }
+
   private async initSupabaseAuth(): Promise<void> {
+    const cachedCfg = readCachedAuthConfig();
     if (!this.isOnline || typeof fetch === 'undefined') {
+      if (cachedCfg && !this.supabaseConfigured) {
+        try {
+          await this.activateSupabaseConfig(cachedCfg);
+          return;
+        } catch {
+          // Fall through to offline-first local state
+        }
+      }
       this.authChecked = true;
       this.emit();
       return;
     }
+
+    let fallbackCfg: CachedSupabaseAuthConfig | null = cachedCfg;
     try {
-      const res = await fetch(apiUrl('/api/auth/config'), {
-        cache: 'no-store',
-        credentials: apiCredentials(),
-      });
-      if (!res.ok) return;
-      const cfg = (await res.json()) as {
-        configured?: boolean;
-        url?: string;
-        publishableKey?: string;
-      };
-      if (!cfg.configured || !cfg.url || !cfg.publishableKey) return;
-      this.supabaseConfigured = true;
-      this.supabaseClient = createClient(cfg.url, cfg.publishableKey, {
-        auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
-      });
-      const { data } = await this.supabaseClient.auth.getSession();
-      this.authChecked = true;
-      await this.applySession(data.session ?? null);
-      this.supabaseClient.auth.onAuthStateChange((_ev, session) => {
-        void this.applySession(session ?? null);
-      });
+      const res = await fetchWithTimeout(
+        (input, init) => fetch(input, init),
+        apiUrl('/api/auth/config'),
+        {
+          cache: 'no-store',
+          credentials: apiCredentials(),
+        },
+        this.authConfigTimeoutMs,
+      );
+      if (res.ok) {
+        const cfg = (await res.json()) as {
+          configured?: boolean;
+          url?: string;
+          publishableKey?: string;
+        };
+        if (cfg.configured === false) {
+          // Backend explicitly confirmed cloud auth is disabled in this environment.
+          writeCachedAuthConfig(null);
+          this.authDiscoveryFailed = false;
+          return;
+        }
+        if (cfg.configured && cfg.url && cfg.publishableKey) {
+          const validCfg: CachedSupabaseAuthConfig = {
+            configured: true,
+            url: cfg.url.trim(),
+            publishableKey: cfg.publishableKey.trim(),
+          };
+          writeCachedAuthConfig(validCfg);
+          await this.activateSupabaseConfig(validCfg);
+          return;
+        }
+      } else {
+        this.authDiscoveryFailed = true;
+      }
     } catch {
-      // Auth endpoint unavailable or offline — remain offline-first.
+      // `/api/auth/config` timed out or failed (e.g. ISP edge timeout to pages.dev).
+      this.authDiscoveryFailed = true;
     } finally {
+      if (!this.supabaseConfigured && fallbackCfg && this.authDiscoveryFailed) {
+        try {
+          await this.activateSupabaseConfig(fallbackCfg);
+        } catch {
+          // Remain offline-first if cached client bootstrap fails
+        }
+      }
+      if (!this.supabaseConfigured && this.authDiscoveryFailed && this.transport instanceof DefaultSyncTransport) {
+        // Do not probe `/api/sync` when `/api/auth/config` itself could not be reached.
+        this.localOnly = true;
+      }
       if (!this.authChecked) {
         this.authChecked = true;
         this.emit();
       }
+    }
+  }
+
+  private async handleOnlineRecovery(): Promise<void> {
+    if (this.authAttempted && !this.supabaseConfigured && this.authDiscoveryFailed) {
+      await this.initSupabaseAuth();
+    }
+    if (this.currentSession) {
+      void this.renewVideoSession();
+    }
+    if (this.canSyncNow()) {
+      void this.syncNow();
     }
   }
 
@@ -947,13 +1218,19 @@ export class OfflineSyncController {
     this.isOnline = online;
     if (online) {
       this.lastError = null;
-      if (!this.supabaseConfigured) {
+      if (!this.supabaseConfigured && !this.authDiscoveryFailed) {
         this.localOnly = false;
       }
     }
     this.emit();
-    if (online && this.canSyncNow() && (wasOffline || this.getPendingEvents().length > 0)) {
-      void this.syncNow();
+    if (online) {
+      if (this.authAttempted && !this.supabaseConfigured && this.authDiscoveryFailed) {
+        void this.handleOnlineRecovery();
+        return;
+      }
+      if (this.canSyncNow() && (wasOffline || this.getPendingEvents().length > 0)) {
+        void this.syncNow();
+      }
     }
   }
 
@@ -962,6 +1239,12 @@ export class OfflineSyncController {
    * via `study-core` WASM `mergeLogs()`, with up to 3 CAS conflict retries.
    */
   async syncNow(): Promise<{ synced: boolean; mergedCount: number; pushedCount: number }> {
+    if (!this.isOnline || this.syncing) {
+      return { synced: false, mergedCount: 0, pushedCount: 0 };
+    }
+    if (this.authAttempted && !this.supabaseConfigured && this.authDiscoveryFailed) {
+      await this.initSupabaseAuth();
+    }
     if (!this.isOnline || this.syncing || !this.canSyncNow()) {
       return { synced: false, mergedCount: 0, pushedCount: 0 };
     }
@@ -1042,7 +1325,7 @@ export class OfflineSyncController {
           continue;
         }
 
-        this.lastError = res.error ?? 'Unable to sync right now.';
+        this.lastError = formatSyncErrorMessage(res.error);
         this.syncing = false;
         this.emit();
         return { synced: false, mergedCount, pushedCount: 0 };
@@ -1051,7 +1334,7 @@ export class OfflineSyncController {
       if (epoch !== this.sessionEpoch) {
         return { synced: false, mergedCount: 0, pushedCount: 0 };
       }
-      this.lastError = err instanceof Error ? err.message : 'Sync failed';
+      this.lastError = formatSyncErrorMessage(err);
     }
 
     if (epoch === this.sessionEpoch) {
@@ -1063,6 +1346,10 @@ export class OfflineSyncController {
 
   destroy(): void {
     this.stopVideoRenewalTimer();
+    if (this.authSubscription) {
+      this.authSubscription.unsubscribe();
+      this.authSubscription = null;
+    }
     this.playbackTickets.clear();
     this.playbackTicketRequests.clear();
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
